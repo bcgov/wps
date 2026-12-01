@@ -16,7 +16,8 @@ from aiohttp import ClientSession
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_step import DAILY_FWI, calculate_fwi, interpolate_fwi
+from wps_sfms.fwi_graph import DAILY_FWI
+from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_weather

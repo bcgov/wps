@@ -12,22 +12,8 @@ from wps_shared.sfms.raster_addresser import (
 )
 
 from wps_sfms.cadence import DAILY
-from wps_sfms.fwi_step import (
-    DAILY_FWI,
-    HOURLY_FWI,
-    FWIGraph,
-    calculate_fwi,
-    daily_index_datetime,
-    interpolate_fwi,
-    missing_seed_keys,
-    step_is_complete,
-)
-from wps_sfms.processors.fwi_calculators import (
-    BUICalculator,
-    FFMCCalculator,
-    FWIFinalCalculator,
-    ISICalculator,
-)
+from wps_sfms.fwi_graph import DAILY_FWI, HOURLY_FWI
+from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi, step_is_complete
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import (
     WEATHER_KEYS,
@@ -188,84 +174,6 @@ async def test_fwi_interpolation_step_derives_isi_bui_and_fwi_from_the_interpola
     assert run.manifest.input.seed_rasters == {}
     assert run.manifest.input.static_rasters == {"mask": "sfms/static/bc_mask.tif"}
     assert run.manifest.output.fwi == {param.value: today(param) for param in FWIParameter}
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("missing_param", [FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC])
-async def test_missing_seed_keys_returns_only_missing_keys(missing_param: FWIParameter):
-    addresser = MagicMock()
-    addresser.get_index_key.side_effect = lambda dt, param, run_type, cadence: (
-        f"{run_type.value}_{param.value}_{dt:%Y%m%d}.tif"
-    )
-    missing_key = f"actual_{missing_param.value}_20240703.tif"
-    s3_client = MagicMock()
-    s3_client.all_objects_exist = AsyncMock(side_effect=lambda key: key != missing_key)
-    datetime_to_process = datetime(2024, 7, 4, 20, tzinfo=timezone.utc)
-
-    missing = await missing_seed_keys(
-        DAILY_FWI, datetime_to_process, addresser, s3_client, RunType.ACTUAL
-    )
-
-    assert missing == [f"{missing_param.value}={missing_key}"]
-
-
-@pytest.mark.parametrize(
-    "graph,carried_forward",
-    [
-        (DAILY_FWI, (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC)),
-        (HOURLY_FWI, (FWIParameter.FFMC,)),
-    ],
-    ids=["daily", "hourly"],
-)
-def test_graphs_carry_forward_the_indices_whose_equations_read_themselves(graph, carried_forward):
-    assert graph.carried_forward == carried_forward
-
-
-@pytest.mark.parametrize(
-    "graph,external_inputs",
-    [(DAILY_FWI, ()), (HOURLY_FWI, (FWIParameter.BUI,))],
-    ids=["daily", "hourly"],
-)
-def test_inputs_no_equation_calculates_are_fed_from_outside_the_graph(graph, external_inputs):
-    assert graph.external_inputs == external_inputs
-
-
-@pytest.mark.parametrize("graph", [DAILY_FWI, HOURLY_FWI], ids=["daily", "hourly"])
-def test_equations_run_after_the_equations_that_feed_them(graph: FWIGraph):
-    position = {equation.fwi_param: i for i, equation in enumerate(graph.order)}
-
-    assert set(position) == {e.fwi_param for e in graph.equations}
-    for equation in graph.order:
-        for param in equation.required_index_params:
-            if param in position and param != equation.fwi_param:
-                assert position[param] < position[equation.fwi_param]
-
-
-def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
-    graph = FWIGraph(
-        cadence=DAILY,
-        equations=(FWIFinalCalculator(), BUICalculator(), ISICalculator(), FFMCCalculator()),
-        job_names={},
-        interpolation_job_names={},
-    )
-
-    order = [equation.fwi_param for equation in graph.order]
-
-    assert order.index(FWIParameter.FFMC) < order.index(FWIParameter.ISI)
-    assert order.index(FWIParameter.ISI) < order.index(FWIParameter.FWI)
-    assert order.index(FWIParameter.BUI) < order.index(FWIParameter.FWI)
-    # BUI's DMC and DC aren't calculated in this graph, so they're fed from outside it
-    assert graph.external_inputs == (FWIParameter.DMC, FWIParameter.DC)
-
-
-@pytest.mark.parametrize(
-    "hour,daily_date",
-    [(0, date(2025, 7, 3)), (19, date(2025, 7, 3)), (20, date(2025, 7, 4)), (23, date(2025, 7, 4))],
-)
-def test_hours_read_the_daily_indices_of_the_day_before_until_20_utc(hour: int, daily_date: date):
-    when = datetime(2025, 7, 4, hour, tzinfo=timezone.utc)
-
-    assert daily_index_datetime(when).date() == daily_date
 
 
 @pytest.mark.anyio

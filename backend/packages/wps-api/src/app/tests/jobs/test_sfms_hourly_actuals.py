@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pytest_mock import MockerFixture
 from wps_sfms.cadence import HOURLY
-from wps_sfms.fwi_step import HOURLY_FWI
+from wps_sfms.fwi_graph import HOURLY_FWI
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.run_type import RunType
 

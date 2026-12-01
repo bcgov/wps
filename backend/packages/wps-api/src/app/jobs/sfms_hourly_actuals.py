@@ -17,7 +17,8 @@ from datetime import datetime
 
 from aiohttp import ClientSession
 from wps_sfms.cadence import HOURLY
-from wps_sfms.fwi_step import HOURLY_FWI, calculate_fwi, interpolate_fwi, step_is_complete
+from wps_sfms.fwi_graph import HOURLY_FWI
+from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi, step_is_complete
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.weather_step import interpolate_weather
