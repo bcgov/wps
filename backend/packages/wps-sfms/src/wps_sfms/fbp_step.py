@@ -5,6 +5,7 @@ import logging
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.raster_addresser import (
+    FBPParameter,
     FWIParameter,
     GDALPath,
     S3Key,
@@ -14,6 +15,7 @@ from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
+from wps_sfms.processors.wip import publish_wip
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
 from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -40,6 +42,9 @@ async def calculate_primary_fbp(
     raster_addresser = context.raster_addresser
     slope_key = raster_addresser.get_slope_key()
     aspect_key = raster_addresser.get_aspect_key()
+    wip_key = raster_addresser.get_fbp_key(
+        context.datetime_to_process, FBPParameter.WIP, context.run_type
+    )
     context.manifest.record_static_rasters({"slope": slope_key, "aspect": aspect_key})
 
     async def _calculate() -> PrimaryFireBehaviourInputs:
@@ -70,11 +75,28 @@ async def calculate_primary_fbp(
         await PrimaryFireBehaviourProcessor(context.datetime_to_process).process(
             context.s3_client, multi_wps_dataset_context, inputs
         )
+        await publish_wip(
+            context.s3_client,
+            multi_wps_dataset_context,
+            temporal_fuel_path,
+            {
+                parameter: raster_addresser.gdal_path(fwi_keys[parameter])
+                for parameter in (
+                    FWIParameter.FFMC,
+                    FWIParameter.DMC,
+                    FWIParameter.DC,
+                    FWIParameter.ISI,
+                    FWIParameter.BUI,
+                )
+            },
+            wip_key,
+        )
         return inputs
 
     inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
     for parameter, output_key in inputs.output_keys.items():
         context.manifest.record_raster_output(parameter, output_key)
+    context.manifest.record_raster_output(FBPParameter.WIP, wip_key)
 
 
 async def _resolve_percent_conifer_path(

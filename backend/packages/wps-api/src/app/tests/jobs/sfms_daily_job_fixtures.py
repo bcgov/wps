@@ -124,6 +124,7 @@ def make_mock_daily_sfms_dependencies(
             output_keys={
                 parameter: raster_key(datetime_to_process, parameter, run_type)
                 for parameter in FBPParameter
+                if parameter != FBPParameter.WIP
             },
         )
     )
@@ -190,6 +191,7 @@ def make_mock_daily_sfms_dependencies(
     mocker.patch(
         "wps_sfms.fbp_step.PrimaryFireBehaviourProcessor", return_value=primary_fbp_processor
     )
+    mocker.patch("wps_sfms.fbp_step.publish_wip", new_callable=AsyncMock)
     mocker.patch(
         "wps_sfms.fbp_step.archive_grass_curing_raster",
         new_callable=AsyncMock,
