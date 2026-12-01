@@ -7,6 +7,7 @@ from time import perf_counter
 
 from sqlalchemy.orm import Session
 from weather_model_jobs.model_elevation_sampler import ModelElevationSampler
+from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.weather_models import (
     get_model_run_elevation_station_codes,
     get_model_run_station_codes,
@@ -51,14 +52,24 @@ class ModelElevationProcessor:
                 # a failed flush can expire ORM attributes needed for the error context
                 model_run_timestamp = run.prediction_run_timestamp.isoformat()
                 try:
-                    self.process_run(run, model_type.value, elevation_sampler)
+                    with self.session.begin_nested():
+                        self.process_run(run, model_type.value, elevation_sampler)
                 except Exception as error:
-                    # the existing ChatOps handler includes exception notes in its traceback
-                    error.add_note(
-                        f"Station elevation processing failed for {model_type.value} "
-                        f"initialization {model_run_timestamp}"
+                    logger.exception(
+                        "Station elevation processing failed model=%s initialization=%s",
+                        model_type.value,
+                        model_run_timestamp,
                     )
-                    raise
+                    try:
+                        send_chatops_notification(
+                            f"Station elevation processing failed for {model_type.value} "
+                            f"initialization {model_run_timestamp}. "
+                            "Forecast interpolation will continue.",
+                            error,
+                            severity="warning",
+                        )
+                    except Exception:
+                        logger.exception("Failed to send station elevation ChatOps notification")
 
     def process_run(
         self, run: PredictionModelRunTimestamp, model: str, elevation_sampler: ModelElevationSampler
@@ -88,20 +99,11 @@ class ModelElevationProcessor:
             len(station_codes) - len(missing),
         )
         stations = [station for station in self.stations if station.code in missing]
-        elevations = {}
-        if stations:
-            try:
-                elevations = elevation_sampler.download_and_sample(
-                    model, run.prediction_run_timestamp, stations
-                )
-            except Exception:
-                # optional metadata must not block forecast interpolation
-                logger.exception(
-                    "Station elevation sampling failed model=%s initialization=%s; "
-                    "skipping unavailable elevations",
-                    model,
-                    model_run_timestamp,
-                )
+        elevations = (
+            elevation_sampler.download_and_sample(model, run.prediction_run_timestamp, stations)
+            if stations
+            else {}
+        )
         store_model_run_station_elevations(self.session, run.id, missing, elevations)
 
         matched_codes = {station.code for station in stations}

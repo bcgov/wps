@@ -19,7 +19,7 @@ def upgrade() -> None:
             primary_key=True,
         ),
         sa.Column("station_code", sa.Integer(), primary_key=True),
-        sa.Column("elevation", sa.Float(), nullable=True),
+        sa.Column("elevation", sa.Float(), nullable=False),
     )
 
 

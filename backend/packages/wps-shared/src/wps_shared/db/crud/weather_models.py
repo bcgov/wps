@@ -139,6 +139,16 @@ def store_model_run_station_elevations(
         session.flush()
 
 
+def delete_model_run_station_elevations(session: Session, older_than: datetime) -> None:
+    """Delete elevations for runs initialized before the cutoff, keeping weather and runs."""
+    expired_runs = select(PredictionModelRunTimestamp.id).where(
+        PredictionModelRunTimestamp.prediction_run_timestamp < older_than
+    )
+    session.query(ModelRunStationElevation).filter(
+        ModelRunStationElevation.prediction_model_run_timestamp_id.in_(expired_runs)
+    ).delete(synchronize_session=False)
+
+
 def delete_model_run_predictions(session: Session, older_than: datetime):
     """Delete any model run prediction older than a certain date."""
     logger.info("Deleting model_run_prediction data older than %s...", older_than)

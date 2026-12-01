@@ -20,4 +20,4 @@ class ModelRunStationElevation(Base):
         primary_key=True,
     )
     station_code = Column(Integer, primary_key=True)
-    elevation = Column(Float, nullable=True)
+    elevation = Column(Float, nullable=False)

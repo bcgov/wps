@@ -1,5 +1,4 @@
 import importlib
-import traceback
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, Mock
 
@@ -10,6 +9,13 @@ from wps_shared.schemas.stations import WeatherStation
 from wps_shared.weather_models import ModelEnum
 
 RUN = datetime(2026, 11, 16, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def chatops_notification(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    notification = Mock()
+    monkeypatch.setattr(ingestion, "send_chatops_notification", notification)
+    return notification
 
 
 def station(code: int) -> WeatherStation:
@@ -89,21 +95,17 @@ def test_missing_station_metadata_does_not_download_a_surface_field() -> None:
 
 
 @pytest.mark.parametrize("error", [OSError("unavailable"), ValueError("invalid surface")])
-def test_sampler_failure_does_not_save_assignments(error: Exception, caplog) -> None:
+def test_sampler_failure_does_not_save_assignments(error: Exception) -> None:
     session = session_with_stations([1], [])
     elevation_sampler = Mock()
     elevation_sampler.download_and_sample.side_effect = error
-    ingestion.ModelElevationProcessor(session, [station(1)]).process_run(
-        run_record(), "GFS", elevation_sampler
-    )
+    with pytest.raises(type(error)):
+        ingestion.ModelElevationProcessor(session, [station(1)]).process_run(
+            run_record(), "GFS", elevation_sampler
+        )
     session.add_all.assert_not_called()
     session.flush.assert_not_called()
     session.commit.assert_not_called()
-    assert (
-        f"Station elevation sampling failed model=GFS initialization={RUN.isoformat()}"
-        in caplog.text
-    )
-    assert caplog.records[0].exc_info[1] is error
 
 
 def test_failed_older_run_does_not_block_newer_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -159,32 +161,47 @@ def test_processor_selects_pending_runs_and_cleans_up_temporary_files(
     assert not directories[0].exists()
 
 
-def test_database_failure_preserves_exception_with_context_for_chatops(
+@pytest.mark.parametrize("failure_step", ["query", "flush"])
+@pytest.mark.parametrize("notification_fails", [False, True])
+def test_database_failure_rolls_back_savepoint_and_continues(
     monkeypatch: pytest.MonkeyPatch,
+    failure_step: str,
+    notification_fails: bool,
+    chatops_notification: Mock,
 ) -> None:
     select_runs = Mock()
     runs = [run_record(1), run_record(2)]
     select_runs.return_value.all.return_value = [(run, None) for run in runs]
     monkeypatch.setattr(ingestion, "get_prediction_model_run_timestamp_records", select_runs)
-    session = session_with_stations([1], [])
-    processor = ingestion.ModelElevationProcessor(session, [station(1)])
+    session = MagicMock()
     error = RuntimeError("database unavailable")
-    session.flush.side_effect = error
-    sample = Mock(return_value={1: 1234.5})
-    monkeypatch.setattr(ingestion.ModelElevationSampler, "download_and_sample", sample)
 
-    with pytest.raises(RuntimeError, match="database unavailable") as raised:
-        processor.process(ModelEnum.HRDPS)
+    def notify(*args: object, **kwargs: object) -> None:
+        assert session.begin_nested.return_value.__exit__.call_count == 1
+        if notification_fails:
+            raise RuntimeError("ChatOps unavailable")
 
-    assert raised.value is error
-    formatted = "".join(traceback.format_exception(type(error), error, error.__traceback__))
-    assert "database unavailable" in formatted
-    assert (
-        f"Station elevation processing failed for HRDPS initialization {RUN.isoformat()}"
-        in formatted
+    chatops_notification.side_effect = notify
+    if failure_step == "query":
+        session.scalars.side_effect = [error, [1], []]
+    else:
+        session.scalars.side_effect = [[1], [], [1], []]
+        session.flush.side_effect = [error, None]
+    monkeypatch.setattr(
+        ingestion.ModelElevationSampler, "download_and_sample", Mock(return_value={1: 1234.5})
     )
-    sample.assert_called_once()
-    session.flush.assert_called_once()
+    ingestion.ModelElevationProcessor(session, [station(1)]).process(ModelEnum.HRDPS)
+    exits = session.begin_nested.return_value.__exit__.call_args_list
+    assert exits[0].args[1] is error
+    assert exits[1].args == (None, None, None)
+    assert session.add_all.call_args.args[0][0].prediction_model_run_timestamp_id == 2
+    session.rollback.assert_not_called()
+    chatops_notification.assert_called_once_with(
+        f"Station elevation processing failed for HRDPS initialization {RUN.isoformat()}. "
+        "Forecast interpolation will continue.",
+        error,
+        severity="warning",
+    )
 
 
 def test_nam_does_not_collect_elevations(monkeypatch: pytest.MonkeyPatch) -> None:

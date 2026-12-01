@@ -203,6 +203,12 @@ objects:
                         configMapKeyRef:
                           name: ${GLOBAL_NAME}
                           key: env.data_retention_threshold
+                    - name: MODEL_ELEVATION_RETENTION_DAYS
+                      valueFrom:
+                        configMapKeyRef:
+                          name: ${GLOBAL_NAME}
+                          key: env.model_elevation_retention_days
+                          optional: true
                   resources:
                     limits:
                       memory: 1024Mi
