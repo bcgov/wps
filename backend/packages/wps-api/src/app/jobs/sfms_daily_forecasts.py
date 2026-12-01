@@ -16,7 +16,7 @@ from aiohttp import ClientSession
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_step import calculate_fwi, missing_seed_keys
+from wps_sfms.fwi_step import DAILY_FWI, calculate_fwi, missing_seed_keys
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_weather
@@ -93,6 +93,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
 
     async with S3Client() as s3_client:
         missing_actual_seed_keys = await missing_seed_keys(
+            DAILY_FWI,
             datetimes_to_process[0],
             raster_addresser,
             s3_client,
@@ -155,7 +156,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 fmc_key = await calculate_fmc(ctx)
                 weather_keys = await interpolate_weather(ctx, sfms_forecasts)
                 await interpolate_danger_rating(ctx, sfms_forecasts)
-                fwi_keys = await calculate_fwi(ctx, weather_keys)
+                fwi_keys = await calculate_fwi(ctx, DAILY_FWI, weather_keys)
                 # the actual seeds were checked up front and each later date seeds from the one
                 # before it, so missing seeds here mean they changed mid-run
                 if fwi_keys is None:

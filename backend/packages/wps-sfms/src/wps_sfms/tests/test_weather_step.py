@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pytest_mock import MockerFixture
 
+from wps_sfms.cadence import HOURLY
 from wps_sfms.processors.idw import RasterProcessor
 from wps_sfms.tests.run_test_utils import (
     a_run,
@@ -16,17 +17,21 @@ from wps_sfms.weather_step import interpolate_weather
 pytestmark = pytest.mark.usefixtures("some_bucket")
 
 
+def stub_weather_addresser(addresser: MagicMock) -> None:
+    """Give an addresser realistic static and weather keys."""
+    addresser.get_mask_key.return_value = "/vsis3/some bucket/sfms/static/bc_mask.tif"
+    addresser.get_dem_key.return_value = "/vsis3/some bucket/sfms/static/bc_elevation.tif"
+    addresser.get_weather_key.side_effect = lambda datetime_utc, param, run_type, cadence: (
+        f"sfms_ng/{run_type.value}/{cadence.raster_path(datetime_utc, param.value)}"
+    )
+
+
 @pytest.mark.anyio
 async def test_weather_interpolation_step_records_statics_and_outputs(
     mocker: MockerFixture, tracked_jobs
 ):
     addresser = MagicMock()
-    addresser.get_mask_key.return_value = "/vsis3/some bucket/sfms/static/bc_mask.tif"
-    addresser.get_dem_key.return_value = "/vsis3/some bucket/sfms/static/bc_elevation.tif"
-    addresser.get_weather_key.side_effect = lambda datetime_utc, weather_param, run_type: (
-        f"sfms_ng/{run_type.value}/{datetime_utc:%Y/%m/%d}/"
-        f"{weather_param.value}_{datetime_utc:%Y%m%d}.tif"
-    )
+    stub_weather_addresser(addresser)
     mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
     run = a_run(addresser=addresser)
 
@@ -43,3 +48,17 @@ async def test_weather_interpolation_step_records_statics_and_outputs(
         "wind_direction": "sfms_ng/actual/2025/07/04/wind_direction_20250704.tif",
         "precipitation": "sfms_ng/actual/2025/07/04/precipitation_20250704.tif",
     }
+
+
+@pytest.mark.anyio
+async def test_hourly_weather_is_written_to_the_hours_keys(mocker: MockerFixture, tracked_jobs):
+    addresser = MagicMock()
+    stub_weather_addresser(addresser)
+    mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
+    run = a_run(hour=3, addresser=addresser)
+
+    await interpolate_weather(run, station_weather(), HOURLY)
+
+    assert run.manifest.output.weather["temperature"] == (
+        "sfms_ng/actual/hourly/2025/07/04/03/temperature_2025070403.tif"
+    )

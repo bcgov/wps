@@ -1,13 +1,13 @@
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, AsyncGenerator, Dict, Optional
 from urllib.parse import urlencode
 
 from aiohttp import BasicAuth, ClientResponse, ClientResponseError, ClientSession
 
 from wps_wf1.cache_protocol import CacheProtocol
-from wps_wf1.query_builders import BuildQuery
+from wps_wf1.query_builders import BuildQuery, BuildQueryAllHourliesByRange
 from wps_wf1.wfwx_settings import WfwxSettings
 
 logger = logging.getLogger(__name__)
@@ -135,6 +135,18 @@ class WfwxClient:
                 results.extend(data["_embedded"]["dailies"])
             page_count += 1
         return results
+
+    async def fetch_raw_hourlies_for_all_stations(
+        self, headers: Dict[str, Any], hour_of_interest: datetime
+    ) -> list:
+        start_minute = int(hour_of_interest.timestamp() * 1000)
+        end_minute = int((hour_of_interest + timedelta(minutes=59)).timestamp() * 1000)
+        return [
+            hourly
+            async for hourly in self.fetch_paged_response_generator(
+                headers, BuildQueryAllHourliesByRange(start_minute, end_minute), "hourlies"
+            )
+        ]
 
     def prepare_fetch_hourlies_query(
         self, raw_station: dict, start_datetime: datetime, end_datetime: datetime

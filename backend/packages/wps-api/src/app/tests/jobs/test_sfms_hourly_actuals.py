@@ -1,0 +1,237 @@
+"""Tests for the SFMS hourly actuals job."""
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from pytest_mock import MockerFixture
+from wps_sfms.cadence import HOURLY
+from wps_sfms.fwi_step import HOURLY_FWI
+from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
+from wps_shared.run_type import RunType
+
+from app.jobs import sfms_hourly_actuals
+from app.jobs.sfms_hourly_actuals import (
+    LOOKBACK_HOURS,
+    hours_to_calculate,
+    run_sfms_hourly_actual,
+    run_sfms_hourly_actuals,
+)
+
+MODULE = "app.jobs.sfms_hourly_actuals"
+CURRENT_HOUR = datetime(2025, 7, 4, 21, tzinfo=timezone.utc)
+FWI_KEYS = {"ffmc": "ffmc.tif"}
+
+
+def s3_with_complete_hours(complete_hours: set[datetime]) -> MagicMock:
+    """An S3 client where only the given hours have all their hourly indices."""
+    addresser = SFMSNGRasterAddresser()
+    existing = {
+        addresser.get_index_key(hour, equation.fwi_param, RunType.ACTUAL, HOURLY)
+        for hour in complete_hours
+        for equation in HOURLY_FWI.equations
+    }
+    s3_client = MagicMock()
+    s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= existing)
+    return s3_client
+
+
+def hours_before(hour: datetime, count: int) -> set[datetime]:
+    return {hour - HOURLY.step * back for back in range(1, count + 1)}
+
+
+@pytest.mark.anyio
+async def test_nothing_to_calculate_when_every_hour_in_the_lookback_is_complete():
+    s3_client = s3_with_complete_hours(hours_before(CURRENT_HOUR, LOOKBACK_HOURS) | {CURRENT_HOUR})
+
+    assert await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client) == []
+
+
+@pytest.mark.anyio
+async def test_calculates_from_the_earliest_incomplete_hour_up_to_the_current_one():
+    earliest_missing = CURRENT_HOUR - timedelta(hours=5)
+    # an hour after the gap is complete, but is recalculated from the gap's new FFMC
+    complete = hours_before(earliest_missing, 60) | {CURRENT_HOUR - timedelta(hours=2)}
+    s3_client = s3_with_complete_hours(complete)
+
+    hours = await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
+
+    assert hours == [earliest_missing + HOURLY.step * step for step in range(6)]
+
+
+@pytest.mark.anyio
+async def test_looks_back_no_further_than_the_lookback():
+    s3_client = s3_with_complete_hours(set())
+
+    hours = await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
+
+    assert len(hours) == LOOKBACK_HOURS
+    assert hours[0] == CURRENT_HOUR - HOURLY.step * (LOOKBACK_HOURS - 1)
+    assert hours[-1] == CURRENT_HOUR
+
+
+@pytest.fixture
+def job(mocker: MockerFixture, monkeypatch):
+    """The job's external dependencies, with each hour's run mocked."""
+    monkeypatch.setenv("OBJECT_STORE_BUCKET", "test-bucket")
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield MagicMock()
+
+    mocker.patch(f"{MODULE}.get_async_read_session_scope", _session_scope)
+    mocker.patch(
+        f"{MODULE}.get_fuel_type_raster_by_year",
+        new_callable=AsyncMock,
+        return_value=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
+    )
+    client_session = MagicMock()
+    client_session.__aenter__ = AsyncMock(return_value=client_session)
+    client_session.__aexit__ = AsyncMock(return_value=None)
+    mocker.patch(f"{MODULE}.ClientSession", return_value=client_session)
+    mocker.patch(f"{MODULE}.WfwxApi")
+    return mocker.patch(
+        f"{MODULE}.run_sfms_hourly_actual", new_callable=AsyncMock, return_value=FWI_KEYS
+    )
+
+
+def use_s3(mocker: MockerFixture, s3_client: MagicMock) -> None:
+    s3_client.__aenter__ = AsyncMock(return_value=s3_client)
+    s3_client.__aexit__ = AsyncMock(return_value=None)
+    mocker.patch(f"{MODULE}.S3Client", return_value=s3_client)
+
+
+def runs(run_hour: AsyncMock) -> list[tuple[datetime, bool]]:
+    return [(call.args[0], call.kwargs["reset_from_stations"]) for call in run_hour.await_args_list]
+
+
+@pytest.mark.anyio
+async def test_calculates_forward_from_the_hour_before_the_gap(mocker: MockerFixture, job):
+    use_s3(mocker, s3_with_complete_hours(hours_before(CURRENT_HOUR - timedelta(hours=1), 60)))
+
+    await run_sfms_hourly_actuals(CURRENT_HOUR)
+
+    assert runs(job) == [(CURRENT_HOUR - timedelta(hours=1), False), (CURRENT_HOUR, False)]
+
+
+@pytest.mark.anyio
+async def test_resets_ffmc_from_stations_when_no_hour_before_the_gap_is_complete(
+    mocker: MockerFixture, job
+):
+    use_s3(mocker, s3_with_complete_hours(set()))
+
+    await run_sfms_hourly_actuals(CURRENT_HOUR)
+
+    # only the first hour resets: the rest calculate forward from the hour before
+    assert [reset for _, reset in runs(job)] == [True] + [False] * (LOOKBACK_HOURS - 1)
+
+
+@pytest.mark.anyio
+async def test_stops_at_an_hour_whose_seeds_are_missing(mocker: MockerFixture, job):
+    use_s3(mocker, s3_with_complete_hours(hours_before(CURRENT_HOUR - timedelta(hours=2), 60)))
+    job.side_effect = [FWI_KEYS, None, FWI_KEYS]
+
+    await run_sfms_hourly_actuals(CURRENT_HOUR)
+
+    assert [hour for hour, _ in runs(job)] == [
+        CURRENT_HOUR - timedelta(hours=2),
+        CURRENT_HOUR - timedelta(hours=1),
+    ]
+
+
+@pytest.mark.anyio
+async def test_does_nothing_when_every_hour_is_complete(mocker: MockerFixture, job):
+    use_s3(mocker, s3_with_complete_hours(hours_before(CURRENT_HOUR, 60) | {CURRENT_HOUR}))
+
+    await run_sfms_hourly_actuals(CURRENT_HOUR)
+
+    job.assert_not_awaited()
+
+
+@pytest.fixture
+def hour_run(mocker: MockerFixture, monkeypatch):
+    """One hour's run, with its steps mocked."""
+    monkeypatch.setenv("OBJECT_STORE_BUCKET", "test-bucket")
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield MagicMock()
+
+    mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
+    mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
+    mocker.patch(f"{MODULE}.interpolate_weather", new_callable=AsyncMock, return_value={})
+    write_manifest = mocker.patch(
+        "wps_sfms.run_context.SFMSRunContext.write_manifest", new_callable=AsyncMock
+    )
+    return {
+        "calculate_fwi": mocker.patch(
+            f"{MODULE}.calculate_fwi", new_callable=AsyncMock, return_value=FWI_KEYS
+        ),
+        "interpolate_fwi": mocker.patch(
+            f"{MODULE}.interpolate_fwi", new_callable=AsyncMock, return_value=FWI_KEYS
+        ),
+        "write_manifest": write_manifest,
+    }
+
+
+async def run_one_hour(reset_from_stations: bool, hourlies=None):
+    wfwx_api = MagicMock()
+    wfwx_api.get_sfms_hourly_weather_all_stations = AsyncMock(
+        return_value=[MagicMock(code=101), MagicMock(code=102)] if hourlies is None else hourlies
+    )
+    return await run_sfms_hourly_actual(
+        CURRENT_HOUR,
+        reset_from_stations=reset_from_stations,
+        wfwx_api=wfwx_api,
+        s3_client=MagicMock(),
+        raster_addresser=SFMSNGRasterAddresser(),
+        fuel_type_raster=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
+    )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "reset_from_stations,used,unused",
+    [(False, "calculate_fwi", "interpolate_fwi"), (True, "interpolate_fwi", "calculate_fwi")],
+    ids=["forward from the previous hour", "reset from stations"],
+)
+async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations, used, unused):
+    fwi_keys = await run_one_hour(reset_from_stations)
+
+    assert fwi_keys == FWI_KEYS
+    (ctx, graph, *_), _ = hour_run[used].await_args
+    assert graph is HOURLY_FWI
+    assert ctx.datetime_to_process == CURRENT_HOUR
+    assert ctx.seed_actual_date == CURRENT_HOUR.date()
+    assert ctx.manifest.key().startswith("sfms_ng/runs/actual/hourly/2025/07/04/")
+    hour_run[unused].assert_not_awaited()
+    hour_run["write_manifest"].assert_awaited_once_with()
+
+
+@pytest.mark.anyio
+async def test_an_hour_without_station_observations_fails(hour_run):
+    with pytest.raises(RuntimeError, match="No hourly station observations"):
+        await run_one_hour(False, hourlies=[])
+
+
+@pytest.mark.anyio
+async def test_a_failed_hour_records_the_failure_in_its_manifest(hour_run):
+    error = RuntimeError("boom")
+    hour_run["calculate_fwi"].side_effect = error
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await run_one_hour(False)
+
+    hour_run["write_manifest"].assert_awaited_once_with(error, step="hourly_actuals")
+
+
+def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):
+    mocker.patch(f"{MODULE}.get_utc_now", return_value=CURRENT_HOUR.replace(minute=40, second=12))
+    run = mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock)
+
+    with pytest.raises(SystemExit) as exit_info:
+        sfms_hourly_actuals.main()
+
+    assert exit_info.value.code == 0
+    run.assert_awaited_once_with(CURRENT_HOUR)

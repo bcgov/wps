@@ -16,7 +16,7 @@ from aiohttp import ClientSession
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi
+from wps_sfms.fwi_step import DAILY_FWI, calculate_fwi, interpolate_fwi
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_weather
@@ -99,9 +99,9 @@ async def run_sfms_daily_actuals(target_date: datetime) -> None:
             weather_keys = await interpolate_weather(ctx, sfms_actuals)
             await interpolate_danger_rating(ctx, sfms_actuals)
             if is_fwi_interpolation_day(datetime_to_process):
-                fwi_keys = await interpolate_fwi(ctx, sfms_actuals, weather_keys)
+                fwi_keys = await interpolate_fwi(ctx, DAILY_FWI, sfms_actuals, weather_keys)
             else:
-                fwi_keys = await calculate_fwi(ctx, weather_keys)
+                fwi_keys = await calculate_fwi(ctx, DAILY_FWI, weather_keys)
             # None when the run had no previous-day seeds to calculate FWI from
             if fwi_keys is not None:
                 temporal_fuel_path = await resolve_temporal_fuel(ctx)

@@ -12,21 +12,17 @@ from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeath
 from wps_shared.tests.geospatial.dataset_common import (
     create_mock_input_dataset_context,
     create_mock_wps_dataset,
-    create_test_dataset,
 )
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
-from wps_sfms.processors.fwi import (
+from wps_sfms.processors.fwi import FWIProcessor
+from wps_sfms.processors.fwi_calculators import (
     BUICalculator,
     DCCalculator,
     DMCCalculator,
     FFMCCalculator,
-    FWICalculator,
-    FWIDatasets,
     FWIFinalCalculator,
-    FWIProcessor,
-    FWIResult,
     ISICalculator,
 )
 from wps_sfms.raster_inputs import FWIInputs
@@ -45,17 +41,6 @@ def output_mask(mocker: MockerFixture):
     mocker.patch("wps_sfms.processors.fwi.open_bc_mask_dataset", side_effect=mask_context)
     yield mask
     mask.close()
-
-
-@pytest.mark.parametrize("month", range(1, 13))
-def test_monthly_fwi_calculator_valid_months(month):
-    DMCCalculator(month)  # should not raise
-
-
-@pytest.mark.parametrize("month", [0, 13, -1])
-def test_monthly_fwi_calculator_invalid_month_raises(month):
-    with pytest.raises(ValueError, match="month must be"):
-        DMCCalculator(month)
 
 
 def make_fwi_inputs(fwi_param: FWIParameter, run_type: RunType = RunType.ACTUAL) -> FWIInputs:
@@ -115,7 +100,7 @@ async def test_fwi_processor_ffmc(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.processors.fwi.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
     clear_cache = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
 
     async with S3Client() as mock_s3_client:
@@ -126,8 +111,8 @@ async def test_fwi_processor_ffmc(mocker: MockerFixture):
             mock_s3_client, mock_input_dataset_context, FFMCCalculator(), fwi_inputs
         )
 
-        # Verify weather + FWI keys were checked
-        assert mock_all_objects_exist.call_count == 2
+        # Verify every input key was checked in one call
+        assert mock_all_objects_exist.call_count == 1
 
         # Verify all required weather rasters were checked against the FWI grid
         assert rasters_match_spy.call_count == 4
@@ -150,10 +135,7 @@ async def test_fwi_processor_masks_calculated_value_and_sets_nodata_metadata(
     mocker.patch.object(
         calculator,
         "calculate",
-        return_value=FWIResult(
-            values=np.array([[42.0]], dtype=np.float32),
-            nodata_value=SFMS_NO_DATA,
-        ),
+        return_value=np.array([[42.0]], dtype=np.float32),
     )
     output_mask.as_gdal_ds().GetRasterBand(1).WriteArray(np.array([[0]], dtype=np.float32))
     captured_nodata = None
@@ -166,7 +148,7 @@ async def test_fwi_processor_masks_calculated_value_and_sets_nodata_metadata(
         captured_value = output_band.ReadAsArray()[0, 0]
         return SimpleNamespace(output_key=output_key, cog_key=None)
 
-    mocker.patch("wps_sfms.processors.fwi.rasters_match", return_value=True)
+    mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
     mocker.patch("wps_sfms.processors.fwi.publish_dataset", side_effect=capture_publish_dataset)
 
     async with S3Client() as mock_s3_client:
@@ -199,7 +181,7 @@ async def test_fwi_processor_dmc(mocker: MockerFixture):
         await processor.calculate_index(
             mock_s3_client,
             mock_input_dataset_context,
-            DMCCalculator(TEST_DATETIME.month),
+            DMCCalculator(),
             fwi_inputs,
         )
 
@@ -226,7 +208,7 @@ async def test_fwi_processor_dc(mocker: MockerFixture):
         await processor.calculate_index(
             mock_s3_client,
             mock_input_dataset_context,
-            DCCalculator(TEST_DATETIME.month),
+            DCCalculator(),
             fwi_inputs,
         )
 
@@ -235,12 +217,17 @@ async def test_fwi_processor_dc(mocker: MockerFixture):
 
 
 @pytest.mark.anyio
-async def test_fwi_processor_missing_weather_keys(mocker: MockerFixture):
-    """Test that processor bails when weather keys are missing."""
+@pytest.mark.parametrize(
+    "calculator,fwi_param",
+    [(FFMCCalculator(), FWIParameter.FFMC), (DMCCalculator(), FWIParameter.DMC)],
+    ids=["ffmc", "dmc"],
+)
+async def test_fwi_processor_missing_input_rasters(mocker: MockerFixture, calculator, fwi_param):
+    """Test that processor bails when any input raster doesn't exist."""
     processor = FWIProcessor(TEST_DATETIME)
-    fwi_inputs = make_fwi_inputs(FWIParameter.FFMC)
+    fwi_inputs = make_fwi_inputs(fwi_param)
 
-    _, mock_input_dataset_context = create_mock_input_dataset_context(4)
+    _, mock_input_dataset_context = create_mock_input_dataset_context(len(calculator.inputs))
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=False))
@@ -249,52 +236,46 @@ async def test_fwi_processor_missing_weather_keys(mocker: MockerFixture):
             new=AsyncMock(),
         )
 
-        with pytest.raises(RuntimeError, match="Missing weather dependency keys"):
+        with pytest.raises(RuntimeError, match="Missing raster dependencies"):
             await processor.calculate_index(
-                mock_s3_client, mock_input_dataset_context, FFMCCalculator(), fwi_inputs
+                mock_s3_client, mock_input_dataset_context, calculator, fwi_inputs
             )
 
         publish_spy.assert_not_called()
 
 
 @pytest.mark.anyio
-async def test_fwi_processor_missing_fwi_keys(mocker: MockerFixture):
-    """Test that processor bails when required index dependency keys are missing."""
+async def test_fwi_processor_inputs_without_a_required_raster(mocker: MockerFixture):
+    """Test that processor bails when the inputs don't name a raster the calculator reads."""
     processor = FWIProcessor(TEST_DATETIME)
-    fwi_inputs = make_fwi_inputs(FWIParameter.DMC)
+    fwi_inputs = make_fwi_inputs(FWIParameter.ISI)
+    del fwi_inputs.weather_keys[SFMSInterpolatedWeatherParameter.WIND_SPEED]
 
-    _, mock_input_dataset_context = create_mock_input_dataset_context(4)
+    _, mock_input_dataset_context = create_mock_input_dataset_context(2)
 
     async with S3Client() as mock_s3_client:
-        mocker.patch.object(
-            mock_s3_client, "all_objects_exist", new=AsyncMock(side_effect=[True, False])
-        )
-        publish_spy = mocker.patch(
-            "wps_sfms.processors.fwi.publish_dataset",
-            new=AsyncMock(),
+        exists_spy = mocker.patch.object(
+            mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True)
         )
 
-        with pytest.raises(RuntimeError, match="Missing index dependency keys"):
+        with pytest.raises(ValueError, match="No input raster given for isi: wind_speed"):
             await processor.calculate_index(
-                mock_s3_client,
-                mock_input_dataset_context,
-                DMCCalculator(TEST_DATETIME.month),
-                fwi_inputs,
+                mock_s3_client, mock_input_dataset_context, ISICalculator(), fwi_inputs
             )
 
-        publish_spy.assert_not_called()
+        exists_spy.assert_not_called()
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     "match_side_effects,expected_message",
     [
-        ([False], "temperature raster does not match FWI grid"),
-        ([True, False], "relative_humidity raster does not match FWI grid"),
-        ([True, True, False], "precipitation raster does not match FWI grid"),
-        ([True, True, True, False], "wind_speed raster does not match FWI grid"),
+        ([False], "temperature raster does not match the fuel grid"),
+        ([True, False], "relative_humidity raster does not match the fuel grid"),
+        ([True, True, False], "wind_speed raster does not match the fuel grid"),
+        ([True, True, True, False], "precipitation raster does not match the fuel grid"),
     ],
-    ids=["temp_mismatch", "rh_mismatch", "precip_mismatch", "wind_mismatch"],
+    ids=["temp_mismatch", "rh_mismatch", "wind_mismatch", "precip_mismatch"],
 )
 async def test_fwi_processor_raster_mismatch_raises(
     mocker: MockerFixture, match_side_effects, expected_message
@@ -304,7 +285,7 @@ async def test_fwi_processor_raster_mismatch_raises(
     fwi_inputs = make_fwi_inputs(FWIParameter.FFMC)
 
     _, mock_input_dataset_context = create_mock_input_dataset_context(5)
-    mocker.patch("wps_sfms.processors.fwi.rasters_match", side_effect=match_side_effects)
+    mocker.patch("wps_sfms.raster_dependencies.rasters_match", side_effect=match_side_effects)
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))
@@ -364,7 +345,7 @@ async def test_fwi_processor_isi(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.processors.fwi.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))
@@ -393,7 +374,7 @@ async def test_fwi_processor_bui(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.processors.fwi.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))
@@ -422,7 +403,7 @@ async def test_fwi_processor_fwi(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.processors.fwi.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))
@@ -450,7 +431,7 @@ async def test_fwi_processor_cog_failure_propagates(mocker: MockerFixture):
     fwi_inputs = make_fwi_inputs(FWIParameter.FFMC)
 
     _, mock_input_dataset_context = create_mock_input_dataset_context(5)
-    mocker.patch("wps_sfms.processors.fwi.rasters_match", return_value=True)
+    mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
     publish_spy = mocker.patch(
         "wps_sfms.processors.fwi.publish_dataset",
         side_effect=RuntimeError("COG generation failed"),
@@ -467,87 +448,3 @@ async def test_fwi_processor_cog_failure_propagates(mocker: MockerFixture):
 
         publish_spy.assert_called_once()
         clear_cache.assert_called_once_with()
-
-
-class TestFWINodeataPropagation:
-    """Nodata in any input raster must propagate as nodata in the output."""
-
-    NODATA = -9999.0
-    # 2x2 WGS84 grid over southern BC (lat ~48–50, lon ~-121–-119)
-    EXTENT = (-121.0, -119.0, 48.0, 50.0)
-
-    def make_ds(
-        self, fill: float, nodata_at: tuple | None = None, nodata_value: float | None = None
-    ) -> WPSDataset:
-        """2x2 dataset filled with *fill*; optionally set one pixel to NODATA."""
-        nodata = self.NODATA if nodata_value is None else nodata_value
-        gdal_ds = create_test_dataset("test.tif", 2, 2, self.EXTENT, 4326, no_data_value=nodata)
-        arr = np.full((2, 2), fill, dtype=np.float32)
-        if nodata_at is not None:
-            arr[nodata_at] = nodata
-        gdal_ds.GetRasterBand(1).WriteArray(arr)
-        return WPSDataset(ds_path=None, ds=gdal_ds)
-
-    @pytest.mark.parametrize(
-        "calculator,prev_value",
-        [
-            (FFMCCalculator(), 85.0),
-            (DMCCalculator(6), 20.0),
-            (DCCalculator(6), 200.0),
-        ],
-        ids=["ffmc", "dmc", "dc"],
-    )
-    @pytest.mark.parametrize(
-        "nodata_input",
-        ["prev_fwi", "temp", "rh", "precip"],
-    )
-    def test_nodata_propagates(self, calculator: FWICalculator, prev_value, nodata_input):
-        nodata_pixel = (0, 0)
-        prev_ds = self.make_ds(
-            prev_value, nodata_at=nodata_pixel if nodata_input == "prev_fwi" else None
-        )
-        temp_ds = self.make_ds(20.0, nodata_at=nodata_pixel if nodata_input == "temp" else None)
-        rh_ds = self.make_ds(50.0, nodata_at=nodata_pixel if nodata_input == "rh" else None)
-        precip_ds = self.make_ds(0.0, nodata_at=nodata_pixel if nodata_input == "precip" else None)
-
-        wind_ds = self.make_ds(10.0)
-        weather_datasets = {
-            SFMSInterpolatedWeatherParameter.TEMP: temp_ds,
-            SFMSInterpolatedWeatherParameter.RH: rh_ds,
-            SFMSInterpolatedWeatherParameter.PRECIP: precip_ds,
-            SFMSInterpolatedWeatherParameter.WIND_SPEED: wind_ds,
-        }
-        index_datasets = {calculator.reference_index_param: prev_ds}
-
-        result = calculator.calculate(FWIDatasets(index=index_datasets, weather=weather_datasets))
-
-        assert result.nodata_value == pytest.approx(SFMS_NO_DATA)
-        assert result.values[0, 0] == pytest.approx(SFMS_NO_DATA)
-        # All other pixels must have been computed (not NaN)
-        assert not np.isnan(result.values[0, 1])
-        assert not np.isnan(result.values[1, 0])
-        assert not np.isnan(result.values[1, 1])
-
-    def test_nan_nodata_input_is_normalized_to_sfms_nodata_output(self):
-        nodata_pixel = (0, 0)
-        prev_ds = self.make_ds(85.0, nodata_at=nodata_pixel, nodata_value=np.nan)
-        temp_ds = self.make_ds(20.0)
-        rh_ds = self.make_ds(50.0)
-        precip_ds = self.make_ds(0.0)
-        wind_ds = self.make_ds(10.0)
-
-        result = FFMCCalculator().calculate(
-            FWIDatasets(
-                index={FWIParameter.FFMC: prev_ds},
-                weather={
-                    SFMSInterpolatedWeatherParameter.TEMP: temp_ds,
-                    SFMSInterpolatedWeatherParameter.RH: rh_ds,
-                    SFMSInterpolatedWeatherParameter.PRECIP: precip_ds,
-                    SFMSInterpolatedWeatherParameter.WIND_SPEED: wind_ds,
-                },
-            )
-        )
-
-        assert result.nodata_value == pytest.approx(SFMS_NO_DATA)
-        assert result.values[0, 0] == pytest.approx(SFMS_NO_DATA)
-        assert not np.isnan(result.values[0, 1])

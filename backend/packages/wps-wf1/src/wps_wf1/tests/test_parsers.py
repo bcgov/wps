@@ -5,10 +5,11 @@ import pytest
 from pytest import approx
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.observations import HourlyActual
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_wf1.parsers import (
     parse_hourly_actual,
     sfms_daily_mapper,
+    sfms_hourly_mapper,
 )
 
 TEST_FOR_DATETIME = datetime(2025, 7, 15, 20, tzinfo=timezone.utc)
@@ -45,6 +46,39 @@ def _make_raw_daily(
         "recordType": {"id": record_type},
         **defaults,
     }
+
+
+def _make_raw_hourly(
+    station_code,
+    record_type="ACTUAL",
+    hour_of_interest: datetime = TEST_FOR_DATETIME,
+    status="ACTIVE",
+    lat=49.0,
+    lon=-123.0,
+    elevation=100,
+    site_type="WXSTN_TEL",
+    **weather_fields,
+):
+    defaults = {
+        "weatherTimestamp": int(hour_of_interest.timestamp() * 1000),
+        "temperature": None,
+        "relativeHumidity": None,
+        "precipitation": None,
+        "windSpeed": None,
+        "windDirection": None,
+    }
+    data = _make_raw_daily(
+        station_code,
+        record_type="ACTUAL",
+        status=status,
+        lat=lat,
+        lon=lon,
+        elevation=elevation,
+        site_type=site_type,
+        **weather_fields,
+    )
+    data.update(defaults)
+    return data
 
 
 class TestParseHourlyActual:
@@ -382,3 +416,17 @@ class TestSfmsDailyMapper:
         assert result[0].lat == pytest.approx(49.0)
         assert result[0].lon == pytest.approx(-123.0)
         assert result[0].elevation == 150
+
+
+class TestSfmsHourlyMapper:
+    def test_maps_actual_with_all_weather_fields(self):
+        raw = _make_raw_hourly(
+            100,
+            hour_of_interest=TEST_FOR_DATETIME,
+        )
+
+        result = sfms_hourly_mapper([raw])
+
+        assert len(result) == 1
+        assert isinstance(result[0], SFMSHourly)
+        assert result[0].for_datetime == TEST_FOR_DATETIME

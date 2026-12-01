@@ -3,13 +3,14 @@
 import logging
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_shared.sfms.raster_addresser import (
     FWIParameter,
     S3Key,
     SFMSInterpolatedWeatherParameter,
 )
 
+from wps_sfms.cadence import DAILY, Cadence
 from wps_sfms.interpolation.field import (
     build_dewpoint_field,
     build_precipitation_field,
@@ -56,13 +57,16 @@ async def interpolate_raster(
 
 
 async def interpolate_weather(
-    context: SFMSRunContext, station_weather: list[SFMSDaily]
+    context: SFMSRunContext,
+    station_weather: list[SFMSDaily] | list[SFMSHourly],
+    cadence: Cadence = DAILY,
 ) -> WeatherKeys:
     """
     Interpolate the run's weather rasters from its station weather.
 
     :param context: The run's context
     :param station_weather: The run's station weather
+    :param cadence: Whether the weather is daily or hourly, which sets its raster keys
     :return: Keys of the temperature, RH, wind speed, wind direction and precipitation rasters
     """
     raster_addresser = context.raster_addresser
@@ -72,7 +76,7 @@ async def interpolate_weather(
 
     def weather_key(param: SFMSInterpolatedWeatherParameter) -> S3Key:
         return raster_addresser.get_weather_key(
-            context.datetime_to_process, param, context.run_type
+            context.datetime_to_process, param, context.run_type, cadence
         )
 
     temp_key = await interpolate_raster(

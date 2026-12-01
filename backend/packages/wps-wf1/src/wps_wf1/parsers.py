@@ -14,7 +14,7 @@ from wps_shared.schemas.morecast_v2 import (
     WeatherIndeterminate,
 )
 from wps_shared.schemas.observations import WeatherReading
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_shared.schemas.stations import (
     FireZone,
     StationFireCentre,
@@ -369,6 +369,15 @@ def is_sfms_daily(raw_daily: dict) -> bool:
     )
 
 
+def is_sfms_hourly(raw_hourly: dict) -> bool:
+    station_data = raw_hourly.get("stationData")
+    if station_data is None:
+        return False
+
+    station_status_id = station_data.get("stationStatus", {}).get("id")
+    return is_station_valid(station_data) and station_status_id == "ACTIVE"
+
+
 def sfms_daily_mapper(raw_dailies: List[dict]) -> List[SFMSDaily]:
     """Map eligible raw dailies of every record type to SFMS station weather objects."""
     sfms_dailies: List[SFMSDaily] = []
@@ -405,6 +414,41 @@ def sfms_daily_mapper(raw_dailies: List[dict]) -> List[SFMSDaily]:
             )
         )
     return sfms_dailies
+
+
+def sfms_hourly_mapper(raw_hourlies: List[dict]) -> List[SFMSHourly]:
+    """Map eligible raw hourlies of every record type to SFMS station weather objects."""
+    sfms_hourlies: List[SFMSHourly] = []
+    for raw_hourly in raw_hourlies:
+        station_data = raw_hourly.get("stationData")
+        if not is_sfms_hourly(raw_hourly):
+            continue
+
+        station_code = station_data.get("stationCode")
+        run_type = parse_sfms_run_type(raw_hourly)
+        temperature = raw_hourly.get("temperature")
+        relative_humidity = raw_hourly.get("relativeHumidity")
+        dewpoint = raw_hourly.get("dewPoint")
+        if dewpoint is None:
+            dewpoint = compute_dewpoint(temperature, relative_humidity)
+        sfms_hourlies.append(
+            SFMSHourly(
+                code=station_code,
+                for_datetime=parse_wf1_datetime(raw_hourly),
+                run_type=run_type,
+                lat=station_data.get("latitude"),
+                lon=station_data.get("longitude"),
+                elevation=station_data.get("elevation"),
+                temperature=temperature,
+                dewpoint=dewpoint,
+                relative_humidity=relative_humidity,
+                precipitation=raw_hourly.get("precipitation"),
+                wind_speed=raw_hourly.get("windSpeed"),
+                wind_direction=raw_hourly.get("windDirection"),
+                ffmc=raw_hourly.get("fineFuelMoistureCode"),
+            )
+        )
+    return sfms_hourlies
 
 
 async def weather_indeterminate_list_mapper(raw_dailies: Generator[dict, None, None]):

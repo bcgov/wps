@@ -41,6 +41,24 @@ class SFMSDaily(BaseModel):
     danger_rating: Optional[int] = None
 
 
+class SFMSHourly(BaseModel):
+    """Hourly SFMS station weather and FWI values."""
+
+    code: int
+    for_datetime: datetime
+    run_type: RunTypeEnum
+    lat: float
+    lon: float
+    elevation: Optional[float] = None
+    temperature: Optional[float] = None
+    dewpoint: Optional[float] = None
+    relative_humidity: Optional[float] = None
+    precipitation: Optional[float] = None
+    wind_speed: Optional[float] = None
+    wind_direction: Optional[float] = None
+    ffmc: Optional[float] = None
+
+
 class SFMSRunBounds(BaseModel):
     """Target-date bounds for completed SFMS runs."""
 
