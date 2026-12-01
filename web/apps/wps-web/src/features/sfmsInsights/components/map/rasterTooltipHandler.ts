@@ -68,6 +68,10 @@ export const getRasterTooltipData = (data: RasterData, rasterType: RasterType | 
     return { value: `${Math.round(rawValue * 100)}%`, label: defaultLabel }
   }
 
+  if (rasterType === 'wip') {
+    return { value: `${Math.round(rawValue)}%`, label: defaultLabel }
+  }
+
   const decimalPlaces = rasterType ? (RASTER_CONFIG[rasterType].tooltipDecimalPlaces ?? 0) : 0
 
   // Return valid data for numeric rasters

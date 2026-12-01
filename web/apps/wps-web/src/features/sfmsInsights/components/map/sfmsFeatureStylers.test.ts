@@ -11,7 +11,8 @@ import {
   NON_FUEL_TYPES,
   RASTER_CONFIG,
   SFC_COLOUR_BREAKS,
-  TFC_COLOUR_BREAKS
+  TFC_COLOUR_BREAKS,
+  WIP_COLOUR_BREAKS
 } from '@/features/sfmsInsights/components/map/rasterConfig'
 import {
   EMPTY_FILL,
@@ -150,7 +151,7 @@ describe('getSFMSNGRasterColourExpression', () => {
     expect(expr[2]).toEqual([0, 0, 0, 0])
   })
 
-  it.each(['sfc', 'tfc', 'cfb', 'hfi', 'ros', 'fmc', 'fire_area_30min'] as const)(
+  it.each(['sfc', 'tfc', 'cfb', 'hfi', 'ros', 'fmc', 'fire_area_30min', 'wip'] as const)(
     'should label Non-fuel/Water from the fuel band before %s values',
     rasterType => {
       const expr = getSFMSNGRasterColourExpression(rasterType)
@@ -204,6 +205,22 @@ describe('getSFMSNGRasterColourExpression', () => {
     ])
     expect(CFB_COLOUR_BREAKS[0].min).toBe(0)
     expect(CFB_COLOUR_BREAKS.at(-1)?.max).toBeNull()
+  })
+
+  it('should use the legacy SFMS WIP percentage boundaries', () => {
+    expect(WIP_COLOUR_BREAKS.map(({ min, max }) => [min, max])).toEqual([
+      [0, 15],
+      [15, 30],
+      [30, 45],
+      [45, 60],
+      [60, 75],
+      [75, 90],
+      [90, null]
+    ])
+    const expr = getSFMSNGRasterColourExpression('wip')
+    for (const boundary of [15, 30, 45, 60, 75, 90]) {
+      expect(expr).toContainEqual(['<', ['band', 1], boundary])
+    }
   })
 })
 

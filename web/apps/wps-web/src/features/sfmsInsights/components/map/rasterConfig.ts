@@ -12,6 +12,7 @@ export type RasterType =
   | 'cfb'
   | 'hfi'
   | 'fire_area_30min'
+  | 'wip'
   | 'fmc'
   | 'ros'
   | 'temperature'
@@ -178,6 +179,16 @@ export const FIRE_AREA_30MIN_COLOUR_BREAKS: ColourBreak[] = [
   { min: 50, max: null, colour: RASTER_COLOURS.red, label: '50+ ha' }
 ]
 
+export const WIP_COLOUR_BREAKS: ColourBreak[] = [
+  { min: 0, max: 15, colour: RASTER_COLOURS.blue, label: '0-15%' },
+  { min: 15, max: 30, colour: RASTER_COLOURS.blueGrey, label: '15-30%' },
+  { min: 30, max: 45, colour: RASTER_COLOURS.darkGreen, label: '30-45%' },
+  { min: 45, max: 60, colour: RASTER_COLOURS.lime, label: '45-60%' },
+  { min: 60, max: 75, colour: RASTER_COLOURS.yellow, label: '60-75%' },
+  { min: 75, max: 90, colour: RASTER_COLOURS.orange, label: '75-90%' },
+  { min: 90, max: null, colour: RASTER_COLOURS.red, label: '90-100%' }
+]
+
 export const ROS_COLOUR_BREAKS: ColourBreak[] = [
   { min: 0, max: 1, colour: RASTER_COLOURS.blue, label: '0-1 m/min' },
   { min: 1, max: 3, colour: RASTER_COLOURS.lightBlue, label: '1-3 m/min' },
@@ -305,6 +316,7 @@ export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
   cfb: { group: 'fbp', label: 'CFB', colourBreaks: CFB_COLOUR_BREAKS },
   tfc: { group: 'fbp', label: 'TFC', colourBreaks: TFC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   hfi: { group: 'fbp', label: 'HFI', colourBreaks: HFI_COLOUR_BREAKS },
+  wip: { group: 'fbp', label: 'Wildfire Ignition Probability', colourBreaks: WIP_COLOUR_BREAKS },
   fire_area_30min: {
     group: 'fbp',
     label: 'Fire Size, 30 minutes',
