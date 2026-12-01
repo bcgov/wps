@@ -128,12 +128,21 @@ def test_lake_stations_keep_the_weather_cell(
     assert result == {1: 123}
 
 
-def test_missing_cell_is_not_replaced_by_another_cell() -> None:
-    dataset = gdal.GetDriverByName("MEM").Create("", 2, 1, 1, gdal.GDT_Float32)
+@pytest.mark.parametrize(
+    "raster_type,dtype,nodata",
+    [
+        pytest.param(gdal.GDT_Float64, np.float64, -9999.0, id="grib_precision"),
+        pytest.param(gdal.GDT_Float32, np.float32, 1e20, id="float32_rounding"),
+    ],
+)
+def test_missing_cell_is_not_replaced_by_another_cell(
+    raster_type: int, dtype: type[np.floating], nodata: float
+) -> None:
+    dataset = gdal.GetDriverByName("MEM").Create("", 2, 1, 1, raster_type)
     dataset.SetGeoTransform((-121.75, 0.1, 0, 51.4, 0, -0.1))
     band = dataset.GetRasterBand(1)
-    band.SetNoDataValue(-9999)
-    band.WriteArray(np.array([[-9999, 1234]], dtype=np.float32))
+    band.SetNoDataValue(nodata)
+    band.WriteArray(np.array([[nodata, 1234]], dtype=dtype))
     assert sampler_module.sample_grid_elevations(
         dataset, get_transformer(NAD83_CRS, NAD83_CRS), [station()]
     ) == {1: None}

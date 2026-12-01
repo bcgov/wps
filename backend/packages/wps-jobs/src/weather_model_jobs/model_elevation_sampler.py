@@ -135,8 +135,11 @@ def sample_grid_elevations(
         raw_value = read_station_grid_value(band, station, transform, transformer)
         if raw_value is None:
             continue
+        # compare at the raster's precision so float32 nodata survives rounding
+        if nodata is not None and raw_value == raw_value.dtype.type(nodata):
+            continue
         sampled = float(raw_value)
-        if math.isfinite(sampled) and sampled != nodata:
+        if math.isfinite(sampled):
             elevations[station.code] = sampled
     return elevations
 
