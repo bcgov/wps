@@ -1,5 +1,5 @@
 import importlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -18,6 +18,59 @@ def chatops_notification(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return notification
 
 
+@pytest.fixture(autouse=True)
+def fixed_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ingestion, "get_utc_now", lambda: RUN)
+
+
+@pytest.mark.parametrize("model", [ModelEnum.HRDPS, ModelEnum.ECMWF])
+def test_elevation_query_is_bounded_and_independent_of_interpolation(model: ModelEnum) -> None:
+    from wps_shared.db.crud.weather_models import get_model_runs_pending_elevation
+    from wps_shared.weather_models import ProjectionEnum
+
+    session = MagicMock()
+    session.scalars.return_value = []
+    cutoff = RUN - timedelta(hours=24)
+    assert get_model_runs_pending_elevation(session, model, cutoff) == []
+    statement = session.scalars.call_args.args[0]
+    sql = str(statement)
+    values = statement.compile().params.values()
+    assert cutoff in values
+    assert model.value in values
+    assert "complete IS true" in sql
+    assert "elevation_processed IS false" in sql
+    assert "prediction_run_timestamp >=" in sql
+    assert "prediction_run_timestamp ASC" in sql
+    assert "interpolated =" not in sql
+    assert "LIMIT" not in sql
+    if model == ModelEnum.ECMWF:
+        assert ProjectionEnum.ECMWF_LATLON_0_1.value in values
+
+
+@pytest.mark.parametrize("interpolated", [False, True])
+@pytest.mark.parametrize("saved_codes,values", [([], {1: 100.0}), ([1], {}), ([], {1: None})])
+def test_successful_attempt_marks_processed(
+    monkeypatch: pytest.MonkeyPatch,
+    interpolated: bool,
+    saved_codes: list[int],
+    values: dict[int, float | None],
+) -> None:
+    run = run_record()
+    run.interpolated = interpolated
+    select_runs = Mock(return_value=[run])
+    monkeypatch.setattr(ingestion, "get_model_runs_pending_elevation", select_runs)
+    sample = Mock(return_value=values)
+    monkeypatch.setattr(ingestion.ModelElevationSampler, "download_and_sample", sample)
+    session = session_with_stations([1], saved_codes)
+    ingestion.ModelElevationProcessor(session, [station(1)]).process(ModelEnum.HRDPS)
+    assert run.elevation_processed is True
+    assert run.interpolated is interpolated
+    select_runs.assert_called_once_with(session, ModelEnum.HRDPS, RUN - timedelta(hours=24))
+    if saved_codes:
+        sample.assert_not_called()
+    session.flush.assert_called()
+
+
 def station(code: int) -> WeatherStation:
     return WeatherStation(code=code, name=f"Station {code}", lat=50.9, long=-129.9)
 
@@ -29,7 +82,9 @@ def session_with_stations(weather_codes: list[int], saved_codes: list[int]) -> M
 
 
 def run_record(run_id: int = 1) -> PredictionModelRunTimestamp:
-    return PredictionModelRunTimestamp(id=run_id, prediction_run_timestamp=RUN)
+    return PredictionModelRunTimestamp(
+        id=run_id, prediction_run_timestamp=RUN, elevation_processed=False
+    )
 
 
 def test_only_missing_weather_stations_get_assignments() -> None:
@@ -115,8 +170,8 @@ def test_failed_older_run_does_not_block_newer_run(monkeypatch: pytest.MonkeyPat
     newer = run_record(2)
     newer.prediction_run_timestamp = RUN.replace(hour=12)
     select_runs = Mock()
-    select_runs.return_value.all.return_value = [(older, None), (newer, None)]
-    monkeypatch.setattr(ingestion, "get_prediction_model_run_timestamp_records", select_runs)
+    select_runs.return_value = [older, newer]
+    monkeypatch.setattr(ingestion, "get_model_runs_pending_elevation", select_runs)
     sample = Mock(side_effect=[OSError("unavailable"), {1: 1234.5}])
     monkeypatch.setattr(ingestion.ModelElevationSampler, "download_and_sample", sample)
 
@@ -127,7 +182,9 @@ def test_failed_older_run_does_not_block_newer_run(monkeypatch: pytest.MonkeyPat
         (2, 1234.5),
     ]
     assert [call.args[1] for call in sample.call_args_list] == [RUN, newer.prediction_run_timestamp]
-    session.flush.assert_called_once()
+    assert session.flush.call_count == 2
+    assert older.elevation_processed is False
+    assert newer.elevation_processed is True
 
 
 def test_processor_selects_pending_runs_and_cleans_up_temporary_files(
@@ -136,8 +193,8 @@ def test_processor_selects_pending_runs_and_cleans_up_temporary_files(
     session = MagicMock()
     select_runs = Mock()
     runs = [run_record(1), run_record(2)]
-    select_runs.return_value.all.return_value = [(run, None) for run in runs]
-    monkeypatch.setattr(ingestion, "get_prediction_model_run_timestamp_records", select_runs)
+    select_runs.return_value = runs
+    monkeypatch.setattr(ingestion, "get_model_runs_pending_elevation", select_runs)
     processor = ingestion.ModelElevationProcessor(session, [station(1)])
     directories = []
 
@@ -153,15 +210,13 @@ def test_processor_selects_pending_runs_and_cleans_up_temporary_files(
 
     monkeypatch.setattr(processor, "process_run", process_run)
     processor.process(ModelEnum.HRDPS)
-    select_runs.assert_called_once_with(
-        session, model_type=ModelEnum.HRDPS, complete=True, interpolated=False
-    )
+    select_runs.assert_called_once_with(session, ModelEnum.HRDPS, RUN - timedelta(hours=24))
     assert len(directories) == 2
     assert directories[0] == directories[1]
     assert not directories[0].exists()
 
 
-@pytest.mark.parametrize("failure_step", ["query", "flush"])
+@pytest.mark.parametrize("failure_step", ["query", "flush", "mark_processed"])
 @pytest.mark.parametrize("notification_fails", [False, True])
 def test_database_failure_rolls_back_savepoint_and_continues(
     monkeypatch: pytest.MonkeyPatch,
@@ -171,8 +226,8 @@ def test_database_failure_rolls_back_savepoint_and_continues(
 ) -> None:
     select_runs = Mock()
     runs = [run_record(1), run_record(2)]
-    select_runs.return_value.all.return_value = [(run, None) for run in runs]
-    monkeypatch.setattr(ingestion, "get_prediction_model_run_timestamp_records", select_runs)
+    select_runs.return_value = runs
+    monkeypatch.setattr(ingestion, "get_model_runs_pending_elevation", select_runs)
     session = MagicMock()
     error = RuntimeError("database unavailable")
 
@@ -186,7 +241,9 @@ def test_database_failure_rolls_back_savepoint_and_continues(
         session.scalars.side_effect = [error, [1], []]
     else:
         session.scalars.side_effect = [[1], [], [1], []]
-        session.flush.side_effect = [error, None]
+        session.flush.side_effect = (
+            [None, error, None, None] if failure_step == "mark_processed" else [error, None, None]
+        )
     monkeypatch.setattr(
         ingestion.ModelElevationSampler, "download_and_sample", Mock(return_value={1: 1234.5})
     )
@@ -206,7 +263,7 @@ def test_database_failure_rolls_back_savepoint_and_continues(
 
 def test_nam_does_not_collect_elevations(monkeypatch: pytest.MonkeyPatch) -> None:
     select_runs = Mock()
-    monkeypatch.setattr(ingestion, "get_prediction_model_run_timestamp_records", select_runs)
+    monkeypatch.setattr(ingestion, "get_model_runs_pending_elevation", select_runs)
     ingestion.ModelElevationProcessor(MagicMock(), []).process(ModelEnum.NAM)
     select_runs.assert_not_called()
 
@@ -217,8 +274,8 @@ def prepare_job_elevations(
     session = session_with_stations([1], [])
     monkeypatch.setattr("wps_shared.db.database._get_write_session", lambda: session)
     select_runs = Mock()
-    select_runs.return_value.all.return_value = [(run_record(), None)]
-    monkeypatch.setattr(ingestion, "get_prediction_model_run_timestamp_records", select_runs)
+    select_runs.return_value = [run_record()]
+    monkeypatch.setattr(ingestion, "get_model_runs_pending_elevation", select_runs)
 
     def sample(*args) -> dict[int, float]:
         events.append("elevation")

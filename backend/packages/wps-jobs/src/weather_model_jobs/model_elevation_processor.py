@@ -2,6 +2,7 @@
 
 import logging
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from time import perf_counter
 
@@ -11,11 +12,12 @@ from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.weather_models import (
     get_model_run_elevation_station_codes,
     get_model_run_station_codes,
-    get_prediction_model_run_timestamp_records,
+    get_model_runs_pending_elevation,
     store_model_run_station_elevations,
 )
 from wps_shared.db.models.weather_models import PredictionModelRunTimestamp
 from wps_shared.schemas.stations import WeatherStation
+from wps_shared.utils.time import get_utc_now
 from wps_shared.weather_models import ModelEnum
 
 logger = logging.getLogger(__name__)
@@ -35,25 +37,28 @@ class ModelElevationProcessor:
     def process(self, model_type: ModelEnum) -> None:
         """Download and store model surface elevations for stations with forecasts.
 
-        Process pending runs of the requested model. Surface files are temporary.
-        Only the sampled station elevations are kept.
+        Retry recent complete runs until elevation processing succeeds.
+        Keep saved elevations and sample only missing stations. Surface files are temporary.
         """
         if model_type == ModelEnum.NAM:
             return
-        runs = get_prediction_model_run_timestamp_records(
-            self.session, model_type=model_type, complete=True, interpolated=False
-        ).all()
+        # limit retries to recent runs so expired source files aren't requested indefinitely
+        runs = get_model_runs_pending_elevation(
+            self.session, model_type, get_utc_now() - timedelta(hours=24)
+        )
         if not runs:
-            logger.debug("No pending runs for station elevations model=%s", model_type.value)
+            logger.debug("No eligible runs for station elevations model=%s", model_type.value)
             return
         with tempfile.TemporaryDirectory(prefix="wps-station-elevation-") as directory:
             elevation_sampler = ModelElevationSampler(Path(directory))
-            for run, _ in runs:
+            for run in runs:
                 # a failed flush can expire ORM attributes needed for the error context
                 model_run_timestamp = run.prediction_run_timestamp.isoformat()
                 try:
                     with self.session.begin_nested():
                         self.process_run(run, model_type.value, elevation_sampler)
+                        run.elevation_processed = True
+                        self.session.flush()
                 except Exception as error:
                     logger.exception(
                         "Station elevation processing failed model=%s initialization=%s",

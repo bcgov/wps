@@ -392,6 +392,34 @@ def get_prediction_model(
     )
 
 
+def get_model_runs_pending_elevation(
+    session: Session, model_type: ModelEnum, initialized_since: datetime.datetime
+) -> list[PredictionModelRunTimestamp]:
+    """Return recent complete runs whose elevation processing has not succeeded.
+
+    Include interpolated runs, but exclude the retired ECMWF grids.
+    """
+    statement = (
+        select(PredictionModelRunTimestamp)
+        .join(PredictionModel)
+        .where(
+            PredictionModel.abbreviation == model_type.value,
+            PredictionModelRunTimestamp.complete.is_(True),
+            PredictionModelRunTimestamp.elevation_processed.is_(False),
+            PredictionModelRunTimestamp.prediction_run_timestamp >= initialized_since,
+        )
+        .order_by(
+            PredictionModelRunTimestamp.prediction_run_timestamp.asc(),
+            PredictionModelRunTimestamp.id.asc(),
+        )
+    )
+    if model_type == ModelEnum.ECMWF:
+        statement = statement.where(
+            PredictionModel.projection == ProjectionEnum.ECMWF_LATLON_0_1.value
+        )
+    return list(session.scalars(statement))
+
+
 def get_prediction_model_run_timestamp_records(
     session: Session, model_type: ModelEnum, complete: bool = True, interpolated: bool = True
 ):
