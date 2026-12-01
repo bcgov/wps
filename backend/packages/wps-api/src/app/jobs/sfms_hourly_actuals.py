@@ -163,7 +163,7 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
 def main():
     """Kick off the hourly FFMC, ISI and FWI calculations up to the current hour."""
     try:
-        current_hour = get_utc_now().replace(minute=0, second=0, microsecond=0)
+        current_hour = HOURLY.step_at(get_utc_now())
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         loop.run_until_complete(run_sfms_hourly_actuals(current_hour))

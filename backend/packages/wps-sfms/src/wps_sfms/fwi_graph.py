@@ -9,18 +9,26 @@ An input is fed from one of three places:
 - outside the graph, when no equation in it calculates it: hourly FWI reads the daily BUI
 
 The equations run in dependency order. The inputs fed from the previous step or from outside the
-graph are its seeds, in fwi_seeds.
+graph are its seeds, in fwi_seeds. An index fed from its own previous value can instead be reset
+from station observations, when there's no previous value or it needs correcting.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from graphlib import TopologicalSorter
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.cadence import DAILY, HOURLY, Cadence
+from wps_sfms.interpolation.field import (
+    ScalarField,
+    build_dc_field,
+    build_dmc_field,
+    build_ffmc_field,
+)
 from wps_sfms.processors.fwi_calculators import (
     BUICalculator,
     DCCalculator,
@@ -32,35 +40,64 @@ from wps_sfms.processors.fwi_calculators import (
     ISICalculator,
 )
 
-FFMC = FWIParameter.FFMC
-DMC = FWIParameter.DMC
-DC = FWIParameter.DC
-ISI = FWIParameter.ISI
-BUI = FWIParameter.BUI
-FWI = FWIParameter.FWI
+StationObservations = Sequence[SFMSDaily] | Sequence[SFMSHourly]
+
+
+@dataclass(frozen=True)
+class StationReset:
+    """How an index is reset from station observations, instead of calculated forward."""
+
+    job_name: SFMSRunLogJobName
+    build_field: Callable[[StationObservations], ScalarField]
+
+
+@dataclass(frozen=True)
+class FWINode:
+    """One equation in an FWI graph, and the job it's tracked as."""
+
+    equation: FWICalculator
+    job_name: SFMSRunLogJobName
+    reset: StationReset | None = None
+    """How the index is reset from stations: needed when it's calculated from its own previous
+    value."""
+
+    @property
+    def fwi_param(self) -> FWIParameter:
+        return self.equation.fwi_param
+
+    @property
+    def carries_forward(self) -> bool:
+        """Whether the equation reads its own value at the previous step."""
+        return self.fwi_param in self.equation.required_index_params
 
 
 @dataclass(frozen=True)
 class FWIGraph:
-    """The FWI equations one cadence calculates, and the jobs they're tracked as."""
+    """The FWI equations one cadence calculates."""
 
     cadence: Cadence
-    equations: tuple[FWICalculator, ...]
-    job_names: Mapping[FWIParameter, SFMSRunLogJobName]
-    interpolation_job_names: Mapping[FWIParameter, SFMSRunLogJobName]
-    """The job each carried-forward index is tracked as when interpolated from stations."""
+    nodes: tuple[FWINode, ...]
+
+    def __post_init__(self):
+        outputs = [node.fwi_param for node in self.nodes]
+        if len(set(outputs)) != len(outputs):
+            raise ValueError(f"Each index needs exactly one equation: {outputs}")
+        for node in self.nodes:
+            if node.carries_forward and node.reset is None:
+                raise ValueError(f"{node.fwi_param.value} carries forward but has no station reset")
+        self.order  # raises graphlib.CycleError on equations that feed each other
 
     @cached_property
-    def order(self) -> tuple[FWICalculator, ...]:
-        """The equations, each after the equations that calculate its inputs."""
-        by_output = {equation.fwi_param: equation for equation in self.equations}
+    def order(self) -> tuple[FWINode, ...]:
+        """The nodes, each after the nodes that calculate its inputs."""
+        by_output = {node.fwi_param: node for node in self.nodes}
         same_step_inputs = {
-            equation.fwi_param: [
+            node.fwi_param: [
                 param
-                for param in equation.required_index_params
-                if param in by_output and param != equation.fwi_param
+                for param in node.equation.required_index_params
+                if param in by_output and param != node.fwi_param
             ]
-            for equation in self.equations
+            for node in self.nodes
         }
         return tuple(
             by_output[param] for param in TopologicalSorter(same_step_inputs).static_order()
@@ -69,55 +106,56 @@ class FWIGraph:
     @property
     def carried_forward(self) -> tuple[FWIParameter, ...]:
         """Indices whose equation reads their own value at the previous step."""
-        return tuple(e.fwi_param for e in self.equations if e.fwi_param in e.required_index_params)
+        return tuple(node.fwi_param for node in self.nodes if node.carries_forward)
 
     @property
     def external_inputs(self) -> tuple[FWIParameter, ...]:
         """Indices the equations read that no equation in the graph calculates."""
-        calculated = {equation.fwi_param for equation in self.equations}
+        calculated = {node.fwi_param for node in self.nodes}
         return tuple(
             dict.fromkeys(
                 param
-                for equation in self.equations
-                for param in equation.required_index_params
+                for node in self.nodes
+                for param in node.equation.required_index_params
                 if param not in calculated
             )
         )
 
 
 DAILY_FWI = FWIGraph(
-    cadence=DAILY,
-    equations=(
-        FFMCCalculator(),
-        DMCCalculator(),
-        DCCalculator(),
-        ISICalculator(),
-        BUICalculator(),
-        FWIFinalCalculator(),
+    DAILY,
+    (
+        FWINode(
+            FFMCCalculator(),
+            SFMSRunLogJobName.FFMC_CALCULATION,
+            StationReset(SFMSRunLogJobName.FFMC_INTERPOLATION, build_ffmc_field),
+        ),
+        FWINode(
+            DMCCalculator(),
+            SFMSRunLogJobName.DMC_CALCULATION,
+            StationReset(SFMSRunLogJobName.DMC_INTERPOLATION, build_dmc_field),
+        ),
+        FWINode(
+            DCCalculator(),
+            SFMSRunLogJobName.DC_CALCULATION,
+            StationReset(SFMSRunLogJobName.DC_INTERPOLATION, build_dc_field),
+        ),
+        FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
+        FWINode(BUICalculator(), SFMSRunLogJobName.BUI_CALCULATION),
+        FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
     ),
-    job_names={
-        FFMC: SFMSRunLogJobName.FFMC_CALCULATION,
-        DMC: SFMSRunLogJobName.DMC_CALCULATION,
-        DC: SFMSRunLogJobName.DC_CALCULATION,
-        ISI: SFMSRunLogJobName.ISI_CALCULATION,
-        BUI: SFMSRunLogJobName.BUI_CALCULATION,
-        FWI: SFMSRunLogJobName.FWI_CALCULATION,
-    },
-    interpolation_job_names={
-        FFMC: SFMSRunLogJobName.FFMC_INTERPOLATION,
-        DMC: SFMSRunLogJobName.DMC_INTERPOLATION,
-        DC: SFMSRunLogJobName.DC_INTERPOLATION,
-    },
 )
 
+# BUI is fed from outside the graph: the daily run's
 HOURLY_FWI = FWIGraph(
-    cadence=HOURLY,
-    # BUI is fed from outside the graph: the daily run's
-    equations=(HourlyFFMCCalculator(), ISICalculator(), FWIFinalCalculator()),
-    job_names={
-        FFMC: SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
-        ISI: SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
-        FWI: SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
-    },
-    interpolation_job_names={FFMC: SFMSRunLogJobName.HOURLY_FFMC_INTERPOLATION},
+    HOURLY,
+    (
+        FWINode(
+            HourlyFFMCCalculator(),
+            SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
+            StationReset(SFMSRunLogJobName.HOURLY_FFMC_INTERPOLATION, build_ffmc_field),
+        ),
+        FWINode(ISICalculator(), SFMSRunLogJobName.HOURLY_ISI_CALCULATION),
+        FWINode(FWIFinalCalculator(), SFMSRunLogJobName.HOURLY_FWI_CALCULATION),
+    ),
 )

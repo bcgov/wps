@@ -12,15 +12,12 @@ from datetime import datetime
 
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.run_type import RunType
-from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
-from wps_shared.sfms.raster_addresser import FWIParameter, S3Key
+from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.fwi_graph import FWIGraph
+from wps_sfms.fwi_graph import FWIGraph, FWINode, StationObservations
 from wps_sfms.fwi_seeds import checked_seeds
-from wps_sfms.interpolation.field import build_dc_field, build_dmc_field, build_ffmc_field
 from wps_sfms.processors.fwi import FWIProcessor
-from wps_sfms.processors.fwi_calculators import FWICalculator
 from wps_sfms.processors.idw import Interpolator
 from wps_sfms.raster_inputs import FWIInputs
 from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
@@ -29,18 +26,11 @@ from wps_sfms.weather_step import interpolate_raster
 
 logger = logging.getLogger(__name__)
 
-STATION_FIELDS = {
-    FWIParameter.FFMC: build_ffmc_field,
-    FWIParameter.DMC: build_dmc_field,
-    FWIParameter.DC: build_dc_field,
-}
-"""How each carried-forward index is built from station observations to interpolate it."""
-
 
 async def calculate_fwi_index(
     context: SFMSRunContext,
     graph: FWIGraph,
-    calculator: FWICalculator,
+    node: FWINode,
     weather_keys: WeatherKeys,
     index_keys: FWIKeys,
 ) -> S3Key:
@@ -48,13 +38,13 @@ async def calculate_fwi_index(
     Calculate one FWI index for the run's step as a tracked job.
 
     :param context: The run's context
-    :param graph: The graph the index belongs to, which sets its cadence and job name
-    :param calculator: Calculator for the index
+    :param graph: The graph the index belongs to, which sets its cadence
+    :param node: The index's equation and the job it's tracked as
     :param weather_keys: The step's weather rasters
-    :param index_keys: The index rasters the calculator reads
+    :param index_keys: The index rasters the equation reads
     :return: Key of the index raster
     """
-    fwi_param = calculator.fwi_param
+    fwi_param = node.fwi_param
 
     async def _calculate() -> FWIInputs:
         inputs = context.raster_addresser.get_fwi_inputs(
@@ -66,11 +56,11 @@ async def calculate_fwi_index(
             graph.cadence,
         )
         await FWIProcessor(context.datetime_to_process).calculate_index(
-            context.s3_client, multi_wps_dataset_context, calculator, inputs
+            context.s3_client, multi_wps_dataset_context, node.equation, inputs
         )
         return inputs
 
-    inputs = await context.track(graph.job_names[fwi_param], _calculate)
+    inputs = await context.track(node.job_name, _calculate)
     context.manifest.record_raster_output(fwi_param, inputs.output_key)
     return inputs.output_key
 
@@ -96,15 +86,15 @@ async def calculate_indices(
     :return: Keys of the step's indices
     """
     keys = dict(step_keys or {})
-    for equation in graph.order:
-        if equation.fwi_param in keys:
+    for node in graph.order:
+        if node.fwi_param in keys:
             continue
         index_keys = {
             param: keys[param] if param in keys else seeds[param]
-            for param in equation.required_index_params
+            for param in node.equation.required_index_params
         }
-        keys[equation.fwi_param] = await calculate_fwi_index(
-            context, graph, equation, weather_keys, index_keys
+        keys[node.fwi_param] = await calculate_fwi_index(
+            context, graph, node, weather_keys, index_keys
         )
     return keys
 
@@ -128,8 +118,8 @@ async def step_is_complete(
     """
     return await s3_client.all_objects_exist(
         *(
-            raster_addresser.get_index_key(when, equation.fwi_param, run_type, graph.cadence)
-            for equation in graph.equations
+            raster_addresser.get_index_key(when, node.fwi_param, run_type, graph.cadence)
+            for node in graph.nodes
         )
     )
 
@@ -160,7 +150,7 @@ async def calculate_fwi(
 async def interpolate_fwi(
     context: SFMSRunContext,
     graph: FWIGraph,
-    station_weather: list[SFMSDaily] | list[SFMSHourly],
+    station_weather: StationObservations,
     weather_keys: WeatherKeys,
 ) -> FWIKeys | None:
     """
@@ -188,14 +178,16 @@ async def interpolate_fwi(
     context.manifest.record_static_rasters({"mask": mask_path})
 
     interpolated: FWIKeys = {}
-    for param in graph.carried_forward:
-        interpolated[param] = await interpolate_raster(
+    for node in graph.nodes:
+        if node.reset is None or not node.carries_forward:
+            continue
+        interpolated[node.fwi_param] = await interpolate_raster(
             context,
-            graph.interpolation_job_names[param],
-            param,
+            node.reset.job_name,
+            node.fwi_param,
             context.raster_addresser.get_index_key(
-                context.datetime_to_process, param, context.run_type, graph.cadence
+                context.datetime_to_process, node.fwi_param, context.run_type, graph.cadence
             ),
-            Interpolator(mask_path, STATION_FIELDS[param](station_weather)),
+            Interpolator(mask_path, node.reset.build_field(station_weather)),
         )
     return await calculate_indices(context, graph, weather_keys, seeds, step_keys=interpolated)

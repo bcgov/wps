@@ -13,6 +13,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from aiohttp import ClientSession
+from wps_sfms.cadence import DAILY
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
@@ -54,8 +55,7 @@ async def run_sfms_daily_actuals(target_date: datetime) -> None:
 
     raster_addresser = SFMSNGRasterAddresser()
 
-    # Create processor for target date (noon UTC hour 20)
-    datetime_to_process = target_date.replace(hour=20, minute=0, second=0, microsecond=0)
+    datetime_to_process = DAILY.step_for(target_date.date())
 
     async with get_async_read_session_scope() as db_session:
         fuel_type_raster = await get_fuel_type_raster_by_year(db_session, datetime_to_process.year)

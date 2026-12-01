@@ -1,6 +1,6 @@
 """Tests for the seeds an FWI graph starts a step from."""
 
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -8,18 +8,8 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.fwi_graph import DAILY_FWI, HOURLY_FWI
-from wps_sfms.fwi_seeds import daily_index_datetime, missing_seed_keys, seed_keys
+from wps_sfms.fwi_seeds import missing_seed_keys, seed_keys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-
-
-@pytest.mark.parametrize(
-    "hour,daily_date",
-    [(0, date(2025, 7, 3)), (19, date(2025, 7, 3)), (20, date(2025, 7, 4)), (23, date(2025, 7, 4))],
-)
-def test_hours_read_the_daily_indices_of_the_day_before_until_20_utc(hour: int, daily_date: date):
-    when = datetime(2025, 7, 4, hour, tzinfo=timezone.utc)
-
-    assert daily_index_datetime(when).date() == daily_date
 
 
 @pytest.mark.parametrize(

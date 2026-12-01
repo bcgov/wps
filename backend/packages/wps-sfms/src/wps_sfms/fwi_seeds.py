@@ -18,20 +18,6 @@ from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 logger = logging.getLogger(__name__)
 
-DAILY_INDEX_HOUR_UTC = 20
-"""The hour daily indices are calculated for: an hour from then on reads that day's daily
-indices, and an earlier hour reads the day before's."""
-
-
-def daily_index_datetime(when: datetime) -> datetime:
-    """
-    The daily run whose indices ``when`` reads: the same day's from 20:00 UTC, the day before's
-    until then.
-    """
-    if when.hour >= DAILY_INDEX_HOUR_UTC:
-        return when
-    return DAILY.previous(when)
-
 
 def seed_run_type(context: SFMSRunContext, graph: FWIGraph) -> RunType:
     """
@@ -68,7 +54,8 @@ def seed_keys(
     :return: Keys of the seed rasters
     """
     previous_step = graph.cadence.previous(datetime_to_process)
-    daily = daily_index_datetime(datetime_to_process)
+    # the daily step in effect at this step: today's from 20:00 UTC, yesterday's before
+    daily = DAILY.step_at(datetime_to_process)
     return {
         **{
             param: raster_addresser.get_index_key(

@@ -28,9 +28,9 @@ def s3_with_complete_hours(complete_hours: set[datetime]) -> MagicMock:
     """An S3 client where only the given hours have all their hourly indices."""
     addresser = SFMSNGRasterAddresser()
     existing = {
-        addresser.get_index_key(hour, equation.fwi_param, RunType.ACTUAL, HOURLY)
+        addresser.get_index_key(hour, node.fwi_param, RunType.ACTUAL, HOURLY)
         for hour in complete_hours
-        for equation in HOURLY_FWI.equations
+        for node in HOURLY_FWI.nodes
     }
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= existing)
