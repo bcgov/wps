@@ -16,7 +16,6 @@ from wps_shared.utils.s3_client import S3Client
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
 from wps_sfms.processors.wip import WIP_INDEX_PARAMETERS, publish_wip
-from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
 from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -33,15 +32,15 @@ async def calculate_primary_fbp(
     """
     Calculate the same-day primary FBP products and WIP on the date's temporal fuel raster.
 
-    Wildfire Ignition Probability (WIP) is not a CFFDRS output, so it is published apart from the
-    primary FBP processor, within the same tracked job.
+    Wildfire Ignition Probability (WIP) is not a CFFDRS output, so it runs as its own tracked job
+    after the primary calculation. A WIP failure is logged and leaves the run successful.
 
     :param context: The run's context
     :param temporal_fuel_path: The date's temporal fuel raster
     :param fmc_key: The run's FMC raster
     :param weather_keys: The run's weather rasters, of which it reads wind speed and direction
     :param fwi_keys: The run's index rasters, of which primary FBP reads FFMC and BUI, and WIP
-                     every index but FWI
+        reads every index but FWI
     """
     raster_addresser = context.raster_addresser
     slope_key = raster_addresser.get_slope_key()
@@ -51,7 +50,7 @@ async def calculate_primary_fbp(
     )
     context.manifest.record_static_rasters({"slope": slope_key, "aspect": aspect_key})
 
-    async def _calculate() -> PrimaryFireBehaviourInputs:
+    async def _calculate() -> None:
         percent_conifer_path = await _resolve_percent_conifer_path(
             context.fuel_type_raster.year, raster_addresser, context.s3_client
         )
@@ -79,6 +78,13 @@ async def calculate_primary_fbp(
         await PrimaryFireBehaviourProcessor(context.datetime_to_process).process(
             context.s3_client, multi_wps_dataset_context, inputs
         )
+        # recorded before WIP runs, so the manifest lists the primary rasters even if WIP fails
+        for parameter, output_key in inputs.output_keys.items():
+            context.manifest.record_raster_output(parameter, output_key)
+
+    await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
+
+    async def _calculate_wip() -> None:
         await publish_wip(
             context.s3_client,
             multi_wps_dataset_context,
@@ -89,13 +95,16 @@ async def calculate_primary_fbp(
             },
             wip_key,
         )
-        return inputs
+        context.manifest.record_raster_output(FBPParameter.WIP, wip_key)
 
-    inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
-    for parameter, output_key in inputs.output_keys.items():
-        context.manifest.record_raster_output(parameter, output_key)
-    # WIP's key is not among the primary FBP inputs' output keys
-    context.manifest.record_raster_output(FBPParameter.WIP, wip_key)
+    try:
+        await context.track(SFMSRunLogJobName.WIP_CALCULATION, _calculate_wip, fails_run=False)
+    except Exception:
+        # the tracked job has already logged the error with its traceback
+        logger.warning(
+            "WIP was not published for %s; the primary FBP outputs are unaffected",
+            context.datetime_to_process.date(),
+        )
 
 
 async def _resolve_percent_conifer_path(
