@@ -5,7 +5,8 @@ This document tracks the inputs and policy decisions for the shared Fire Behavio
 publishes Surface Fuel Consumption (SFC), Rate of Spread (ROS), Head Fire Intensity (HFI), Total
 Fuel Consumption (TFC), and Crown Fraction Burned (CFB). The same call also returns the head and
 back fire spread distances and length-to-breadth ratio at 30 minutes, which give the 30 minute
-fire area.
+fire area. Wildfire Ignition Probability (WIP) is published in the same step, but is a separate
+model calculated from the daily FWI rasters rather than by CFFDRS.
 
 ## Input TODOs
 
@@ -159,9 +160,8 @@ fire area.
       shared primary FBP calculations.
 - [x] During that transition, verify the shared primary calculation's SFC output matches the
       standalone SFC calculation for every supported fuel type.
-
-## Deferred Outputs
-
-- Thirty-minute fire size requires secondary fire-geometry outputs and is intentionally deferred.
-- Wildfire Ignition Probability is a separate downstream model, not a CFFDRS primary or secondary
-  output.
+- [x] Publish the 30 minute fire area (`fire_area_30min`) from the spread distances and
+      length-to-breadth ratio the shared FBP call returns.
+- [x] Publish Wildfire Ignition Probability (`wip`) within the primary FBP step. It is a separate
+      model, not a CFFDRS output: `wps_sfms.processors.wip` calculates it from the daily FWI
+      rasters and the temporal fuel grid.
