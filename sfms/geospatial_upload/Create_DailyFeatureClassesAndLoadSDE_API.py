@@ -5,15 +5,16 @@ import os
 import sys
 
 import arcpy
-from sfms_api import DAILY_LAYERS
+from sfms_api import DAILY_LAYERS, load_config
 
 SHAPEFILE_DIR = "E:\\SFMS\\DailyShapefiles"
 DISPATCH_DIR = "E:\\SFMS\\DailyFeatureClasses"
 REMAP_GDB = "E:\\SFMS\\DailyFeatureClasses\\RasterReMapTables.gdb"
 
-SDE_FEATURE_CLASS_PREFIX = (
-    "Database Connections\\WMBSDEP1.nrs.bcgov - FMLOADER.sde\\sde.FMLOADER.SFMS_"
-)
+API_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.ini")
+
+config = load_config(API_CONFIG_FILE)
+SDE_FEATURE_CLASS_PREFIX = config["SDE_FEATURE_CLASS_PREFIX"]
 
 arcpy.gp.logHistory = False
 arcpy.CheckOutExtension("3D")

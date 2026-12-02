@@ -51,7 +51,7 @@ DOWNLOAD_TIMEOUT = 60
 
 
 def load_config(path):
-    """read required API settings from the sfms section of an INI file."""
+    """read required API and SDE settings from the sfms section of an INI file."""
     parser = RawConfigParser()
     invalid_config = False
     try:
@@ -60,15 +60,18 @@ def load_config(path):
         config = {
             "SFMS_API_URL": parser.get("sfms", "api_url").strip(),
             "SFMS_API_KEY": parser.get("sfms", "api_key").strip(),
+            "SDE_FEATURE_CLASS_PREFIX": parser.get("sfms", "sde_feature_class_prefix").strip(),
         }
     except ConfigError:
         invalid_config = True
 
     # raise outside the handler so parser errors cannot expose credentials in tracebacks
     if invalid_config:
-        raise ValueError("Invalid SFMS configuration: check [sfms], api_url and api_key")
+        raise ValueError(
+            "Invalid SFMS configuration: check [sfms], api_url, api_key and sde_feature_class_prefix"
+        )
 
-    for key in ("SFMS_API_URL", "SFMS_API_KEY"):
+    for key in ("SFMS_API_URL", "SFMS_API_KEY", "SDE_FEATURE_CLASS_PREFIX"):
         if not config.get(key):
             raise ValueError("Missing required configuration: %s" % key)
     config["SFMS_API_URL"] = config["SFMS_API_URL"].rstrip("/")

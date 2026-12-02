@@ -5,17 +5,21 @@
 1. Use your existing Esri Python 2.7 installation with ArcPy
 2. Keep `sfms_api.py`, `CopySFMSTIFstofGDB_API.py` and
    `Create_DailyFeatureClassesAndLoadSDE_API.py` together in one folder.
-3. Copy `config.ini.example` to `config.ini` in that folder and enter your API key:
+3. Copy `config.ini.example` to `config.ini` in that folder and enter your API key
+   and existing SDE connection path and feature class prefix:
 
    ```ini
    [sfms]
    api_url = https://psu.api.gov.bc.ca
    api_key = your_api_key_here
+   sde_feature_class_prefix = C:\path\to\connection.sde\schema.SFMS_
    ```
 
-   Use no quotes. Keep this file private.
+   Replace the example SDE path and schema with your existing values. Keep the
+   feature class prefix, such as `SFMS_`, at the end. Use no quotes or doubled
+   backslashes. Keep this file private.
 
-4. Check the folder and SDE connection paths near the top of both API scripts.
+4. Check the local folder paths near the top of both API scripts.
    Your existing Albers `.prj` file, reclassification GDB and SDE layers are required.
 
 ## Run

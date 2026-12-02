@@ -19,7 +19,11 @@ except ImportError:
 import sfms_api
 
 RESPONSE_BYTES = b"example response data"
-CONFIG = {"SFMS_API_URL": "https://example.test", "SFMS_API_KEY": "test_key"}
+CONFIG = {
+    "SFMS_API_URL": "https://example.test",
+    "SFMS_API_KEY": "test_key",
+    "SDE_FEATURE_CLASS_PREFIX": r"C:\GIS\test connection.sde\test_owner.SFMS_",
+}
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 MISSING = object()
 
@@ -63,10 +67,13 @@ class DownloadTests(unittest.TestCase):
     def test_config_accepts_comments_whitespace_and_equals_in_key(self):
         path = self.config_file(
             "# API settings\n; comment\n[sfms]\napi_url = https://example.test/ \napi_key = a=b%20=c \n"
+            + "sde_feature_class_prefix = "
+            + CONFIG["SDE_FEATURE_CLASS_PREFIX"]
+            + "\n"
         )
         self.assertEqual(
             sfms_api.load_config(path),
-            {"SFMS_API_URL": "https://example.test", "SFMS_API_KEY": "a=b%20=c"},
+            dict(CONFIG, SFMS_API_KEY="a=b%20=c"),
         )
 
     def test_missing_configuration_is_rejected(self):
@@ -76,7 +83,20 @@ class DownloadTests(unittest.TestCase):
             "[sfms]\napi_key=test\n",
             "[sfms]\napi_url=https://example.test\napi_key=   \n",
             "[sfms]\napi_url=\napi_key=test\n",
+            "[sfms]\napi_url=https://example.test\napi_key=test\n",
+            "[sfms]\napi_url=https://example.test\napi_key=test\nsde_feature_class_prefix=   \n",
         ):
+            with self.assertRaises(ValueError):
+                sfms_api.load_config(self.config_file(contents))
+
+    def test_empty_api_settings_with_valid_sde_are_rejected(self):
+        for option in ("api_url", "api_key"):
+            contents = "[sfms]\napi_url=https://example.test\napi_key=test\n"
+            contents = contents.replace(
+                option + "=" + ("test" if option == "api_key" else "https://example.test"),
+                option + "=",
+            )
+            contents += "sde_feature_class_prefix=" + CONFIG["SDE_FEATURE_CLASS_PREFIX"] + "\n"
             with self.assertRaises(ValueError):
                 sfms_api.load_config(self.config_file(contents))
 
@@ -285,21 +305,47 @@ class ScriptTests(unittest.TestCase):
         try:
             with patched(sys, "stdout", StringIO()):
                 with patched(os, "listdir", lambda path: []):
-                    return runpy.run_path(os.path.join(SCRIPT_DIR, script), run_name="__main__")
+                    with patched(sfms_api, "load_config", self.load_config):
+                        return runpy.run_path(os.path.join(SCRIPT_DIR, script), run_name="__main__")
         finally:
             if original is MISSING:
                 del sys.modules["arcpy"]
             else:
                 sys.modules["arcpy"] = original
 
-    def prepare(self, arcpy, download):
-        def load_config(path):
-            self.assertEqual(path, os.path.join(SCRIPT_DIR, "config.ini"))
-            return CONFIG
+    def load_config(self, path):
+        self.assertEqual(path, os.path.join(SCRIPT_DIR, "config.ini"))
+        return CONFIG
 
-        with patched(sfms_api, "load_config", load_config):
-            with patched(sfms_api, "download_daily_rasters", download):
-                return self.execute("CopySFMSTIFstofGDB_API.py", arcpy)
+    def prepare(self, arcpy, download):
+        with patched(sfms_api, "download_daily_rasters", download):
+            return self.execute("CopySFMSTIFstofGDB_API.py", arcpy)
+
+    def test_loader_uses_configured_sde_prefix(self):
+        custom_config = dict(
+            CONFIG, SDE_FEATURE_CLASS_PREFIX=r"\\test-server\GIS\test.sde\owner.SFMS_"
+        )
+        arcpy = FakeArcPy()
+        with patched(self, "load_config", lambda path: custom_config):
+            self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        targets = [args[0] for name, args in arcpy.events if name == "TruncateTable_management"]
+        self.assertEqual(
+            targets,
+            [
+                custom_config["SDE_FEATURE_CLASS_PREFIX"] + layer.sde_name
+                for layer in sfms_api.DAILY_LAYERS
+            ],
+        )
+
+    def test_invalid_loader_config_stops_before_arcpy_changes(self):
+        def invalid_config(path):
+            raise ValueError("Invalid SFMS configuration")
+
+        arcpy = FakeArcPy()
+        with patched(self, "load_config", invalid_config):
+            with self.assertRaises(ValueError):
+                self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        self.assertEqual(arcpy.events, [])
 
     def test_downloads_precede_gdb_changes_and_projection_arguments_match(self):
         arcpy = FakeArcPy()
@@ -456,11 +502,11 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(
             targets,
             [
-                "sde.FMLOADER.SFMS_TEMPERATURE",
-                "sde.FMLOADER.SFMS_RELATIVE_HUMIDITY",
-                "sde.FMLOADER.SFMS_PRECIPITATION",
-                "sde.FMLOADER.SFMS_WIND_DIRECTION",
-                "sde.FMLOADER.SFMS_WIND_SPEED",
+                "test_owner.SFMS_TEMPERATURE",
+                "test_owner.SFMS_RELATIVE_HUMIDITY",
+                "test_owner.SFMS_PRECIPITATION",
+                "test_owner.SFMS_WIND_DIRECTION",
+                "test_owner.SFMS_WIND_SPEED",
             ],
         )
         paths = [
