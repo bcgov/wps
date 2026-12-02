@@ -76,6 +76,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     fbp_output_keys = {
         parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
         for parameter in FBPParameter
+        # WIP is published by publish_wip, not the primary FBP processor
         if parameter != FBPParameter.WIP
     }
     primary_inputs = MagicMock()
@@ -123,6 +124,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     assert primary_processor.process.await_args.args[2] is primary_inputs
     wip.assert_awaited_once()
     assert wip.await_args.args[2] == "/vsis3/some bucket/fuel.tif"
+    # WIP reads every index raster the step was handed but FWI
     assert wip.await_args.args[3] == {
         parameter: f"/vsis3/some bucket/{FWI_KEYS[parameter]}"
         for parameter in (

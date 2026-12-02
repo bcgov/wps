@@ -15,7 +15,7 @@ from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
-from wps_sfms.processors.wip import publish_wip
+from wps_sfms.processors.wip import WIP_INDEX_PARAMETERS, publish_wip
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
 from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -31,13 +31,17 @@ async def calculate_primary_fbp(
     fwi_keys: FWIKeys,
 ) -> None:
     """
-    Calculate the same-day primary FBP products on the date's temporal fuel raster.
+    Calculate the same-day primary FBP products and WIP on the date's temporal fuel raster.
+
+    Wildfire Ignition Probability (WIP) is not a CFFDRS output, so it is published apart from the
+    primary FBP processor, within the same tracked job.
 
     :param context: The run's context
     :param temporal_fuel_path: The date's temporal fuel raster
     :param fmc_key: The run's FMC raster
     :param weather_keys: The run's weather rasters, of which it reads wind speed and direction
-    :param fwi_keys: The run's index rasters, of which it reads FFMC and BUI
+    :param fwi_keys: The run's index rasters, of which primary FBP reads FFMC and BUI, and WIP
+                     every index but FWI
     """
     raster_addresser = context.raster_addresser
     slope_key = raster_addresser.get_slope_key()
@@ -81,13 +85,7 @@ async def calculate_primary_fbp(
             temporal_fuel_path,
             {
                 parameter: raster_addresser.gdal_path(fwi_keys[parameter])
-                for parameter in (
-                    FWIParameter.FFMC,
-                    FWIParameter.DMC,
-                    FWIParameter.DC,
-                    FWIParameter.ISI,
-                    FWIParameter.BUI,
-                )
+                for parameter in WIP_INDEX_PARAMETERS
             },
             wip_key,
         )
@@ -96,6 +94,7 @@ async def calculate_primary_fbp(
     inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
     for parameter, output_key in inputs.output_keys.items():
         context.manifest.record_raster_output(parameter, output_key)
+    # WIP's key is not among the primary FBP inputs' output keys
     context.manifest.record_raster_output(FBPParameter.WIP, wip_key)
 
 

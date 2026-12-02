@@ -1,10 +1,25 @@
-"""BC Wildfire Ignition Probability (WIP) from daily FWI indices and temporal fuel."""
+"""Calculate and publish the daily BC Wildfire Ignition Probability (WIP) raster.
+
+WIP is a fixed-coefficient logistic model taken from the legacy SFMS ignition probability
+calculator. Each fuel type has one equation, which gives an expression (E) from the pixel's
+same-day FWI indices:
+
+      E = intercept + sum(coefficient * index)
+    WIP = 100 / (1 + exp(E))
+
+Every coefficient is negative, so WIP rises as the indices rise.
+
+The indices are the daily FWI rasters, so ISI is not the slope-adjusted ISI primary FBP derives
+for itself. The legacy raster wrapper was found to calculate with an FFMC of zero, truncate the
+other indices to whole numbers and not check them for nodata. None of that is reproduced: index
+values are used as stored, and a pixel missing an index its equation reads is nodata.
+"""
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 import numpy as np
-from wps_shared.geospatial.wps_dataset import WPSDataset
 from wps_shared.sfms.raster_addresser import FWIParameter, GDALPath, S3Key
 from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
@@ -17,41 +32,71 @@ from wps_sfms.raster_output import create_masked_output_dataset, open_bc_mask_da
 
 logger = logging.getLogger(__name__)
 
+FFMC = FWIParameter.FFMC
+DMC = FWIParameter.DMC
+DC = FWIParameter.DC
+ISI = FWIParameter.ISI
+BUI = FWIParameter.BUI
+
+# The same-day FWI index rasters the equations read
+WIP_INDEX_PARAMETERS = (FFMC, DMC, DC, ISI, BUI)
+
+
+@dataclass(frozen=True)
+class WIPEquation:
+    """A legacy SFMS equation, E = intercept + sum(coefficient * index), and its fuel types."""
+
+    equation_id: str
+    fuel_types: tuple[str, ...]
+    intercept: float
+    coefficients: Mapping[FWIParameter, float]
+
+
+# BC's default equation for each combustible CFFDRS fuel type, by legacy SFMS equation ID.
+BC_WIP_EQUATIONS = (
+    WIPEquation("1B", ("C1",), 1.965, {ISI: -0.704}),
+    WIPEquation("9BC", ("C2", "C5", "M2", "M3", "M4"), 2.766, {DC: -0.005, ISI: -0.396}),
+    WIPEquation("BC Dry Pine", ("C3", "C4", "C6"), 2.107, {ISI: -0.727}),
+    WIPEquation("4BC", ("C7",), 1.563, {BUI: -0.005, ISI: -0.478}),
+    WIPEquation("8A", ("D1",), 3.503, {DMC: -0.044, ISI: -0.407}),
+    WIPEquation("8", ("D2",), 14.0, {FFMC: -0.121, DMC: -0.010}),
+    WIPEquation("7A", ("M1",), 25.540, {FFMC: -0.264, DMC: -0.036}),
+    WIPEquation("2A", ("S1", "S2", "S3"), 7.219, {FFMC: -0.107}),
+    WIPEquation("SaA", ("O1A", "O1B"), 0.161, {DMC: -0.016, ISI: -0.240}),
+)
+
 
 def calculate_wip(fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]) -> np.ndarray:
-    """Calculate BC WIP equations as percentages on the national temporal fuel grid."""
-    NATIONAL_FUEL_TYPES.cffdrs_codes(fuel)
-    ffmc = indices[FWIParameter.FFMC]
-    dmc = indices[FWIParameter.DMC]
-    dc = indices[FWIParameter.DC]
-    isi = indices[FWIParameter.ISI]
-    bui = indices[FWIParameter.BUI]
+    """Calculate WIP percentages on a national temporal fuel grid from its FWI index grids.
+
+    ``fuel`` and every array of ``indices`` share one shape and use NaN for nodata. Non-fuel and
+    water pixels produce zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is
+    missing, or when an index its equation reads is missing (an index the equation does not read
+    has no effect).
+
+    A ``ValueError`` is raised for a fuel classification that is neither non-fuel nor has an
+    equation, rather than publishing it as nodata.
+    """
     output = np.full(fuel.shape, SFMS_NO_DATA, dtype=np.float32)
-    covered = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel)
-    output[covered] = 0
+    classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel)
+    output[classified] = 0
 
-    def apply(fuel_types: tuple[str, ...], expression: np.ndarray) -> None:
-        nonlocal covered
-        mask = np.isin(fuel, NATIONAL_FUEL_TYPES.grid_values(*fuel_types))
-        covered |= mask
-        valid = mask & np.isfinite(expression)
-        output[valid] = 100 * np.exp(-np.logaddexp(0, expression[valid]))
-
-    apply(("C1",), 1.965 - 0.704 * isi)
-    apply(("C2", "C5", "M2", "M3", "M4"), 2.766 - 0.005 * dc - 0.396 * isi)
-    apply(("C3", "C4", "C6"), 2.107 - 0.727 * isi)
-    apply(("C7",), 1.563 - 0.005 * bui - 0.478 * isi)
-    apply(("D1",), 3.503 - 0.044 * dmc - 0.407 * isi)
-    apply(("D2",), 14.0 - 0.121 * ffmc - 0.010 * dmc)
-    apply(("M1",), 25.540 - 0.264 * ffmc - 0.036 * dmc)
-    apply(("S1", "S2", "S3"), 7.219 - 0.107 * ffmc)
-    apply(("O1A", "O1B"), 0.161 - 0.016 * dmc - 0.240 * isi)
-
-    unsupported = np.isfinite(fuel) & ~covered
-    if np.any(unsupported):
-        raise ValueError(
-            f"WIP has no BC equation for fuel classifications: {np.unique(fuel[unsupported])}"
+    for equation in BC_WIP_EQUATIONS:
+        has_fuel_type = np.isin(fuel, NATIONAL_FUEL_TYPES.grid_values(*equation.fuel_types))
+        expression = equation.intercept + sum(
+            coefficient * indices[parameter]
+            for parameter, coefficient in equation.coefficients.items()
         )
+        # A missing index makes the expression NaN, which leaves the pixel as nodata
+        valid = has_fuel_type & np.isfinite(expression)
+        # Indices are never negative, so E is at most its intercept and exp cannot overflow
+        output[valid] = 100 / (1 + np.exp(expression[valid]))
+        classified |= has_fuel_type
+
+    unclassified = np.isfinite(fuel) & ~classified
+    if np.any(unclassified):
+        values = sorted(np.unique(fuel[unclassified]).tolist())
+        raise ValueError(f"Fuel raster contains classifications without a WIP equation: {values}")
     return output
 
 
@@ -62,17 +107,18 @@ async def publish_wip(
     index_keys: Mapping[FWIParameter, GDALPath],
     output_key: S3Key,
 ) -> None:
-    """Validate, calculate, mask and publish the WIP raster and its web COG."""
+    """Calculate WIP on the date's temporal fuel grid and publish its GeoTIFF and web COG.
+
+    ``index_keys`` are the same-day rasters of ``WIP_INDEX_PARAMETERS``, each of which must match
+    the fuel grid. The BC mask is applied last, so every pixel outside BC is nodata.
+    """
     dependencies = GriddedRasterDependencies()
+    dependency_keys = (fuel_key, *index_keys.values())
     with gdal_s3_context():
-        await dependencies.assert_keys_exist(s3_client, (fuel_key, *index_keys.values()))
-        with dependencies.open_by_key(
-            input_dataset_context, (fuel_key, *index_keys.values())
-        ) as datasets:
+        await dependencies.assert_keys_exist(s3_client, dependency_keys)
+        with dependencies.open_by_key(input_dataset_context, dependency_keys) as datasets:
             fuel_dataset = datasets[fuel_key]
-            index_datasets: dict[FWIParameter, WPSDataset] = {
-                parameter: datasets[key] for parameter, key in index_keys.items()
-            }
+            index_datasets = {parameter: datasets[key] for parameter, key in index_keys.items()}
             dependencies.validate_grids(
                 fuel_dataset,
                 {parameter.value: dataset for parameter, dataset in index_datasets.items()},
@@ -90,5 +136,7 @@ async def publish_wip(
                     band = output.as_gdal_ds().GetRasterBand(1)
                     band.SetDescription("wildfire_ignition_probability")
                     band.SetUnitType("%")
-                    published = await publish_dataset(s3_client, output, output_key)
+                    published = await publish_dataset(
+                        s3_client=s3_client, dataset=output, output_key=output_key
+                    )
             logger.info("Stored WIP: %s (COG: %s)", published.output_key, published.cog_key)
