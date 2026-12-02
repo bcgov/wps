@@ -83,22 +83,31 @@ class FWIGraph:
         for node in self.nodes:
             if node.carries_forward and node.reset is None:
                 raise ValueError(f"{node.fwi_param.value} carries forward but has no station reset")
-        self.order  # raises graphlib.CycleError on equations that feed each other
+        # fails on equations that feed each other, which have no order to calculate them in
+        TopologicalSorter(self._same_step_inputs).prepare()
+
+    @cached_property
+    def _same_step_inputs(self) -> dict[FWIParameter, list[FWIParameter]]:
+        """
+        Each index's inputs that the graph calculates in the same step. An equation reading its own
+        index reads the previous step's value, a seed, so that input isn't one of them.
+        """
+        calculated = {node.fwi_param for node in self.nodes}
+        return {
+            node.fwi_param: [
+                param
+                for param in node.equation.required_index_params
+                if param in calculated and param != node.fwi_param
+            ]
+            for node in self.nodes
+        }
 
     @cached_property
     def order(self) -> tuple[FWINode, ...]:
         """The nodes, each after the nodes that calculate its inputs."""
         by_output = {node.fwi_param: node for node in self.nodes}
-        same_step_inputs = {
-            node.fwi_param: [
-                param
-                for param in node.equation.required_index_params
-                if param in by_output and param != node.fwi_param
-            ]
-            for node in self.nodes
-        }
         return tuple(
-            by_output[param] for param in TopologicalSorter(same_step_inputs).static_order()
+            by_output[param] for param in TopologicalSorter(self._same_step_inputs).static_order()
         )
 
     @property
