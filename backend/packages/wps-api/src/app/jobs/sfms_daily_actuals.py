@@ -17,12 +17,11 @@ from wps_sfms.cadence import DAILY
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_graph import DAILY_FWI
-from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi
+from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
 from wps_sfms.run_context import SFMSRunContext
+from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_weather
-from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -33,7 +32,6 @@ from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import assert_all_utc, get_utc_now
 from wps_shared.wps_logging import configure_logging
 from wps_wf1.wfwx_api import WfwxApi
-
 
 logger = logging.getLogger(__name__)
 
@@ -106,10 +104,10 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             fmc_key = await calculate_fmc(ctx)
             weather_keys = await interpolate_weather(ctx, sfms_actuals)
             await interpolate_danger_rating(ctx, sfms_actuals)
-            if reset_fwi or is_fwi_interpolation_day(datetime_to_process):
-                fwi_keys = await interpolate_fwi(ctx, DAILY_FWI, sfms_actuals, weather_keys)
-            else:
-                fwi_keys = await calculate_fwi(ctx, DAILY_FWI, weather_keys)
+            reset = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
+            fwi_keys = await DAILY_FWI_GRAPH.execute(
+                ctx, weather_keys, reset=sfms_actuals if reset else None
+            )
             # None when the run had no previous-day seeds to calculate FWI from
             if fwi_keys is not None:
                 temporal_fuel_path = await resolve_temporal_fuel(ctx)

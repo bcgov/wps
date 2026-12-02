@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pytest_mock import MockerFixture
 from wps_sfms.cadence import HOURLY
-from wps_sfms.fwi_graph import HOURLY_FWI
+from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH, FWIGraph
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.run_type import RunType
 
@@ -31,7 +31,7 @@ def s3_with_complete_hours(complete_hours: set[datetime]) -> MagicMock:
     existing = {
         addresser.get_index_key(hour, node.fwi_param, RunType.ACTUAL, HOURLY)
         for hour in complete_hours
-        for node in HOURLY_FWI.nodes
+        for node in HOURLY_FWI_GRAPH.nodes
     }
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= existing)
@@ -168,12 +168,7 @@ def hour_run(mocker: MockerFixture, monkeypatch):
         "wps_sfms.run_context.SFMSRunContext.write_manifest", new_callable=AsyncMock
     )
     return {
-        "calculate_fwi": mocker.patch(
-            f"{MODULE}.calculate_fwi", new_callable=AsyncMock, return_value=FWI_KEYS
-        ),
-        "interpolate_fwi": mocker.patch(
-            f"{MODULE}.interpolate_fwi", new_callable=AsyncMock, return_value=FWI_KEYS
-        ),
+        "execute": mocker.patch.object(FWIGraph, "execute", autospec=True, return_value=FWI_KEYS),
         "write_manifest": write_manifest,
     }
 
@@ -201,20 +196,20 @@ async def run_one_hour(reset_from_stations: bool, hourlies=None, wfwx_api=None, 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "reset_from_stations,used,unused",
-    [(False, "calculate_fwi", "interpolate_fwi"), (True, "interpolate_fwi", "calculate_fwi")],
+    "reset_from_stations",
+    [False, True],
     ids=["forward from the previous hour", "reset from stations"],
 )
-async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations, used, unused):
+async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
     fwi_keys = await run_one_hour(reset_from_stations)
 
     assert fwi_keys == FWI_KEYS
-    (ctx, graph, *_), _ = hour_run[used].await_args
-    assert graph is HOURLY_FWI
+    (graph, ctx, _), kwargs = hour_run["execute"].await_args
+    assert graph is HOURLY_FWI_GRAPH
+    assert (kwargs["reset"] is not None) is reset_from_stations
     assert ctx.datetime_to_process == CURRENT_HOUR
     assert ctx.seed_actual_date == CURRENT_HOUR.date()
     assert ctx.manifest.key().startswith("sfms_ng/runs/actual/hourly/2025/07/04/")
-    hour_run[unused].assert_not_awaited()
     hour_run["write_manifest"].assert_awaited_once_with()
 
 
@@ -245,7 +240,7 @@ async def test_an_hour_without_station_observations_fails(hour_run):
 @pytest.mark.anyio
 async def test_a_failed_hour_records_the_failure_in_its_manifest(hour_run):
     error = RuntimeError("boom")
-    hour_run["calculate_fwi"].side_effect = error
+    hour_run["execute"].side_effect = error
 
     with pytest.raises(RuntimeError, match="boom"):
         await run_one_hour(False)

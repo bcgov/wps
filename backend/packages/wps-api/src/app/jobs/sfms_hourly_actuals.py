@@ -17,9 +17,7 @@ from datetime import datetime
 
 from aiohttp import ClientSession
 from wps_sfms.cadence import HOURLY
-from wps_sfms.fwi_graph import HOURLY_FWI
-from wps_sfms.fwi_seeds import missing_external_inputs
-from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi, step_is_complete
+from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.weather_step import interpolate_weather
@@ -55,9 +53,9 @@ async def hours_to_calculate(
     """
     hours = [current_hour - HOURLY.step * back for back in reversed(range(LOOKBACK_HOURS))]
     for index, hour in enumerate(hours):
-        if not await step_is_complete(
-            HOURLY_FWI, hour, raster_addresser, s3_client, RunType.ACTUAL
-        ):
+        if not await HOURLY_FWI_GRAPH.rasters_at(
+            hour, RunType.ACTUAL, raster_addresser
+        ).is_complete(s3_client):
             return hours[index:]
     return []
 
@@ -86,9 +84,8 @@ async def run_sfms_hourly_actual(
         before anything is fetched or written for the hour
     """
     # a missing daily BUI means the daily run is broken: fail loudly rather than work around it
-    missing = await missing_external_inputs(
-        HOURLY_FWI, hour, raster_addresser, s3_client, RunType.ACTUAL
-    )
+    rasters = HOURLY_FWI_GRAPH.rasters_at(hour, RunType.ACTUAL, raster_addresser)
+    missing = await rasters.missing_seeds(s3_client, HOURLY_FWI_GRAPH.external_inputs)
     if missing:
         raise RuntimeError(
             f"Missing daily inputs for hourly FWI at {hour.isoformat()}: {', '.join(missing)}"
@@ -121,10 +118,9 @@ async def run_sfms_hourly_actual(
     )
     try:
         weather_keys = await interpolate_weather(ctx, station_hourlies, HOURLY)
-        if reset_from_stations:
-            fwi_keys = await interpolate_fwi(ctx, HOURLY_FWI, station_hourlies, weather_keys)
-        else:
-            fwi_keys = await calculate_fwi(ctx, HOURLY_FWI, weather_keys)
+        fwi_keys = await HOURLY_FWI_GRAPH.execute(
+            ctx, weather_keys, reset=station_hourlies if reset_from_stations else None
+        )
         await ctx.write_manifest()
         return fwi_keys
     except Exception as error:
@@ -151,9 +147,10 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
         logger.info("Calculating hours %s to %s", hours[0].isoformat(), hours[-1].isoformat())
 
         # with no complete hour before the first, there's no FFMC to calculate forward from
-        reset_from_stations = not await step_is_complete(
-            HOURLY_FWI, HOURLY.previous(hours[0]), raster_addresser, s3_client, RunType.ACTUAL
+        previous_hour = HOURLY_FWI_GRAPH.rasters_at(
+            HOURLY.previous(hours[0]), RunType.ACTUAL, raster_addresser
         )
+        reset_from_stations = not await previous_hour.is_complete(s3_client)
         async with ClientSession() as client_session:
             wfwx_api = WfwxApi(client_session)
             for hour in hours:

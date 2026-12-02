@@ -17,13 +17,11 @@ from wps_sfms.cadence import DAILY
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_graph import DAILY_FWI
-from wps_sfms.fwi_seeds import missing_seed_keys
-from wps_sfms.fwi_step import calculate_fwi
+from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
 from wps_sfms.run_context import SFMSRunContext
+from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_weather
-from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -38,7 +36,6 @@ from wps_shared.utils.time import (
 )
 from wps_shared.wps_logging import configure_logging
 from wps_wf1.wfwx_api import WfwxApi
-
 
 logger = logging.getLogger(__name__)
 
@@ -89,13 +86,13 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
-        missing_actual_seed_keys = await missing_seed_keys(
-            DAILY_FWI,
+        first_day = DAILY_FWI_GRAPH.rasters_at(
             datetimes_to_process[0],
+            RunType.FORECAST,
             raster_addresser,
-            s3_client,
-            RunType.ACTUAL,
+            seed_run_type=RunType.ACTUAL,
         )
+        missing_actual_seed_keys = await first_day.missing_seeds(s3_client)
         if missing_actual_seed_keys:
             raise RuntimeError(
                 f"Missing actual seed rasters for {seed_actual_date}: "
@@ -153,7 +150,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 fmc_key = await calculate_fmc(ctx)
                 weather_keys = await interpolate_weather(ctx, sfms_forecasts)
                 await interpolate_danger_rating(ctx, sfms_forecasts)
-                fwi_keys = await calculate_fwi(ctx, DAILY_FWI, weather_keys)
+                fwi_keys = await DAILY_FWI_GRAPH.execute(ctx, weather_keys)
                 # the actual seeds were checked up front and each later date seeds from the one
                 # before it, so missing seeds here mean they changed mid-run
                 if fwi_keys is None:

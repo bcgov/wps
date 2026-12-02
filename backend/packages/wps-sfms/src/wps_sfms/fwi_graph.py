@@ -9,28 +9,36 @@ An input is fed from one of three places:
 - outside the graph, from another cadence's step in effect: hourly FWI reads the daily BUI
 
 The equations run in dependency order. The inputs fed from the previous step or from outside the
-graph are the step's seeds, which the graph dates (``FWIGraph.seeds``) and fwi_seeds looks up. An
-index fed from its own previous value can instead be reset from station observations, when
-there's no previous value or it needs correcting.
+graph are the step's seeds (``StepRasters``). An index fed from its own previous value can instead
+be reset from station observations, when there's no previous value or it needs correcting.
+
+A graph is a definition with no time in it. ``rasters_at`` gives its step at a time, to check
+before any run starts; ``execute`` calculates the run's step. Which steps to run is the
+job's: the hourly catch-up window, the forecast days in order.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+import logging
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
 from graphlib import TopologicalSorter
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
+from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
+from wps_shared.run_type import RunType
 from wps_shared.schemas.sfms import SFMSStationWeather
-from wps_shared.sfms.raster_addresser import FWIParameter
+from wps_shared.sfms.raster_addresser import FWIParameter, S3Key
 
 from wps_sfms.cadence import DAILY, HOURLY, Cadence
+from wps_sfms.fwi_step import StepRasters
 from wps_sfms.interpolation.field import (
     ScalarField,
     build_dc_field,
     build_dmc_field,
     build_ffmc_field,
 )
+from wps_sfms.processors.fwi import FWIProcessor
 from wps_sfms.processors.fwi_calculators import (
     BUICalculator,
     DCCalculator,
@@ -41,6 +49,13 @@ from wps_sfms.processors.fwi_calculators import (
     HourlyFFMCCalculator,
     ISICalculator,
 )
+from wps_sfms.processors.idw import Interpolator
+from wps_sfms.raster_inputs import FWIInputs
+from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
+from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
+from wps_sfms.weather_step import interpolate_raster
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -72,17 +87,8 @@ class FWINode:
 
 
 @dataclass(frozen=True)
-class Seed:
-    """A value a step starts from: an index's raster at one step of a cadence."""
-
-    param: FWIParameter
-    cadence: Cadence
-    step: datetime
-
-
-@dataclass(frozen=True)
 class FWIGraph:
-    """The FWI equations one cadence calculates, and where the inputs they don't calculate come from."""
+    """The FWI equations one cadence calculates, and where their other inputs come from."""
 
     cadence: Cadence
     nodes: tuple[FWINode, ...]
@@ -145,26 +151,186 @@ class FWIGraph:
         """Indices the equations read that no equation in the graph calculates."""
         return tuple(self.inputs_from)
 
-    def seeds(self, when: datetime) -> tuple[Seed, ...]:
+    def rasters_at(
+        self,
+        when: datetime,
+        run_type: RunType,
+        raster_addresser: SFMSNGRasterAddresser,
+        seed_run_type: RunType | None = None,
+    ) -> StepRasters:
         """
-        The rasters a step starts from: the previous step's value of each index carried forward,
-        and each outside input at its cadence's step in effect at ``when``. The daily BUI an hour
-        reads is today's from 20:00 UTC, and yesterday's before.
+        The rasters the graph's step at ``when`` reads and writes, to check before any run starts.
 
         :param when: UTC datetime of the step
-        :return: The step's seeds
+        :param run_type: Run type of the rasters the step writes
+        :param raster_addresser: Addresser naming the step's keys
+        :param seed_run_type: Run type of the rasters it reads, when not ``run_type``
+        :return: The step's rasters
         """
-        previous = self.cadence.previous(when)
-        return (
-            *(Seed(param, self.cadence, previous) for param in self.carried_forward),
-            *(
-                Seed(param, cadence, cadence.step_at(when))
-                for param, cadence in self.inputs_from.items()
-            ),
+        return StepRasters(self, when, run_type, raster_addresser, seed_run_type)
+
+    def _run_rasters(self, context: SFMSRunContext) -> StepRasters:
+        """
+        The rasters the run's step reads and writes. It reads actuals when the previous step falls
+        on the run's ``seed_actual_date``, and forecasts otherwise: an actual run and the first
+        forecast date start from actuals, later forecast dates from the forecast before them.
+        """
+        when = context.datetime_to_process
+        seed_run_type = (
+            RunType.ACTUAL
+            if self.cadence.previous(when).date() == context.seed_actual_date
+            else RunType.FORECAST
         )
+        return self.rasters_at(when, context.run_type, context.raster_addresser, seed_run_type)
+
+    async def execute(
+        self,
+        context: SFMSRunContext,
+        weather_keys: WeatherKeys,
+        reset: Sequence[SFMSStationWeather] | None = None,
+    ) -> FWIKeys | None:
+        """
+        Calculate the run's step of the graph: forward from its seeds, or, given station
+        observations to ``reset`` from, interpolating the carried-forward indices from them and
+        calculating the rest. Daily runs reset FFMC, DMC and DC on April and May Mondays; hourly
+        runs reset FFMC when there's no previous hour to calculate forward from.
+
+        :param context: The run calculating the step, which sets when it is, tracks each index as
+            a job and records it in the run's manifest
+        :param weather_keys: The step's weather rasters
+        :param reset: The step's station observations, to reset the carried-forward indices from
+        :return: Keys of the graph's index rasters, or None when seeds are missing
+        """
+        rasters = self._run_rasters(context)
+        # reset indices are interpolated, so only the inputs from outside the graph are seeds
+        seed_params = (
+            self.external_inputs
+            if reset is not None
+            else self.carried_forward + self.external_inputs
+        )
+        seeds = await self._seeds_or_skip(context, rasters, seed_params)
+        if seeds is None:
+            return None
+        interpolated: FWIKeys = {}
+        if reset is not None:
+            interpolated = await self._interpolate_carried_forward(context, rasters, reset)
+        else:
+            logger.info(
+                "Calculating %s %s FWI from existing rasters for %s",
+                context.run_type.value,
+                self.cadence.name,
+                context.datetime_to_process.isoformat(),
+            )
+        return await self._calculate_indices(context, weather_keys, seeds, interpolated)
+
+    async def _interpolate_carried_forward(
+        self,
+        context: SFMSRunContext,
+        rasters: StepRasters,
+        station_weather: Sequence[SFMSStationWeather],
+    ) -> FWIKeys:
+        """Interpolate each carried-forward index from station observations, as a tracked job."""
+        logger.info(
+            "Interpolating %s %s from station observations for %s",
+            self.cadence.name,
+            ", ".join(param.value for param in self.carried_forward),
+            context.datetime_to_process.isoformat(),
+        )
+        mask_path = context.raster_addresser.get_mask_key()
+        context.manifest.record_static_rasters({"mask": mask_path})
+        outputs = rasters.output_keys()
+        interpolated: FWIKeys = {}
+        for node in self.nodes:
+            if node.reset is None or not node.carries_forward:
+                continue
+            interpolated[node.fwi_param] = await interpolate_raster(
+                context,
+                node.reset.job_name,
+                node.fwi_param,
+                outputs[node.fwi_param],
+                Interpolator(mask_path, node.reset.build_field(station_weather)),
+            )
+        return interpolated
+
+    async def _seeds_or_skip(
+        self, context: SFMSRunContext, rasters: StepRasters, params: Iterable[FWIParameter]
+    ) -> FWIKeys | None:
+        """
+        The keys of the seeds for ``params``, recorded in the run's manifest, when they all exist.
+
+        Missing seeds are recorded as a failure, and FWI is skipped: a run can legitimately start
+        without seeds (season start, backfills) and still produces weather.
+        """
+        missing = await rasters.missing_seeds(context.s3_client, params)
+        if missing:
+            message = (
+                f"Missing {rasters.seed_run_type.value} seed rasters for {self.cadence.name} FWI "
+                f"at {context.datetime_to_process.isoformat()}: {', '.join(missing)}"
+            )
+            # recorded so a run without FWI or FBP isn't reported as a success
+            context.manifest.record_failure("fwi_seed_check", RuntimeError(message))
+            logger.warning("Skipping FWI calculations because %s", message)
+            return None
+        keys = rasters.seed_keys(params)
+        context.manifest.record_seed_rasters(keys)
+        return keys
+
+    async def _calculate_indices(
+        self,
+        context: SFMSRunContext,
+        weather_keys: WeatherKeys,
+        seeds: FWIKeys,
+        step_keys: FWIKeys,
+    ) -> FWIKeys:
+        """
+        Calculate the equations the step doesn't have the output of yet, in dependency order.
+
+        Each equation reads this step's value of an input once the step has it, and the seed
+        until then: FFMC reads the previous step's FFMC, and ISI then reads the FFMC just
+        calculated.
+        """
+        keys = dict(step_keys)
+        for node in self.order:
+            if node.fwi_param in keys:
+                continue
+            index_keys = {
+                param: keys[param] if param in keys else seeds[param]
+                for param in node.equation.required_index_params
+            }
+            keys[node.fwi_param] = await self._calculate_index(
+                context, node, weather_keys, index_keys
+            )
+        return keys
+
+    async def _calculate_index(
+        self,
+        context: SFMSRunContext,
+        node: FWINode,
+        weather_keys: WeatherKeys,
+        index_keys: FWIKeys,
+    ) -> S3Key:
+        """Calculate one index as a tracked job, recording it in the run's manifest."""
+
+        async def _calculate() -> FWIInputs:
+            inputs = context.raster_addresser.get_fwi_inputs(
+                context.datetime_to_process,
+                node.fwi_param,
+                context.run_type,
+                weather_keys,
+                index_keys,
+                self.cadence,
+            )
+            await FWIProcessor(context.datetime_to_process).calculate_index(
+                context.s3_client, multi_wps_dataset_context, node.equation, inputs
+            )
+            return inputs
+
+        inputs = await context.track(node.job_name, _calculate)
+        context.manifest.record_raster_output(node.fwi_param, inputs.output_key)
+        return inputs.output_key
 
 
-DAILY_FWI = FWIGraph(
+DAILY_FWI_GRAPH = FWIGraph(
     DAILY,
     (
         FWINode(
@@ -188,7 +354,7 @@ DAILY_FWI = FWIGraph(
     ),
 )
 
-HOURLY_FWI = FWIGraph(
+HOURLY_FWI_GRAPH = FWIGraph(
     HOURLY,
     (
         FWINode(
