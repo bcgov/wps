@@ -8,7 +8,7 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.fwi_graph import DAILY_FWI, HOURLY_FWI
-from wps_sfms.fwi_seeds import missing_seed_keys, seed_keys
+from wps_sfms.fwi_seeds import missing_external_inputs, missing_seed_keys, seed_keys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 
@@ -68,3 +68,27 @@ async def test_missing_seed_keys_returns_only_missing_keys(missing_param: FWIPar
     )
 
     assert missing == [f"{missing_param.value}={missing_key}"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "graph,hour,expected",
+    [
+        (DAILY_FWI, 20, []),
+        (HOURLY_FWI, 3, ["bui=sfms_ng/actual/2025/07/03/bui_20250703.tif"]),
+        (HOURLY_FWI, 21, ["bui=sfms_ng/actual/2025/07/04/bui_20250704.tif"]),
+    ],
+    ids=["daily has none", "hourly before 20 UTC", "hourly after 20 UTC"],
+)
+async def test_missing_external_inputs_checks_only_what_the_graph_reads_from_outside(
+    graph, hour: int, expected: list[str]
+):
+    s3_client = MagicMock()
+    s3_client.all_objects_exist = AsyncMock(return_value=False)
+    when = datetime(2025, 7, 4, hour, tzinfo=timezone.utc)
+
+    missing = await missing_external_inputs(
+        graph, when, SFMSNGRasterAddresser(), s3_client, RunType.ACTUAL
+    )
+
+    assert missing == expected

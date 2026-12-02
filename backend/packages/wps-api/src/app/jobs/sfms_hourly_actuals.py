@@ -18,6 +18,7 @@ from datetime import datetime
 from aiohttp import ClientSession
 from wps_sfms.cadence import HOURLY
 from wps_sfms.fwi_graph import HOURLY_FWI
+from wps_sfms.fwi_seeds import missing_external_inputs
 from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi, step_is_complete
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -81,7 +82,18 @@ async def run_sfms_hourly_actual(
     :param raster_addresser: Addresser naming the hour's raster keys
     :param fuel_type_raster: Base fuel grid the rasters are gridded to
     :return: Keys of the hour's index rasters, or None when its seeds are missing
+    :raises RuntimeError: When an input from outside the hourly graph, the daily BUI, is missing,
+        before anything is fetched or written for the hour
     """
+    # a missing daily BUI means the daily run is broken: fail loudly rather than work around it
+    missing = await missing_external_inputs(
+        HOURLY_FWI, hour, raster_addresser, s3_client, RunType.ACTUAL
+    )
+    if missing:
+        raise RuntimeError(
+            f"Missing daily inputs for hourly FWI at {hour.isoformat()}: {', '.join(missing)}"
+        )
+
     station_hourlies = await wfwx_api.get_sfms_hourly_weather_all_stations(hour)
     logger.info("Retrieved %s hourly actuals for %s", len(station_hourlies), hour.isoformat())
     if not station_hourlies:
@@ -154,9 +166,10 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
                     fuel_type_raster=fuel_type_raster,
                 )
                 if fwi_keys is None:
-                    # the next hour has no FFMC to calculate forward from; a later run retries
-                    logger.warning("Stopping at %s: its seeds are missing", hour.isoformat())
-                    return
+                    # its manifest records which seed was missing; a later run retries the hour
+                    raise RuntimeError(
+                        f"Hourly FWI for {hour.isoformat()} was skipped: its seeds are missing"
+                    )
                 reset_from_stations = False
 
 

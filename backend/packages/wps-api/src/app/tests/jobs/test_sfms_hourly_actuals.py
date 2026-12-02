@@ -128,12 +128,14 @@ async def test_resets_ffmc_from_stations_when_no_hour_before_the_gap_is_complete
 
 
 @pytest.mark.anyio
-async def test_stops_at_an_hour_whose_seeds_are_missing(mocker: MockerFixture, job):
+async def test_fails_at_an_hour_whose_seeds_are_missing(mocker: MockerFixture, job):
     use_s3(mocker, s3_with_complete_hours(hours_before(CURRENT_HOUR - timedelta(hours=2), 60)))
     job.side_effect = [FWI_KEYS, None, FWI_KEYS]
 
-    await run_sfms_hourly_actuals(CURRENT_HOUR)
+    with pytest.raises(RuntimeError, match="seeds are missing"):
+        await run_sfms_hourly_actuals(CURRENT_HOUR)
 
+    # the hours before it are kept; the job stops there rather than calculating past a gap
     assert [hour for hour, _ in runs(job)] == [
         CURRENT_HOUR - timedelta(hours=2),
         CURRENT_HOUR - timedelta(hours=1),
@@ -175,16 +177,22 @@ def hour_run(mocker: MockerFixture, monkeypatch):
     }
 
 
-async def run_one_hour(reset_from_stations: bool, hourlies=None):
+def a_wfwx_api(hourlies=None) -> MagicMock:
     wfwx_api = MagicMock()
     wfwx_api.get_sfms_hourly_weather_all_stations = AsyncMock(
         return_value=[MagicMock(code=101), MagicMock(code=102)] if hourlies is None else hourlies
     )
+    return wfwx_api
+
+
+async def run_one_hour(reset_from_stations: bool, hourlies=None, wfwx_api=None, daily_bui=True):
+    s3_client = MagicMock()
+    s3_client.all_objects_exist = AsyncMock(return_value=daily_bui)
     return await run_sfms_hourly_actual(
         CURRENT_HOUR,
         reset_from_stations=reset_from_stations,
-        wfwx_api=wfwx_api,
-        s3_client=MagicMock(),
+        wfwx_api=wfwx_api or a_wfwx_api(hourlies),
+        s3_client=s3_client,
         raster_addresser=SFMSNGRasterAddresser(),
         fuel_type_raster=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
     )
@@ -207,6 +215,24 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations, used
     assert ctx.manifest.key().startswith("sfms_ng/runs/actual/hourly/2025/07/04/")
     hour_run[unused].assert_not_awaited()
     hour_run["write_manifest"].assert_awaited_once_with()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("reset_from_stations", [False, True], ids=["forward", "reset"])
+async def test_an_hour_missing_its_daily_bui_fails_before_doing_anything(
+    mocker: MockerFixture, hour_run, reset_from_stations: bool
+):
+    wfwx_api = a_wfwx_api()
+    save_sfms_run = mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock)
+
+    with pytest.raises(RuntimeError, match="Missing daily inputs for hourly FWI") as error:
+        await run_one_hour(reset_from_stations, wfwx_api=wfwx_api, daily_bui=False)
+
+    # 21:00 is after 20:00 UTC, so it reads today's daily BUI
+    assert "bui=sfms_ng/actual/2025/07/04/bui_20250704.tif" in str(error.value)
+    wfwx_api.get_sfms_hourly_weather_all_stations.assert_not_awaited()
+    save_sfms_run.assert_not_awaited()
+    hour_run["write_manifest"].assert_not_awaited()
 
 
 @pytest.mark.anyio

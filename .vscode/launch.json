@@ -338,7 +338,7 @@
       "justMyCode": false,
       "cwd": "${workspaceFolder}/backend",
       "python": "${workspaceFolder}/backend/.venv/bin/python",
-      "args": ["--start-date", "2026-06-23", "--end-date", "2026-06-25"],
+      "args": ["--start-date", "2026-08-15", "--end-date", "2026-11-30", "--reset-fwi"],
       "console": "integratedTerminal"
     },
     {

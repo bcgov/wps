@@ -91,6 +91,27 @@ async def missing_seed_keys(
     return await _missing(seeds, s3_client)
 
 
+async def missing_external_inputs(
+    graph: FWIGraph,
+    datetime_to_process: datetime,
+    raster_addresser: SFMSNGRasterAddresser,
+    s3_client: S3Client,
+    seed_run_type: RunType,
+) -> list[str]:
+    """
+    Any of a graph's inputs fed from outside it, such as hourly FWI's daily BUI, that don't exist.
+
+    :param graph: The graph being calculated
+    :param datetime_to_process: UTC datetime being processed
+    :param raster_addresser: Addresser naming the input keys
+    :param s3_client: Client the inputs are looked up with
+    :param seed_run_type: Run type of the inputs
+    :return: ``param=key`` for each missing input, empty when all exist
+    """
+    seeds = seed_keys(graph, datetime_to_process, raster_addresser, seed_run_type)
+    return await _missing({param: seeds[param] for param in graph.external_inputs}, s3_client)
+
+
 async def _missing(keys: FWIKeys, s3_client: S3Client) -> list[str]:
     """``param=key`` for each of the keys that doesn't exist."""
     return [

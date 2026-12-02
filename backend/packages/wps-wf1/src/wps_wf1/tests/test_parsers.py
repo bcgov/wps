@@ -419,6 +419,19 @@ class TestSfmsDailyMapper:
 
 
 class TestSfmsHourlyMapper:
+    @pytest.mark.parametrize(
+        "observation_valid, expected_codes",
+        [(True, [100, 200]), (None, [100, 200]), (False, [200])],
+    )
+    def test_skips_hourlies_wf1_marks_invalid(self, observation_valid, expected_codes):
+        flagged = {**_make_raw_hourly(100), "observationValidInd": observation_valid}
+        if observation_valid is None:
+            del flagged["observationValidInd"]
+
+        result = sfms_hourly_mapper([flagged, _make_raw_hourly(200)])
+
+        assert [hourly.code for hourly in result] == expected_codes
+
     def test_maps_actual_with_all_weather_fields(self):
         raw = _make_raw_hourly(
             100,

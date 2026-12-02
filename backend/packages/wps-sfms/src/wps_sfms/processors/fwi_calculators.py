@@ -46,7 +46,9 @@ FWIInput = FWIParameter | SFMSInterpolatedWeatherParameter
 class ValidPixels:
     """A calculator's input values, at only the pixels where every input has data."""
 
-    def __init__(self, datasets: Mapping[FWIInput, WPSDataset], reference: WPSDataset, when: datetime):
+    def __init__(
+        self, datasets: Mapping[FWIInput, WPSDataset], reference: WPSDataset, when: datetime
+    ):
         self._arrays = {param: ds.replace_nodata_with(np.nan)[0] for param, ds in datasets.items()}
         self.mask = ~np.logical_or.reduce([np.isnan(array) for array in self._arrays.values()])
         self._reference = reference
@@ -141,7 +143,13 @@ class DMCCalculator(FWICalculator):
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         return vectorized_dmc(
-            values[DMC], values[TEMP], values[RH], values[PRECIP], values.latitude, values.month, True
+            values[DMC],
+            values[TEMP],
+            values[RH],
+            values[PRECIP],
+            values.latitude,
+            values.month,
+            True,
         )
 
 
@@ -153,7 +161,13 @@ class DCCalculator(FWICalculator):
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         return vectorized_dc(
-            values[DC], values[TEMP], values[RH], values[PRECIP], values.latitude, values.month, True
+            values[DC],
+            values[TEMP],
+            values[RH],
+            values[PRECIP],
+            values.latitude,
+            values.month,
+            True,
         )
 
 

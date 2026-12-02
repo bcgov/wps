@@ -48,8 +48,15 @@ def is_fwi_interpolation_day(dt: datetime) -> bool:
     return dt.weekday() == 0 and dt.month in (4, 5)
 
 
-async def run_sfms_daily_actuals(target_date: datetime) -> None:
-    """Run SFMS daily weather interpolation and FWI updates for the given date."""
+async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False) -> bool:
+    """
+    Run SFMS daily weather interpolation and FWI updates for the given date.
+
+    :param target_date: The date to run, as a UTC datetime
+    :param reset_fwi: Reset FFMC, DMC and DC from station observations, whatever the date,
+        rather than calculating them forward from the day before
+    :return: Whether FWI was calculated: False when its previous-day seeds were missing
+    """
     assert_all_utc(target_date)
     logger.info("Starting SFMS daily actuals for %s", target_date.date())
 
@@ -99,7 +106,7 @@ async def run_sfms_daily_actuals(target_date: datetime) -> None:
             fmc_key = await calculate_fmc(ctx)
             weather_keys = await interpolate_weather(ctx, sfms_actuals)
             await interpolate_danger_rating(ctx, sfms_actuals)
-            if is_fwi_interpolation_day(datetime_to_process):
+            if reset_fwi or is_fwi_interpolation_day(datetime_to_process):
                 fwi_keys = await interpolate_fwi(ctx, DAILY_FWI, sfms_actuals, weather_keys)
             else:
                 fwi_keys = await calculate_fwi(ctx, DAILY_FWI, weather_keys)
@@ -115,6 +122,7 @@ async def run_sfms_daily_actuals(target_date: datetime) -> None:
             raise
 
     logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
+    return fwi_keys is not None
 
 
 def main():

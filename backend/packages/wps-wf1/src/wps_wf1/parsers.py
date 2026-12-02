@@ -375,7 +375,12 @@ def is_sfms_hourly(raw_hourly: dict) -> bool:
         return False
 
     station_status_id = station_data.get("stationStatus", {}).get("id")
-    return is_station_valid(station_data) and station_status_id == "ACTIVE"
+    # WF1 flags automated readings it rejects, e.g. a 99°C temperature from a faulty logger
+    return (
+        is_station_valid(station_data)
+        and station_status_id == "ACTIVE"
+        and raw_hourly.get("observationValidInd") is not False
+    )
 
 
 def sfms_daily_mapper(raw_dailies: List[dict]) -> List[SFMSDaily]:
