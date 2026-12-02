@@ -1,0 +1,43 @@
+# Run the SFMS API scripts
+
+## Setup
+
+1. Use your existing Esri Python 2.7 installation with ArcPy
+2. Keep `sfms_api.py`, `CopySFMSTIFstofGDB_API.py` and
+   `Create_DailyFeatureClassesAndLoadSDE_API.py` together in one folder.
+3. Copy `config.ini.example` to `config.ini` in that folder and enter your API key:
+
+   ```ini
+   [sfms]
+   api_url = https://psu.api.gov.bc.ca
+   api_key = your_api_key_here
+   ```
+
+   Use no quotes. Keep this file private.
+
+4. Check the folder and SDE connection paths near the top of both API scripts.
+   Your existing Albers `.prj` file, reclassification GDB and SDE layers are required.
+
+## Run
+
+In an existing Windows batch job, replace the script names:
+
+- `CopySFMSTIFstofGDB.py` becomes `CopySFMSTIFstofGDB_API.py`.
+- `Create_DailyFeatureClassesAndLoadSDE.py` becomes
+  `Create_DailyFeatureClassesAndLoadSDE_API.py`.
+
+Keep the existing Python path, date arguments if present, error checks and log
+redirection. Run the second script only if the first succeeds.
+
+If no date or hour is supplied, the scripts use the server's current date and hour,
+matching the original process. For reruns, pass the same `YYYYMMDD` date and two
+digit hour to both scripts. The hour labels the output; it does not request hourly
+weather.
+
+The first script downloads and projects the rasters. The second creates polygons,
+updates SDE and exports shapefiles. Use both API scripts together, not the original
+scripts.
+
+Missing rasters reported as HTTP 404 are skipped. Their enabled SDE targets are
+cleared and old shapefiles removed, matching the original process. Other download
+errors stop the job.
