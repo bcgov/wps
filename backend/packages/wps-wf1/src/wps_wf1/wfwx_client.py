@@ -139,12 +139,12 @@ class WfwxClient:
     async def fetch_raw_hourlies_for_all_stations(
         self, headers: Dict[str, Any], hour_of_interest: datetime
     ) -> list:
-        start_minute = int(hour_of_interest.timestamp() * 1000)
-        end_minute = int((hour_of_interest + timedelta(minutes=59)).timestamp() * 1000)
+        start_timestamp = int(hour_of_interest.timestamp() * 1000)
+        end_timestamp = int((hour_of_interest + timedelta(minutes=59)).timestamp() * 1000)
         return [
             hourly
             async for hourly in self.fetch_paged_response_generator(
-                headers, BuildQueryAllHourliesByRange(start_minute, end_minute), "hourlies"
+                headers, BuildQueryAllHourliesByRange(start_timestamp, end_timestamp), "hourlies"
             )
         ]
 

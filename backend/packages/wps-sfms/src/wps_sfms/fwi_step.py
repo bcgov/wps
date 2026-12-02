@@ -8,14 +8,16 @@ re-interpolate it from station observations when there's no previous hour to cal
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.run_type import RunType
+from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.fwi_graph import FWIGraph, FWINode, StationObservations
+from wps_sfms.fwi_graph import FWIGraph, FWINode
 from wps_sfms.fwi_seeds import checked_seeds
 from wps_sfms.processors.fwi import FWIProcessor
 from wps_sfms.processors.idw import Interpolator
@@ -150,7 +152,7 @@ async def calculate_fwi(
 async def interpolate_fwi(
     context: SFMSRunContext,
     graph: FWIGraph,
-    station_weather: StationObservations,
+    station_weather: Sequence[SFMSStationWeather],
     weather_keys: WeatherKeys,
 ) -> FWIKeys | None:
     """

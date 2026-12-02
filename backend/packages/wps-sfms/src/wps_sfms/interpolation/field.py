@@ -1,10 +1,11 @@
 import logging
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import List
 
 import numpy as np
 from numpy.typing import NDArray
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSStationWeather
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ def compute_rh(temp: NDArray[np.float32], dewpoint: NDArray[np.float32]) -> NDAr
     return np.clip(rh, 0.0, 100.0).astype(np.float32)
 
 
-def build_attribute_field(actuals: List[SFMSDaily], attribute: str) -> ScalarField:
+def build_attribute_field(actuals: Sequence[SFMSStationWeather], attribute: str) -> ScalarField:
     if attribute not in _VALID_SFMS_ATTRIBUTES:
         raise ValueError(
             f"Unknown attribute {attribute!r} on SFMSDaily. Valid attributes: {sorted(_VALID_SFMS_ATTRIBUTES)}"
@@ -97,23 +98,23 @@ def build_attribute_field(actuals: List[SFMSDaily], attribute: str) -> ScalarFie
     )
 
 
-def build_temperature_field(actuals: List[SFMSDaily]) -> ScalarField:
+def build_temperature_field(actuals: Sequence[SFMSStationWeather]) -> ScalarField:
     return _build_lapse_rate_field(actuals, "temperature", LAPSE_RATE, "temperature")
 
 
-def build_dewpoint_field(actuals: List[SFMSDaily]) -> ScalarField:
+def build_dewpoint_field(actuals: Sequence[SFMSStationWeather]) -> ScalarField:
     return _build_lapse_rate_field(actuals, "dewpoint", DEW_POINT_LAPSE_RATE, "dew point")
 
 
-def build_precipitation_field(actuals: List[SFMSDaily]) -> ScalarField:
+def build_precipitation_field(actuals: Sequence[SFMSStationWeather]) -> ScalarField:
     return build_attribute_field(actuals, "precipitation")
 
 
-def build_wind_speed_field(actuals: List[SFMSDaily]) -> ScalarField:
+def build_wind_speed_field(actuals: Sequence[SFMSStationWeather]) -> ScalarField:
     return build_attribute_field(actuals, "wind_speed")
 
 
-def build_ffmc_field(actuals: List[SFMSDaily]) -> ScalarField:
+def build_ffmc_field(actuals: Sequence[SFMSStationWeather]) -> ScalarField:
     return build_attribute_field(actuals, "ffmc")
 
 
@@ -129,7 +130,7 @@ def build_danger_rating_field(actuals: List[SFMSDaily]) -> ScalarField:
     return build_attribute_field(actuals, "danger_rating")
 
 
-def build_wind_vector_field(actuals: List[SFMSDaily]) -> WindVectorField:
+def build_wind_vector_field(actuals: Sequence[SFMSStationWeather]) -> WindVectorField:
     valid = [s for s in actuals if s.wind_speed is not None and s.wind_direction is not None]
     if not valid:
         empty = np.array([], dtype=np.float32)
@@ -147,7 +148,7 @@ def build_wind_vector_field(actuals: List[SFMSDaily]) -> WindVectorField:
 
 
 def _build_lapse_rate_field(
-    actuals: List[SFMSDaily], attribute: str, lapse_rate: float, label: str
+    actuals: Sequence[SFMSStationWeather], attribute: str, lapse_rate: float, label: str
 ) -> ScalarField:
     if attribute not in _VALID_SFMS_ATTRIBUTES:
         raise ValueError(

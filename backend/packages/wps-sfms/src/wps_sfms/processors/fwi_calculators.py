@@ -125,7 +125,7 @@ class HourlyFFMCCalculator(FWICalculator):
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         hours_since_previous = 1.0
-        return vectorized_hourly_ffmc(
+        ffmc = vectorized_hourly_ffmc(
             values[TEMP],
             values[RH],
             values[WIND_SPEED],
@@ -133,6 +133,9 @@ class HourlyFFMCCalculator(FWICalculator):
             values[FFMC],
             hours_since_previous,
         )
+        # capped like daily FFMC: unlike it, cffdrs' hourly FFMC can exceed the scale's maximum,
+        # and ISI rejects any FFMC above it
+        return np.minimum(ffmc, 101.0)
 
 
 class DMCCalculator(FWICalculator):

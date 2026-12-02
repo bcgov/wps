@@ -75,7 +75,17 @@ def random_values(param, shape=(4, 5), seed=0) -> np.ndarray:
 
 def uniform_datasets(calculator: FWICalculator, **overrides):
     """2x2 datasets of a calculator's inputs, each filled with one value; override by param name."""
-    fills = {FFMC: 85.0, DMC: 20.0, DC: 200.0, ISI: 5.0, BUI: 40.0, TEMP: 20.0, RH: 40.0, WIND_SPEED: 10.0, PRECIP: 0.0}
+    fills = {
+        FFMC: 85.0,
+        DMC: 20.0,
+        DC: 200.0,
+        ISI: 5.0,
+        BUI: 40.0,
+        TEMP: 20.0,
+        RH: 40.0,
+        WIND_SPEED: 10.0,
+        PRECIP: 0.0,
+    }
     fills.update({param: overrides[param.name] for param in fills if param.name in overrides})
     return {
         param: create_test_wps_dataset(param.value, np.full((2, 2), fills[param], dtype=np.float32))
@@ -115,9 +125,7 @@ ORACLES = [
 ]
 
 
-@pytest.mark.parametrize(
-    "calculator,oracle", ORACLES, ids=[calculator_id(c) for c, _ in ORACLES]
-)
+@pytest.mark.parametrize("calculator,oracle", ORACLES, ids=[calculator_id(c) for c, _ in ORACLES])
 def test_matches_cffdrs_at_every_pixel(calculator: FWICalculator, oracle):
     values = {param: random_values(param) for param in calculator.inputs}
     datasets = {
@@ -132,7 +140,9 @@ def test_matches_cffdrs_at_every_pixel(calculator: FWICalculator, oracle):
         assert output[pixel] == pytest.approx(oracle(scalar_values, pixel), rel=1e-4, abs=1e-3)
 
 
-NODATA_CASES = [(calculator, param) for calculator in ALL_CALCULATORS for param in calculator.inputs]
+NODATA_CASES = [
+    (calculator, param) for calculator in ALL_CALCULATORS for param in calculator.inputs
+]
 
 
 @pytest.mark.parametrize(
@@ -193,6 +203,16 @@ def test_hourly_ffmc_is_lowered_by_rain():
     assert (rainy < dry).all()
 
 
+def test_hourly_ffmc_is_capped_at_the_top_of_the_scale():
+    calculator = HourlyFFMCCalculator()
+    # uncapped, cffdrs' hourly FFMC gives about 101.6 for these: a faulty station's readings
+    datasets = uniform_datasets(calculator, TEMP=101.0, RH=1.0, WIND_SPEED=95.0)
+
+    output = calculator.calculate(datasets, WHEN)
+
+    np.testing.assert_array_equal(output, 101.0)
+
+
 @pytest.mark.parametrize("calculator", [DMCCalculator(), DCCalculator()], ids=calculator_id)
 def test_drought_codes_use_the_month_being_calculated(calculator: FWICalculator):
     datasets = uniform_datasets(calculator)
@@ -225,7 +245,9 @@ class TestValidPixels:
     @staticmethod
     def pixels(**arrays) -> ValidPixels:
         datasets = {
-            param: create_test_wps_dataset(param.value, np.array(arrays[param.name], dtype=np.float32))
+            param: create_test_wps_dataset(
+                param.value, np.array(arrays[param.name], dtype=np.float32)
+            )
             for param in (FFMC, WIND_SPEED)
             if param.name in arrays
         }

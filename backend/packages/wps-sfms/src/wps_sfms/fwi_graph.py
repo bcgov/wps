@@ -19,7 +19,7 @@ from functools import cached_property
 from graphlib import TopologicalSorter
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
-from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
+from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.cadence import DAILY, HOURLY, Cadence
@@ -40,15 +40,13 @@ from wps_sfms.processors.fwi_calculators import (
     ISICalculator,
 )
 
-StationObservations = Sequence[SFMSDaily] | Sequence[SFMSHourly]
-
 
 @dataclass(frozen=True)
 class StationReset:
     """How an index is reset from station observations, instead of calculated forward."""
 
     job_name: SFMSRunLogJobName
-    build_field: Callable[[StationObservations], ScalarField]
+    build_field: Callable[[Sequence[SFMSStationWeather]], ScalarField]
 
 
 @dataclass(frozen=True)

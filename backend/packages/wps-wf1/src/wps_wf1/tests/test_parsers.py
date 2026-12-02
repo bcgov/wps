@@ -1,5 +1,5 @@
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from pytest import approx
@@ -431,6 +431,43 @@ class TestSfmsHourlyMapper:
         result = sfms_hourly_mapper([flagged, _make_raw_hourly(200)])
 
         assert [hourly.code for hourly in result] == expected_codes
+
+    def test_keeps_each_stations_latest_reading(self):
+        later = TEST_FOR_DATETIME + timedelta(minutes=30)
+        raw_hourlies = [
+            {**_make_raw_hourly(100, hour_of_interest=later), "temperature": 2.0},
+            {**_make_raw_hourly(100), "temperature": 1.0},
+            {**_make_raw_hourly(200), "temperature": 3.0},
+        ]
+
+        result = sfms_hourly_mapper(raw_hourlies)
+
+        assert [(hourly.code, hourly.temperature) for hourly in result] == [(100, 2.0), (200, 3.0)]
+
+    def test_keeps_the_last_edit_of_a_reading(self):
+        raw_hourlies = [
+            {**_make_raw_hourly(100), "lastEntityUpdateTimestamp": 2, "temperature": 2.0},
+            {**_make_raw_hourly(100), "lastEntityUpdateTimestamp": 1, "temperature": 1.0},
+        ]
+
+        result = sfms_hourly_mapper(raw_hourlies)
+
+        assert [hourly.temperature for hourly in result] == [2.0]
+
+    def test_keeps_the_latest_valid_reading_when_a_later_one_is_invalid(self):
+        later = TEST_FOR_DATETIME + timedelta(minutes=30)
+        raw_hourlies = [
+            {**_make_raw_hourly(100), "temperature": 1.0},
+            {
+                **_make_raw_hourly(100, hour_of_interest=later),
+                "temperature": 99.0,
+                "observationValidInd": False,
+            },
+        ]
+
+        result = sfms_hourly_mapper(raw_hourlies)
+
+        assert [hourly.temperature for hourly in result] == [1.0]
 
     def test_maps_actual_with_all_weather_fields(self):
         raw = _make_raw_hourly(
