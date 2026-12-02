@@ -1,5 +1,6 @@
 """Tests for the SFMS hourly actuals job."""
 
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ from pytest_mock import MockerFixture
 from wps_sfms.cadence import HOURLY
 from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH, FWIGraph
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
+from wps_sfms.tests.run_test_utils import WEATHER_KEYS
 from wps_shared.run_type import RunType
 
 from app.jobs import sfms_hourly_actuals
@@ -235,6 +237,54 @@ async def test_an_hour_missing_its_daily_bui_fails_before_doing_anything(
 async def test_an_hour_without_station_observations_fails(hour_run):
     with pytest.raises(RuntimeError, match="No hourly station observations"):
         await run_one_hour(False, hourlies=[])
+
+
+@pytest.mark.anyio
+async def test_an_hour_uploads_a_manifest_tracing_its_seeds_and_outputs(
+    mocker: MockerFixture, monkeypatch, tracked_jobs
+):
+    monkeypatch.setenv("OBJECT_STORE_BUCKET", "test-bucket")
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield MagicMock()
+
+    mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
+    mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
+    mocker.patch(f"{MODULE}.interpolate_weather", new_callable=AsyncMock, return_value=WEATHER_KEYS)
+    fwi_processor = MagicMock()
+    fwi_processor.calculate_index = AsyncMock()
+    mocker.patch("wps_sfms.fwi_graph.FWIProcessor", return_value=fwi_processor)
+    s3_client = MagicMock()
+    s3_client.all_objects_exist = AsyncMock(return_value=True)
+    s3_client.put_object = AsyncMock()
+
+    fwi_keys = await run_sfms_hourly_actual(
+        CURRENT_HOUR,
+        reset_from_stations=False,
+        wfwx_api=a_wfwx_api(),
+        s3_client=s3_client,
+        raster_addresser=SFMSNGRasterAddresser(),
+        fuel_type_raster=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
+    )
+
+    s3_client.put_object.assert_awaited_once()
+    upload = s3_client.put_object.await_args.kwargs
+    manifest = json.loads(upload["body"])
+    assert upload["key"].startswith("sfms_ng/runs/actual/hourly/2025/07/04/")
+    assert manifest["status"] == "success"
+    assert manifest["sfms_run_id"] == 7
+    assert manifest["for_date"] == "2025-07-04"
+    # 21:00 starts from the 20:00 FFMC and, being after 20:00 UTC, today's daily BUI
+    assert manifest["input"]["seed_rasters"] == {
+        "ffmc": "sfms_ng/actual/hourly/2025/07/04/20/ffmc_2025070420.tif",
+        "bui": "sfms_ng/actual/2025/07/04/bui_20250704.tif",
+    }
+    assert manifest["output"]["fwi"] == {param.value: key for param, key in fwi_keys.items()}
+    assert manifest["output"]["fwi"]["ffmc"] == (
+        "sfms_ng/actual/hourly/2025/07/04/21/ffmc_2025070421.tif"
+    )
+    assert set(manifest["output"]["fwi"]) == {"ffmc", "isi", "fwi"}
 
 
 @pytest.mark.anyio
