@@ -6,6 +6,13 @@ import shutil
 from collections import namedtuple
 
 try:
+    from ConfigParser import Error as ConfigError
+    from ConfigParser import RawConfigParser
+except ImportError:
+    from configparser import Error as ConfigError
+    from configparser import RawConfigParser
+
+try:
     from urllib2 import HTTPError, Request, URLError, urlopen
 except ImportError:
     from urllib.error import HTTPError, URLError
@@ -44,15 +51,22 @@ DOWNLOAD_TIMEOUT = 60
 
 
 def load_config(path):
-    """read plain KEY=VALUE settings, skipping blank lines and comments."""
-    config = {}
-    with open(path, "r") as source:
-        for line in source:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            key, value = line.split("=", 1)
-            config[key.strip()] = value.strip()
+    """read required API settings from the sfms section of an INI file."""
+    parser = RawConfigParser()
+    invalid_config = False
+    try:
+        if not parser.read(path):
+            raise IOError("Could not read SFMS configuration file")
+        config = {
+            "SFMS_API_URL": parser.get("sfms", "api_url").strip(),
+            "SFMS_API_KEY": parser.get("sfms", "api_key").strip(),
+        }
+    except ConfigError:
+        invalid_config = True
+
+    # raise outside the handler so parser errors cannot expose credentials in tracebacks
+    if invalid_config:
+        raise ValueError("Invalid SFMS configuration: check [sfms], api_url and api_key")
 
     for key in ("SFMS_API_URL", "SFMS_API_KEY"):
         if not config.get(key):

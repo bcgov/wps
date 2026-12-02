@@ -6,6 +6,7 @@ import runpy
 import shutil
 import sys
 import tempfile
+import traceback
 import types
 import unittest
 from contextlib import contextmanager
@@ -54,29 +55,45 @@ class DownloadTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.directory)
 
     def config_file(self, contents):
-        path = os.path.join(self.directory, "settings.txt")
+        path = os.path.join(self.directory, "config.ini")
         with open(path, "w") as output:
             output.write(contents)
         return path
 
     def test_config_accepts_comments_whitespace_and_equals_in_key(self):
         path = self.config_file(
-            "  # API settings\n\nSFMS_API_URL = https://example.test/ \nSFMS_API_KEY = a=b=c \n"
+            "# API settings\n; comment\n[sfms]\napi_url = https://example.test/ \napi_key = a=b%20=c \n"
         )
         self.assertEqual(
             sfms_api.load_config(path),
-            {"SFMS_API_URL": "https://example.test", "SFMS_API_KEY": "a=b=c"},
+            {"SFMS_API_URL": "https://example.test", "SFMS_API_KEY": "a=b%20=c"},
         )
 
     def test_missing_configuration_is_rejected(self):
-        for contents in ("SFMS_API_URL=https://example.test\n", "SFMS_API_KEY=\n"):
+        for contents in (
+            "[other]\napi_url=https://example.test\napi_key=test\n",
+            "[sfms]\napi_url=https://example.test\n",
+            "[sfms]\napi_key=test\n",
+            "[sfms]\napi_url=https://example.test\napi_key=   \n",
+            "[sfms]\napi_url=\napi_key=test\n",
+        ):
             with self.assertRaises(ValueError):
                 sfms_api.load_config(self.config_file(contents))
 
+    def test_missing_or_unreadable_configuration_is_rejected(self):
+        for path in (os.path.join(self.directory, "missing.ini"), self.directory):
+            with self.assertRaises(IOError):
+                sfms_api.load_config(path)
+
     def test_invalid_configuration_does_not_expose_values(self):
-        with self.assertRaises(ValueError) as raised:
-            sfms_api.load_config(self.config_file("secret_without_equals"))
-        self.assertNotIn("secret", str(raised.exception))
+        for contents in ("secret_without_equals", "[sfms]\nsecret_without_equals"):
+            with self.assertRaises(ValueError) as raised:
+                sfms_api.load_config(self.config_file(contents))
+            self.assertNotIn("secret", str(raised.exception))
+            try:
+                sfms_api.load_config(self.config_file(contents))
+            except ValueError:
+                self.assertNotIn("secret_without_equals", traceback.format_exc())
 
     def test_all_layer_names_dates_headers_and_filenames(self):
         requests = []
@@ -276,7 +293,11 @@ class ScriptTests(unittest.TestCase):
                 sys.modules["arcpy"] = original
 
     def prepare(self, arcpy, download):
-        with patched(sfms_api, "load_config", lambda path: CONFIG):
+        def load_config(path):
+            self.assertEqual(path, os.path.join(SCRIPT_DIR, "config.ini"))
+            return CONFIG
+
+        with patched(sfms_api, "load_config", load_config):
             with patched(sfms_api, "download_daily_rasters", download):
                 return self.execute("CopySFMSTIFstofGDB_API.py", arcpy)
 

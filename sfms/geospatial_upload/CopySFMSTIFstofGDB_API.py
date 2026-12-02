@@ -9,7 +9,7 @@ import arcpy
 from sfms_api import DAILY_LAYERS, download_daily_rasters, load_config
 
 DISPATCH_DIR = "E:\\SFMS\\DailyFeatureClasses"
-API_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+API_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.ini")
 
 arcpy.gp.logHistory = False
 arcpy.env.overwriteOutput = True
