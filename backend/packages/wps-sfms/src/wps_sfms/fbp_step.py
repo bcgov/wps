@@ -2,6 +2,7 @@
 
 import logging
 
+from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.raster_addresser import (
@@ -99,12 +100,11 @@ async def calculate_primary_fbp(
 
     try:
         await context.track(SFMSRunLogJobName.WIP_CALCULATION, _calculate_wip, fails_run=False)
-    except Exception:
+    except Exception as error:
         # the tracked job has already logged the error with its traceback
-        logger.warning(
-            "WIP was not published for %s; the primary FBP outputs are unaffected",
-            context.datetime_to_process.date(),
-        )
+        message = f"Encountered error publishing SFMS WIP for {context.datetime_to_process.date()}"
+        logger.warning("%s; the primary FBP outputs are unaffected", message)
+        send_chatops_notification(message, error)
 
 
 async def _resolve_percent_conifer_path(
