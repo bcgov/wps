@@ -391,7 +391,10 @@ class ScriptTests(unittest.TestCase):
         truncations = [args[0] for name, args in events if name == "TruncateTable_management"]
         self.assertEqual(
             set(truncations),
-            set(result["BCWS_SDE"] + name for name in result["sfmsTOsde"].values()),
+            set(
+                result["SDE_FEATURE_CLASS_PREFIX"] + name
+                for name in result["sde_names_by_layer"].values()
+            ),
         )
         self.assertEqual(len(truncations), 5)
         self.assertEqual(len([1 for name, args in events if name == "Delete_management"]), 5)
