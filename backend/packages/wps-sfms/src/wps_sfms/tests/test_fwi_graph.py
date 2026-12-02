@@ -9,7 +9,7 @@ from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 
-from wps_sfms.cadence import DAILY, HOURLY
+from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.fwi_graph import DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH, FWIGraph, FWINode, StationReset
 from wps_sfms.interpolation.field import build_ffmc_field
 from wps_sfms.processors.fwi_calculators import (
@@ -58,7 +58,7 @@ def test_equations_run_after_the_equations_that_feed_them(graph: FWIGraph):
 
 def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
     graph = FWIGraph(
-        DAILY,
+        DAILY_CADENCE,
         (
             FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
             FWINode(BUICalculator(), SFMSRunLogJobName.BUI_CALCULATION),
@@ -66,7 +66,7 @@ def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
             FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION, FFMC_RESET),
         ),
         # BUI's DMC and DC aren't calculated in this graph
-        inputs_from={FWIParameter.DMC: DAILY, FWIParameter.DC: DAILY},
+        inputs_from={FWIParameter.DMC: DAILY_CADENCE, FWIParameter.DC: DAILY_CADENCE},
     )
 
     order = [node.fwi_param for node in graph.order]
@@ -80,19 +80,19 @@ def test_an_index_calculated_forward_needs_a_station_reset():
     ffmc_without_reset = (FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION),)
 
     with pytest.raises(ValueError, match="ffmc carries forward but has no station reset"):
-        FWIGraph(DAILY, ffmc_without_reset)
+        FWIGraph(DAILY_CADENCE, ffmc_without_reset)
 
 
 def test_each_index_has_one_equation():
     isi = FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION)
 
     with pytest.raises(ValueError, match="exactly one equation"):
-        FWIGraph(DAILY, (isi, isi))
+        FWIGraph(DAILY_CADENCE, (isi, isi))
 
 
 @pytest.mark.parametrize(
     "inputs_from",
-    [{}, {FWIParameter.BUI: DAILY, FWIParameter.DMC: DAILY}],
+    [{}, {FWIParameter.BUI: DAILY_CADENCE, FWIParameter.DMC: DAILY_CADENCE}],
     ids=["undeclared", "declared but not read"],
 )
 def test_inputs_from_outside_the_graph_are_exactly_those_it_reads(inputs_from):
@@ -103,7 +103,7 @@ def test_inputs_from_outside_the_graph_are_exactly_those_it_reads(inputs_from):
     )
 
     with pytest.raises(ValueError, match="needs a cadence to come from"):
-        FWIGraph(HOURLY, nodes, inputs_from)
+        FWIGraph(HOURLY_CADENCE, nodes, inputs_from)
 
 
 @pytest.mark.parametrize("graph", [DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH], ids=["daily", "hourly"])
@@ -120,7 +120,7 @@ pytestmark = pytest.mark.usefixtures("some_bucket")
 def stub_fwi_addresser(addresser: MagicMock) -> None:
     """Give an addresser realistic index and FWI input keys for the given run."""
 
-    def index_key(datetime_utc, fwi_param, run_type, cadence=DAILY):
+    def index_key(datetime_utc, fwi_param, run_type, cadence=DAILY_CADENCE):
         return f"sfms_ng/{run_type.value}/{cadence.raster_path(datetime_utc, fwi_param.value)}"
 
     addresser.get_index_key.side_effect = index_key

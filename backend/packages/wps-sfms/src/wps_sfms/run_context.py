@@ -25,7 +25,7 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.cadence import DAILY, Cadence
+from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.run_manifest import SFMSRunManifest
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -73,7 +73,7 @@ class SFMSRunContext:
         fuel_type_raster: FuelTypeRaster,
         seed_actual_date: date,
         station_codes: Iterable[int],
-        cadence: Cadence = DAILY,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> "SFMSRunContext":
         """
         Start a run, creating the manifest its inputs and outputs will be traced in.

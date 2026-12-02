@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
-from wps_sfms.cadence import HOURLY
+from wps_sfms.cadence import HOURLY_CADENCE
 from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH, FWIGraph
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import WEATHER_KEYS
@@ -31,7 +31,7 @@ def s3_with_complete_hours(complete_hours: set[datetime]) -> MagicMock:
     """An S3 client where only the given hours have all their hourly indices."""
     addresser = SFMSNGRasterAddresser()
     existing = {
-        addresser.get_index_key(hour, node.fwi_param, RunType.ACTUAL, HOURLY)
+        addresser.get_index_key(hour, node.fwi_param, RunType.ACTUAL, HOURLY_CADENCE)
         for hour in complete_hours
         for node in HOURLY_FWI_GRAPH.nodes
     }
@@ -41,7 +41,7 @@ def s3_with_complete_hours(complete_hours: set[datetime]) -> MagicMock:
 
 
 def hours_before(hour: datetime, count: int) -> set[datetime]:
-    return {hour - HOURLY.step * back for back in range(1, count + 1)}
+    return {hour - HOURLY_CADENCE.step * back for back in range(1, count + 1)}
 
 
 @pytest.mark.anyio
@@ -60,7 +60,7 @@ async def test_calculates_from_the_earliest_incomplete_hour_up_to_the_current_on
 
     hours = await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
 
-    assert hours == [earliest_missing + HOURLY.step * step for step in range(6)]
+    assert hours == [earliest_missing + HOURLY_CADENCE.step * step for step in range(6)]
 
 
 @pytest.mark.anyio
@@ -70,7 +70,7 @@ async def test_looks_back_no_further_than_the_lookback():
     hours = await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
 
     assert len(hours) == LOOKBACK_HOURS
-    assert hours[0] == CURRENT_HOUR - HOURLY.step * (LOOKBACK_HOURS - 1)
+    assert hours[0] == CURRENT_HOUR - HOURLY_CADENCE.step * (LOOKBACK_HOURS - 1)
     assert hours[-1] == CURRENT_HOUR
 
 

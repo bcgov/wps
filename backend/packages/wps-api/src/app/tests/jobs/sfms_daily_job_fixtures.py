@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from pytest_mock import MockerFixture
 from sqlalchemy.ext.asyncio import AsyncSession
-from wps_sfms.cadence import DAILY
+from wps_sfms.cadence import DAILY_CADENCE
 from wps_sfms.processors.danger_rating import DangerRatingInterpolator
 from wps_sfms.processors.foliar_moisture_content import (
     FoliarMoistureContentKeys,
@@ -25,7 +25,7 @@ from wps_shared.sfms.raster_addresser import FBPParameter
 from app.tests.conftest import create_mock_sfms_actuals
 
 
-def raster_key(datetime_utc, parameter, run_type, cadence=DAILY):
+def raster_key(datetime_utc, parameter, run_type, cadence=DAILY_CADENCE):
     """A realistic raster key for a weather, FWI, or FBP parameter."""
     return f"sfms_ng/{run_type.value}/{cadence.raster_path(datetime_utc, parameter.value)}"
 

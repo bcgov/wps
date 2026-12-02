@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from wps_sfms.cadence import DAILY, HOURLY
+from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 
 
 def utc(day: int, hour: int, minute: int = 0) -> datetime:
@@ -21,7 +21,7 @@ def utc(day: int, hour: int, minute: int = 0) -> datetime:
     ],
 )
 def test_the_daily_step_at_a_time_is_the_day_befores_until_20_utc(when: datetime, step: datetime):
-    assert DAILY.step_at(when) == step
+    assert DAILY_CADENCE.step_at(when) == step
 
 
 @pytest.mark.parametrize(
@@ -29,16 +29,16 @@ def test_the_daily_step_at_a_time_is_the_day_befores_until_20_utc(when: datetime
     [(utc(4, 0), utc(4, 0)), (utc(4, 13, 40), utc(4, 13)), (utc(4, 23, 59), utc(4, 23))],
 )
 def test_the_hourly_step_at_a_time_is_the_start_of_its_hour(when: datetime, step: datetime):
-    assert HOURLY.step_at(when) == step
+    assert HOURLY_CADENCE.step_at(when) == step
 
 
 def test_the_daily_step_for_a_date_is_at_20_utc():
-    assert DAILY.step_for(date(2025, 7, 4)) == utc(4, 20)
+    assert DAILY_CADENCE.step_for(date(2025, 7, 4)) == utc(4, 20)
 
 
 @pytest.mark.parametrize(
     "cadence,when,previous",
-    [(DAILY, utc(4, 20), utc(3, 20)), (HOURLY, utc(4, 0), utc(3, 23))],
+    [(DAILY_CADENCE, utc(4, 20), utc(3, 20)), (HOURLY_CADENCE, utc(4, 0), utc(3, 23))],
     ids=["daily", "hourly"],
 )
 def test_the_previous_step_is_one_step_back(cadence, when: datetime, previous: datetime):
@@ -48,8 +48,8 @@ def test_the_previous_step_is_one_step_back(cadence, when: datetime, previous: d
 @pytest.mark.parametrize(
     "cadence,path",
     [
-        (DAILY, "2025/07/04/ffmc_20250704.tif"),
-        (HOURLY, "hourly/2025/07/04/13/ffmc_2025070413.tif"),
+        (DAILY_CADENCE, "2025/07/04/ffmc_20250704.tif"),
+        (HOURLY_CADENCE, "hourly/2025/07/04/13/ffmc_2025070413.tif"),
     ],
     ids=["daily", "hourly"],
 )

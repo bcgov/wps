@@ -32,7 +32,7 @@ from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import FWIParameter, S3Key
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.cadence import DAILY, HOURLY, Cadence
+from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_sfms.interpolation.field import (
     ScalarField,
     build_dc_field,
@@ -405,7 +405,7 @@ class FWIGraph:
 
 
 DAILY_FWI_GRAPH = FWIGraph(
-    DAILY,
+    DAILY_CADENCE,
     (
         FWINode(
             FFMCCalculator(),
@@ -429,7 +429,7 @@ DAILY_FWI_GRAPH = FWIGraph(
 )
 
 HOURLY_FWI_GRAPH = FWIGraph(
-    HOURLY,
+    HOURLY_CADENCE,
     (
         FWINode(
             HourlyFFMCCalculator(),
@@ -440,5 +440,5 @@ HOURLY_FWI_GRAPH = FWIGraph(
         FWINode(FWIFinalCalculator(), SFMSRunLogJobName.HOURLY_FWI_CALCULATION),
     ),
     # hourly FWI is the hour's ISI and the daily BUI
-    inputs_from={FWIParameter.BUI: DAILY},
+    inputs_from={FWIParameter.BUI: DAILY_CADENCE},
 )

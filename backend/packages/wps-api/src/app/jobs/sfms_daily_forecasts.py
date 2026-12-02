@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.cadence import DAILY
+from wps_sfms.cadence import DAILY_CADENCE
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
@@ -45,8 +45,8 @@ ACTUALS_AVAILABLE_HOUR_PDT = 15
 
 def forecast_datetimes(seed_actual_date: date) -> list[datetime]:
     """Return the daily steps of the next three forecast dates."""
-    seed_step = DAILY.step_for(seed_actual_date)
-    return [seed_step + DAILY.step * day for day in range(1, FORECAST_DAYS + 1)]
+    seed_step = DAILY_CADENCE.step_for(seed_actual_date)
+    return [seed_step + DAILY_CADENCE.step * day for day in range(1, FORECAST_DAYS + 1)]
 
 
 def expected_actual_target_date(run_datetime: datetime) -> date:

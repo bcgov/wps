@@ -11,7 +11,7 @@ from wps_shared.sfms.raster_addresser import (
     SFMSInterpolatedWeatherParameter,
 )
 
-from wps_sfms.cadence import DAILY, Cadence
+from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.interpolation.field import (
     build_dewpoint_field,
     build_precipitation_field,
@@ -60,7 +60,7 @@ async def interpolate_raster(
 async def interpolate_weather(
     context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
-    cadence: Cadence = DAILY,
+    cadence: Cadence = DAILY_CADENCE,
 ) -> WeatherKeys:
     """
     Interpolate the run's weather rasters from its station weather.

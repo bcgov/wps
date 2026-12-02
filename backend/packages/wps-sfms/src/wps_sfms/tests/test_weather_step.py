@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pytest_mock import MockerFixture
 
-from wps_sfms.cadence import HOURLY
+from wps_sfms.cadence import HOURLY_CADENCE
 from wps_sfms.processors.idw import RasterProcessor
 from wps_sfms.tests.run_test_utils import (
     a_run,
@@ -57,7 +57,7 @@ async def test_hourly_weather_is_written_to_the_hours_keys(mocker: MockerFixture
     mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
     run = a_run(hour=3, addresser=addresser)
 
-    await interpolate_weather(run, station_weather(), HOURLY)
+    await interpolate_weather(run, station_weather(), HOURLY_CADENCE)
 
     assert run.manifest.output.weather["temperature"] == (
         "sfms_ng/actual/hourly/2025/07/04/03/temperature_2025070403.tif"

@@ -19,7 +19,7 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.time import assert_all_utc
 
-from wps_sfms.cadence import DAILY, Cadence
+from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.raster_inputs import (
     FoliarMoistureContentInputs,
     FWIInputs,
@@ -66,7 +66,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         datetime_utc: datetime,
         weather_param: SFMSInterpolatedWeatherParameter,
         run_type: RunType,
-        cadence: Cadence = DAILY,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> S3Key:
         """
         S3 key for an interpolated weather parameter raster.
@@ -93,7 +93,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         datetime_utc: datetime,
         fwi_param: FWIParameter,
         run_type: RunType,
-        cadence: Cadence = DAILY,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> S3Key:
         """
         S3 key for an FWI index raster output.
@@ -105,7 +105,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
 
     def get_danger_rating_key(self, datetime_utc: datetime, run_type: RunType) -> S3Key:
         """S3 key for a station interpolated danger rating raster."""
-        return self._raster_key(datetime_utc, run_type, "danger_rating", DAILY)
+        return self._raster_key(datetime_utc, run_type, "danger_rating", DAILY_CADENCE)
 
     def get_actual_index_key(self, datetime_utc: datetime, fwi_param: FWIParameter) -> S3Key:
         """Compatibility wrapper for actual FWI index raster keys."""
@@ -119,7 +119,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         self, datetime_utc: datetime, fbp_param: FBPParameter, run_type: RunType
     ) -> S3Key:
         """S3 key for a calculated FBP parameter raster."""
-        return self._raster_key(datetime_utc, run_type, fbp_param.value, DAILY)
+        return self._raster_key(datetime_utc, run_type, fbp_param.value, DAILY_CADENCE)
 
     def get_static_key(self, filename: str) -> S3Key:
         """S3 key for a static raster under the sfms_ng static prefix."""
@@ -186,7 +186,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         )
 
     def get_run_manifest_prefix(
-        self, run_type: RunType, for_date: date, cadence: Cadence = DAILY
+        self, run_type: RunType, for_date: date, cadence: Cadence = DAILY_CADENCE
     ) -> S3Key:
         """
         prefix for manifests of one target date, run type and cadence.
@@ -194,7 +194,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         Each cadence's manifests are kept in their own folder, so the daily run's lookups only
         see daily manifests: hourly manifests are under ``runs/{run_type}/hourly/``.
         """
-        cadence_folder = "" if cadence == DAILY else f"{cadence.name}/"
+        cadence_folder = "" if cadence == DAILY_CADENCE else f"{cadence.name}/"
         return S3Key(
             f"{self.root}/runs/{run_type.value}/{cadence_folder}{for_date.year:04d}/"
             f"{for_date.month:02d}/{for_date.day:02d}/target-{for_date.isoformat()}_run-"
@@ -205,7 +205,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         run_type: RunType,
         for_date: date,
         run_datetime: datetime,
-        cadence: Cadence = DAILY,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> S3Key:
         """
         S3 key for one SFMS run's input/output manifest.
@@ -287,7 +287,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         run_type: RunType,
         weather_keys: Mapping[SFMSInterpolatedWeatherParameter, S3Key],
         index_keys: Mapping[FWIParameter, S3Key],
-        cadence: Cadence = DAILY,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> FWIInputs:
         """Build FWIInputs for one index calculation from the rasters it reads.
 

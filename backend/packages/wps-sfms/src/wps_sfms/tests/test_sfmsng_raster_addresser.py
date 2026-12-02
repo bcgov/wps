@@ -9,7 +9,7 @@ from wps_shared.sfms.raster_addresser import (
     SFMSInterpolatedWeatherParameter,
 )
 
-from wps_sfms.cadence import HOURLY
+from wps_sfms.cadence import HOURLY_CADENCE
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 # 2024-04-15 20:00 UTC
@@ -210,26 +210,28 @@ class TestGetActualIndexKey:
 class TestHourlyKeys:
     def test_weather_key_is_in_its_hours_folder(self, addresser: SFMSNGRasterAddresser):
         key = addresser.get_weather_key(
-            TEST_DATETIME, SFMSInterpolatedWeatherParameter.TEMP, RunType.ACTUAL, HOURLY
+            TEST_DATETIME, SFMSInterpolatedWeatherParameter.TEMP, RunType.ACTUAL, HOURLY_CADENCE
         )
 
         assert key == "sfms_ng/actual/hourly/2024/04/15/20/temperature_2024041520.tif"
 
     def test_index_key_is_in_its_hours_folder(self, addresser: SFMSNGRasterAddresser):
-        key = addresser.get_index_key(TEST_DATETIME, FWIParameter.FFMC, RunType.ACTUAL, HOURLY)
+        key = addresser.get_index_key(
+            TEST_DATETIME, FWIParameter.FFMC, RunType.ACTUAL, HOURLY_CADENCE
+        )
 
         assert key == "sfms_ng/actual/hourly/2024/04/15/20/ffmc_2024041520.tif"
 
     def test_zero_pads_the_hour(self, addresser: SFMSNGRasterAddresser):
         dt = datetime(2024, 3, 5, 7, 40, tzinfo=timezone.utc)
 
-        key = addresser.get_index_key(dt, FWIParameter.ISI, RunType.FORECAST, HOURLY)
+        key = addresser.get_index_key(dt, FWIParameter.ISI, RunType.FORECAST, HOURLY_CADENCE)
 
         assert key == "sfms_ng/forecast/hourly/2024/03/05/07/isi_2024030507.tif"
 
     def test_non_utc_raises(self, addresser: SFMSNGRasterAddresser):
         with pytest.raises(AssertionError, match="is not in UTC"):
-            addresser.get_index_key(NON_UTC, FWIParameter.FFMC, RunType.ACTUAL, HOURLY)
+            addresser.get_index_key(NON_UTC, FWIParameter.FFMC, RunType.ACTUAL, HOURLY_CADENCE)
 
 
 class TestHourlyRunManifestKey:
@@ -239,7 +241,7 @@ class TestHourlyRunManifestKey:
         run_datetime = datetime(2024, 4, 15, 20, 40, 1, 123456, tzinfo=timezone.utc)
 
         key = addresser.get_run_manifest_key(
-            RunType.ACTUAL, date(2024, 4, 15), run_datetime, HOURLY
+            RunType.ACTUAL, date(2024, 4, 15), run_datetime, HOURLY_CADENCE
         )
 
         assert key == (
@@ -292,7 +294,7 @@ class TestGetFwiInputs:
 
     def test_hourly_output_key(self, addresser: SFMSNGRasterAddresser):
         result = addresser.get_fwi_inputs(
-            TEST_DATETIME, FWIParameter.ISI, RunType.ACTUAL, self.WEATHER, {}, HOURLY
+            TEST_DATETIME, FWIParameter.ISI, RunType.ACTUAL, self.WEATHER, {}, HOURLY_CADENCE
         )
 
         assert result.output_key == "sfms_ng/actual/hourly/2024/04/15/20/isi_2024041520.tif"

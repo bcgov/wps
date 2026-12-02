@@ -16,7 +16,7 @@ import sys
 from datetime import datetime
 
 from aiohttp import ClientSession
-from wps_sfms.cadence import HOURLY
+from wps_sfms.cadence import HOURLY_CADENCE
 from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -51,7 +51,7 @@ async def hours_to_calculate(
     :param s3_client: Client the hourly indices are looked up with
     :return: The hours to calculate, oldest first, empty when every hour is complete
     """
-    hours = [current_hour - HOURLY.step * back for back in reversed(range(LOOKBACK_HOURS))]
+    hours = [current_hour - HOURLY_CADENCE.step * back for back in reversed(range(LOOKBACK_HOURS))]
     for index, hour in enumerate(hours):
         if not await HOURLY_FWI_GRAPH.rasters_at(
             hour, RunType.ACTUAL, raster_addresser
@@ -112,12 +112,12 @@ async def run_sfms_hourly_actual(
         s3_client=s3_client,
         raster_addresser=raster_addresser,
         fuel_type_raster=fuel_type_raster,
-        seed_actual_date=HOURLY.previous(hour).date(),
+        seed_actual_date=HOURLY_CADENCE.previous(hour).date(),
         station_codes=station_codes,
-        cadence=HOURLY,
+        cadence=HOURLY_CADENCE,
     )
     try:
-        weather_keys = await interpolate_weather(ctx, station_hourlies, HOURLY)
+        weather_keys = await interpolate_weather(ctx, station_hourlies, HOURLY_CADENCE)
         fwi_keys = await HOURLY_FWI_GRAPH.execute(
             ctx, weather_keys, reset=station_hourlies if reset_from_stations else None
         )
@@ -148,7 +148,7 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
 
         # with no complete hour before the first, there's no FFMC to calculate forward from
         previous_hour = HOURLY_FWI_GRAPH.rasters_at(
-            HOURLY.previous(hours[0]), RunType.ACTUAL, raster_addresser
+            HOURLY_CADENCE.previous(hours[0]), RunType.ACTUAL, raster_addresser
         )
         reset_from_stations = not await previous_hour.is_complete(s3_client)
         async with ClientSession() as client_session:
@@ -173,7 +173,7 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
 def main():
     """Kick off the hourly FFMC, ISI and FWI calculations up to the current hour."""
     try:
-        current_hour = HOURLY.step_at(get_utc_now())
+        current_hour = HOURLY_CADENCE.step_at(get_utc_now())
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         loop.run_until_complete(run_sfms_hourly_actuals(current_hour))

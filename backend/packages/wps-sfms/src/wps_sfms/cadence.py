@@ -38,14 +38,14 @@ class Cadence:
         return f"{when.strftime(self.folder_format)}/{name}_{when.strftime(self.stamp_format)}.tif"
 
 
-DAILY = Cadence(
+DAILY_CADENCE = Cadence(
     "daily",
     step=timedelta(days=1),
     anchor=time(20),
     folder_format="%Y/%m/%d",
     stamp_format="%Y%m%d",
 )
-HOURLY = Cadence(
+HOURLY_CADENCE = Cadence(
     "hourly",
     step=timedelta(hours=1),
     anchor=time(0),

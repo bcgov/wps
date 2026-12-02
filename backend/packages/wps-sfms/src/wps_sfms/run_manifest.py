@@ -26,7 +26,7 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.cadence import DAILY, Cadence
+from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.raster_inputs import FoliarMoistureContentInputs
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -101,7 +101,9 @@ class SFMSRunManifest(BaseModel):
     _raster_addresser: SFMSNGRasterAddresser = PrivateAttr()
     _cadence: Cadence = PrivateAttr()
 
-    def __init__(self, raster_addresser: SFMSNGRasterAddresser, cadence: Cadence = DAILY, **data):
+    def __init__(
+        self, raster_addresser: SFMSNGRasterAddresser, cadence: Cadence = DAILY_CADENCE, **data
+    ):
         """
         Create a run's manifest.
 
