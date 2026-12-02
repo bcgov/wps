@@ -1,5 +1,6 @@
 """Tests for the SFMS hourly actuals job."""
 
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -261,3 +262,30 @@ def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):
 
     assert exit_info.value.code == 0
     run.assert_awaited_once_with(CURRENT_HOUR)
+
+
+def test_main_reports_a_failed_run(mocker: MockerFixture):
+    mocker.patch(f"{MODULE}.get_utc_now", return_value=CURRENT_HOUR)
+    error = RuntimeError("Missing daily inputs for hourly FWI")
+    mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock, side_effect=error)
+    notify = mocker.patch(f"{MODULE}.send_chatops_notification")
+
+    with pytest.raises(SystemExit) as exit_info:
+        sfms_hourly_actuals.main()
+
+    assert exit_info.value.code == os.EX_SOFTWARE
+    notify.assert_called_once_with(":scream: Encountered error running SFMS hourly actuals", error)
+
+
+@pytest.mark.anyio
+async def test_fails_without_a_fuel_type_raster_for_the_year(mocker: MockerFixture, job):
+    mocker.patch(
+        f"{MODULE}.get_fuel_type_raster_by_year", new_callable=AsyncMock, return_value=None
+    )
+    s3_client = mocker.patch(f"{MODULE}.S3Client")
+
+    with pytest.raises(RuntimeError, match="No fuel type raster found for 2025"):
+        await run_sfms_hourly_actuals(CURRENT_HOUR)
+
+    s3_client.assert_not_called()
+    job.assert_not_awaited()

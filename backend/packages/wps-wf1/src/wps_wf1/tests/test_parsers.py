@@ -408,6 +408,13 @@ class TestSfmsHourlyMapper:
 
         assert [hourly.code for hourly in result] == expected_codes
 
+    def test_skips_hourlies_without_station_data(self):
+        without_station = {**_make_raw_hourly(100), "stationData": None}
+
+        result = sfms_hourly_mapper([without_station, _make_raw_hourly(200)])
+
+        assert [hourly.code for hourly in result] == [200]
+
     def test_keeps_each_stations_latest_reading(self):
         later = TEST_FOR_DATETIME + timedelta(minutes=30)
         raw_hourlies = [
