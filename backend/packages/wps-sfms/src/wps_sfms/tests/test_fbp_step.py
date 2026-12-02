@@ -218,6 +218,7 @@ async def test_wip_failure_keeps_primary_outputs_and_the_run_successful(
     primary_processor = mocker.patch("wps_sfms.fbp_step.PrimaryFireBehaviourProcessor").return_value
     primary_processor.process = AsyncMock()
     mocker.patch("wps_sfms.fbp_step.publish_wip", new=AsyncMock(side_effect=RuntimeError("wip")))
+    chatops = mocker.patch("wps_sfms.fbp_step.send_chatops_notification")
     run = a_run(addresser=addresser)
 
     await calculate_primary_fbp(run, "/vsis3/some bucket/fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
@@ -230,3 +231,4 @@ async def test_wip_failure_keeps_primary_outputs_and_the_run_successful(
     assert run.manifest.output.fbp == {
         parameter.value: key for parameter, key in primary_output_keys.items()
     }
+    chatops.assert_called_once()
