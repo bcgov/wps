@@ -15,42 +15,9 @@ from wps_wf1.parsers import (
 TEST_FOR_DATETIME = datetime(2025, 7, 15, 20, tzinfo=timezone.utc)
 
 
-def _make_raw_daily(
+def _make_raw_record(
     station_code,
-    record_type="ACTUAL",
-    status="ACTIVE",
-    lat=49.0,
-    lon=-123.0,
-    elevation=100,
-    site_type="WXSTN_TEL",
-    **weather_fields,
-):
-    defaults = {
-        "weatherTimestamp": int(TEST_FOR_DATETIME.timestamp() * 1000),
-        "temperature": None,
-        "relativeHumidity": None,
-        "precipitation": None,
-        "windSpeed": None,
-        "windDirection": None,
-    }
-    defaults.update(weather_fields)
-    return {
-        "stationData": {
-            "stationCode": station_code,
-            "stationStatus": {"id": status},
-            "siteType": {"id": site_type},
-            "latitude": lat,
-            "longitude": lon,
-            "elevation": elevation,
-        },
-        "recordType": {"id": record_type},
-        **defaults,
-    }
-
-
-def _make_raw_hourly(
-    station_code,
-    hour_of_interest: datetime = TEST_FOR_DATETIME,
+    when: datetime = TEST_FOR_DATETIME,
     status="ACTIVE",
     lat=49.0,
     lon=-123.0,
@@ -58,7 +25,7 @@ def _make_raw_hourly(
     site_type="WXSTN_TEL",
     **fields,
 ):
-    """A raw WF1 hourly; ``fields`` set or override any of its top-level fields, by WF1 name."""
+    """A raw WF1 daily or hourly; ``fields`` set or override its top-level fields, by WF1 name."""
     return {
         "stationData": {
             "stationCode": station_code,
@@ -68,8 +35,7 @@ def _make_raw_hourly(
             "longitude": lon,
             "elevation": elevation,
         },
-        "hourlyMeasurementTypeCode": {"id": "ACTUAL"},
-        "weatherTimestamp": int(hour_of_interest.timestamp() * 1000),
+        "weatherTimestamp": int(when.timestamp() * 1000),
         "temperature": None,
         "relativeHumidity": None,
         "precipitation": None,
@@ -77,6 +43,18 @@ def _make_raw_hourly(
         "windDirection": None,
         **fields,
     }
+
+
+def _make_raw_daily(station_code, record_type="ACTUAL", **kwargs):
+    """A raw WF1 daily of a record type, e.g. ACTUAL, MANUAL or FORECAST."""
+    return _make_raw_record(station_code, recordType={"id": record_type}, **kwargs)
+
+
+def _make_raw_hourly(station_code, hour_of_interest: datetime = TEST_FOR_DATETIME, **kwargs):
+    """A raw WF1 hourly actual."""
+    return _make_raw_record(
+        station_code, hour_of_interest, hourlyMeasurementTypeCode={"id": "ACTUAL"}, **kwargs
+    )
 
 
 class TestParseHourlyActual:
