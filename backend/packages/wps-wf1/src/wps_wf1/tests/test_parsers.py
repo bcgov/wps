@@ -50,35 +50,33 @@ def _make_raw_daily(
 
 def _make_raw_hourly(
     station_code,
-    record_type="ACTUAL",
     hour_of_interest: datetime = TEST_FOR_DATETIME,
     status="ACTIVE",
     lat=49.0,
     lon=-123.0,
     elevation=100,
     site_type="WXSTN_TEL",
-    **weather_fields,
+    **fields,
 ):
-    defaults = {
+    """A raw WF1 hourly; ``fields`` set or override any of its top-level fields, by WF1 name."""
+    return {
+        "stationData": {
+            "stationCode": station_code,
+            "stationStatus": {"id": status},
+            "siteType": {"id": site_type},
+            "latitude": lat,
+            "longitude": lon,
+            "elevation": elevation,
+        },
+        "hourlyMeasurementTypeCode": {"id": "ACTUAL"},
         "weatherTimestamp": int(hour_of_interest.timestamp() * 1000),
         "temperature": None,
         "relativeHumidity": None,
         "precipitation": None,
         "windSpeed": None,
         "windDirection": None,
+        **fields,
     }
-    data = _make_raw_daily(
-        station_code,
-        record_type="ACTUAL",
-        status=status,
-        lat=lat,
-        lon=lon,
-        elevation=elevation,
-        site_type=site_type,
-        **weather_fields,
-    )
-    data.update(defaults)
-    return data
 
 
 class TestParseHourlyActual:
@@ -435,9 +433,9 @@ class TestSfmsHourlyMapper:
     def test_keeps_each_stations_latest_reading(self):
         later = TEST_FOR_DATETIME + timedelta(minutes=30)
         raw_hourlies = [
-            {**_make_raw_hourly(100, hour_of_interest=later), "temperature": 2.0},
-            {**_make_raw_hourly(100), "temperature": 1.0},
-            {**_make_raw_hourly(200), "temperature": 3.0},
+            _make_raw_hourly(100, hour_of_interest=later, temperature=2.0),
+            _make_raw_hourly(100, temperature=1.0),
+            _make_raw_hourly(200, temperature=3.0),
         ]
 
         result = sfms_hourly_mapper(raw_hourlies)
@@ -446,8 +444,8 @@ class TestSfmsHourlyMapper:
 
     def test_keeps_the_last_edit_of_a_reading(self):
         raw_hourlies = [
-            {**_make_raw_hourly(100), "lastEntityUpdateTimestamp": 2, "temperature": 2.0},
-            {**_make_raw_hourly(100), "lastEntityUpdateTimestamp": 1, "temperature": 1.0},
+            _make_raw_hourly(100, lastEntityUpdateTimestamp=2, temperature=2.0),
+            _make_raw_hourly(100, lastEntityUpdateTimestamp=1, temperature=1.0),
         ]
 
         result = sfms_hourly_mapper(raw_hourlies)
@@ -457,12 +455,10 @@ class TestSfmsHourlyMapper:
     def test_keeps_the_latest_valid_reading_when_a_later_one_is_invalid(self):
         later = TEST_FOR_DATETIME + timedelta(minutes=30)
         raw_hourlies = [
-            {**_make_raw_hourly(100), "temperature": 1.0},
-            {
-                **_make_raw_hourly(100, hour_of_interest=later),
-                "temperature": 99.0,
-                "observationValidInd": False,
-            },
+            _make_raw_hourly(100, temperature=1.0),
+            _make_raw_hourly(
+                100, hour_of_interest=later, temperature=99.0, observationValidInd=False
+            ),
         ]
 
         result = sfms_hourly_mapper(raw_hourlies)
