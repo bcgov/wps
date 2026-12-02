@@ -179,6 +179,7 @@ export const FIRE_AREA_30MIN_COLOUR_BREAKS: ColourBreak[] = [
   { min: 50, max: null, colour: RASTER_COLOURS.red, label: '50+ ha' }
 ]
 
+// Class boundaries of the legacy SFMS legend. WIP is stored as a percentage, not a fraction like CFB.
 export const WIP_COLOUR_BREAKS: ColourBreak[] = [
   { min: 0, max: 15, colour: RASTER_COLOURS.blue, label: '0-15%' },
   { min: 15, max: 30, colour: RASTER_COLOURS.blueGrey, label: '15-30%' },

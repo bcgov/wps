@@ -12,7 +12,7 @@ describe('getRasterTooltipData', () => {
   it.each((Object.keys(RASTER_CONFIG) as RasterType[]).filter(type => RASTER_CONFIG[type].group === 'fbp'))(
     'should preserve valid zero and NoData in %s',
     rasterType => {
-      // Zero is valid over combustible fuel; CFB and WIP formats it as a percentage.
+      // Zero is valid over combustible fuel; CFB and WIP format it as a percentage.
       expect(getRasterTooltipData(new Float32Array([0, 2, 255]), rasterType).value).toBe(
         rasterType === 'cfb' || rasterType === 'wip' ? '0%' : 0
       )

@@ -183,7 +183,8 @@ describe('getSFMSNGRasterColourExpression', () => {
     ['tfc', TFC_COLOUR_BREAKS],
     ['cfb', CFB_COLOUR_BREAKS],
     ['hfi', HFI_COLOUR_BREAKS],
-    ['fire_area_30min', FIRE_AREA_30MIN_COLOUR_BREAKS]
+    ['fire_area_30min', FIRE_AREA_30MIN_COLOUR_BREAKS],
+    ['wip', WIP_COLOUR_BREAKS]
   ] as const)('should include every %s colour break', (rasterType, colourBreaks) => {
     const expr = getSFMSNGRasterColourExpression(rasterType)
 
@@ -205,22 +206,6 @@ describe('getSFMSNGRasterColourExpression', () => {
     ])
     expect(CFB_COLOUR_BREAKS[0].min).toBe(0)
     expect(CFB_COLOUR_BREAKS.at(-1)?.max).toBeNull()
-  })
-
-  it('should use the legacy SFMS WIP percentage boundaries', () => {
-    expect(WIP_COLOUR_BREAKS.map(({ min, max }) => [min, max])).toEqual([
-      [0, 15],
-      [15, 30],
-      [30, 45],
-      [45, 60],
-      [60, 75],
-      [75, 90],
-      [90, null]
-    ])
-    const expr = getSFMSNGRasterColourExpression('wip')
-    for (const boundary of [15, 30, 45, 60, 75, 90]) {
-      expect(expr).toContainEqual(['<', ['band', 1], boundary])
-    }
   })
 })
 

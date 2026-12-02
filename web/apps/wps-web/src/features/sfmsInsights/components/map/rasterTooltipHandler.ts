@@ -64,6 +64,7 @@ export const getRasterTooltipData = (data: RasterData, rasterType: RasterType | 
     }
   }
 
+  // CFB is stored as a fraction and WIP as a percentage
   if (rasterType === 'cfb') {
     return { value: `${Math.round(rawValue * 100)}%`, label: defaultLabel }
   }
