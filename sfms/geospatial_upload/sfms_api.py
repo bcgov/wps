@@ -38,6 +38,7 @@ DAILY_LAYERS = (
     # Layer("FWI", "fwi", "fwi", "FIRE_WEATHER_INDEX"),
     # Layer("ISI", "fwi", "isi", "INITIAL_SPREAD_INDEX"),
     # Layer("DR", "fwi", "danger_rating", "DANGER_RATING"),
+    # Layer("WIPP", "fwi", "wipp", "WILDFIRE_IGNITION_PROBABILITY"),
     # Layer("CFB", "fbp", "cfb", "CROWN_FRACTION_BURNED"),
     # Layer("FMC", "fbp", "fmc", "FOLIAR_MOISTURE_CONTENT"),
     # Layer("FS", "fbp", "fire_area_30min", "FIRE_SIZE_30_MINUTES"),
@@ -46,7 +47,6 @@ DAILY_LAYERS = (
     # Layer("SFC", "fbp", "sfc", "SURFACE_FUEL_CONSUMPTION"),
     # Layer("TFC", "fbp", "tfc", "TOTAL_FUEL_CONSUMPTION"),
 )
-# WIPP has no endpoint in the modernized SFMS API
 DOWNLOAD_TIMEOUT = 60
 
 
