@@ -72,7 +72,7 @@ def compute_rh(temp: NDArray[np.float32], dewpoint: NDArray[np.float32]) -> NDAr
 def build_attribute_field(actuals: Sequence[SFMSStationWeather], attribute: str) -> ScalarField:
     if attribute not in _VALID_SFMS_ATTRIBUTES:
         raise ValueError(
-            f"Unknown attribute {attribute!r} on SFMSDaily. Valid attributes: {sorted(_VALID_SFMS_ATTRIBUTES)}"
+            f"Unknown attribute {attribute!r} on SFMS station weather. Valid attributes: {sorted(_VALID_SFMS_ATTRIBUTES)}"
         )
 
     valid = []
@@ -152,7 +152,7 @@ def _build_lapse_rate_field(
 ) -> ScalarField:
     if attribute not in _VALID_SFMS_ATTRIBUTES:
         raise ValueError(
-            f"Unknown attribute {attribute!r} on SFMSDaily. Valid attributes: {sorted(_VALID_SFMS_ATTRIBUTES)}"
+            f"Unknown attribute {attribute!r} on SFMS station weather. Valid attributes: {sorted(_VALID_SFMS_ATTRIBUTES)}"
         )
     lats = np.array([a.lat for a in actuals], dtype=np.float32)
     lons = np.array([a.lon for a in actuals], dtype=np.float32)
