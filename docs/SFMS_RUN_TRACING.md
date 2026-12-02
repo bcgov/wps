@@ -116,7 +116,8 @@ versions can add to them.
       "hfi": "sfms_ng/actual/2026/10/13/hfi_20261013.tif",
       "tfc": "sfms_ng/actual/2026/10/13/tfc_20261013.tif",
       "cfb": "sfms_ng/actual/2026/10/13/cfb_20261013.tif",
-      "fire_area_30min": "sfms_ng/actual/2026/10/13/fire_area_30min_20261013.tif"
+      "fire_area_30min": "sfms_ng/actual/2026/10/13/fire_area_30min_20261013.tif",
+      "wip": "sfms_ng/actual/2026/10/13/wip_20261013.tif"
     },
     "fuel_raster": "sfms_ng/fuel/temporal/2026/10/13/2/fbp2026_10_13_2.tif",
     "danger_rating_raster": "sfms_ng/actual/2026/10/13/danger_rating_20261013.tif"
@@ -179,7 +180,7 @@ Rasters the run wrote, grouped by product:
 - `weather`: interpolated weather parameters, keyed by parameter (`temperature`,
   `relative_humidity`, `wind_speed`, `wind_direction`, `precipitation`).
 - `fwi`: FWI indices, keyed by parameter (`ffmc`, `dmc`, `dc`, `isi`, `bui`, `fwi`).
-- `fbp`: primary FBP products, keyed by parameter (`sfc`, `ros`, `hfi`, `tfc`, `cfb`, `fire_area_30min`).
+- `fbp`: primary FBP products and Wildfire Ignition Probability, keyed by parameter (`sfc`, `ros`, `hfi`, `tfc`, `cfb`, `fire_area_30min`, `wip`).
 - `fuel_raster`: the dated temporal fuel grid, when the run built a new version of it.
 - `fmc_raster`: the shared FMC raster for the target date, when the run calculated it.
 - `danger_rating_raster`: the station danger rating raster, when interpolation completed.
