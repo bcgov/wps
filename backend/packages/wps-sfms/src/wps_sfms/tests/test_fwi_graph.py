@@ -70,8 +70,10 @@ def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
 
 
 def test_an_index_calculated_forward_needs_a_station_reset():
+    ffmc_without_reset = (FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION),)
+
     with pytest.raises(ValueError, match="ffmc carries forward but has no station reset"):
-        FWIGraph(DAILY, (FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION),))
+        FWIGraph(DAILY, ffmc_without_reset)
 
 
 def test_each_index_has_one_equation():
