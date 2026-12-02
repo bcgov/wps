@@ -1,11 +1,13 @@
 """Tests for the FWI graphs."""
 
+from datetime import datetime, timezone
+
 import pytest
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.sfms.raster_addresser import FWIParameter
 
-from wps_sfms.cadence import DAILY
-from wps_sfms.fwi_graph import DAILY_FWI, HOURLY_FWI, FWIGraph, FWINode, StationReset
+from wps_sfms.cadence import DAILY, HOURLY
+from wps_sfms.fwi_graph import DAILY_FWI, HOURLY_FWI, FWIGraph, FWINode, Seed, StationReset
 from wps_sfms.interpolation.field import build_ffmc_field
 from wps_sfms.processors.fwi_calculators import (
     BUICalculator,
@@ -58,6 +60,8 @@ def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
             FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
             FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION, FFMC_RESET),
         ),
+        # BUI's DMC and DC aren't calculated in this graph
+        inputs_from={FWIParameter.DMC: DAILY, FWIParameter.DC: DAILY},
     )
 
     order = [node.fwi_param for node in graph.order]
@@ -65,8 +69,6 @@ def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
     assert order.index(FWIParameter.FFMC) < order.index(FWIParameter.ISI)
     assert order.index(FWIParameter.ISI) < order.index(FWIParameter.FWI)
     assert order.index(FWIParameter.BUI) < order.index(FWIParameter.FWI)
-    # BUI's DMC and DC aren't calculated in this graph, so they're fed from outside it
-    assert graph.external_inputs == (FWIParameter.DMC, FWIParameter.DC)
 
 
 def test_an_index_calculated_forward_needs_a_station_reset():
@@ -81,6 +83,54 @@ def test_each_index_has_one_equation():
 
     with pytest.raises(ValueError, match="exactly one equation"):
         FWIGraph(DAILY, (isi, isi))
+
+
+@pytest.mark.parametrize(
+    "inputs_from",
+    [{}, {FWIParameter.BUI: DAILY, FWIParameter.DMC: DAILY}],
+    ids=["undeclared", "declared but not read"],
+)
+def test_inputs_from_outside_the_graph_are_exactly_those_it_reads(inputs_from):
+    # FWI reads ISI, calculated here, and BUI, which isn't
+    nodes = (
+        FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
+        FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
+    )
+
+    with pytest.raises(ValueError, match="needs a cadence to come from"):
+        FWIGraph(HOURLY, nodes, inputs_from)
+
+
+@pytest.mark.parametrize(
+    "when,daily_step",
+    [
+        (
+            datetime(2025, 7, 4, 19, tzinfo=timezone.utc),
+            datetime(2025, 7, 3, 20, tzinfo=timezone.utc),
+        ),
+        (
+            datetime(2025, 7, 4, 20, tzinfo=timezone.utc),
+            datetime(2025, 7, 4, 20, tzinfo=timezone.utc),
+        ),
+    ],
+    ids=["before 20 UTC", "from 20 UTC"],
+)
+def test_an_hour_starts_from_the_last_hours_ffmc_and_the_daily_bui_in_effect(when, daily_step):
+    assert HOURLY_FWI.seeds(when) == (
+        Seed(FWIParameter.FFMC, HOURLY, when - HOURLY.step),
+        Seed(FWIParameter.BUI, DAILY, daily_step),
+    )
+
+
+def test_a_day_starts_from_yesterdays_codes():
+    when = datetime(2025, 7, 4, 20, tzinfo=timezone.utc)
+    yesterday = datetime(2025, 7, 3, 20, tzinfo=timezone.utc)
+
+    assert DAILY_FWI.seeds(when) == (
+        Seed(FWIParameter.FFMC, DAILY, yesterday),
+        Seed(FWIParameter.DMC, DAILY, yesterday),
+        Seed(FWIParameter.DC, DAILY, yesterday),
+    )
 
 
 @pytest.mark.parametrize("graph", [DAILY_FWI, HOURLY_FWI], ids=["daily", "hourly"])

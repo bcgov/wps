@@ -1,6 +1,6 @@
 """
-The seeds an FWI graph starts a step from: the previous step's value of each index it carries
-forward, and the daily run's value of each input fed from outside it.
+Looking up the seeds an FWI graph starts a step from, which the graph dates (``FWIGraph.seeds``):
+their keys, whether they exist, and recording them in the run's manifest.
 """
 
 import logging
@@ -11,7 +11,6 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.cadence import DAILY
 from wps_sfms.fwi_graph import FWIGraph
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -44,8 +43,7 @@ def seed_keys(
     seed_run_type: RunType,
 ) -> FWIKeys:
     """
-    The keys of a graph's seeds: the previous step's value of each index it carries forward, and
-    the daily run's value of each input fed from outside it.
+    The keys of a graph's seeds for a step.
 
     :param graph: The graph being calculated
     :param datetime_to_process: UTC datetime being processed
@@ -53,20 +51,11 @@ def seed_keys(
     :param seed_run_type: Run type of the seed rasters
     :return: Keys of the seed rasters
     """
-    previous_step = graph.cadence.previous(datetime_to_process)
-    # the daily step in effect at this step: today's from 20:00 UTC, yesterday's before
-    daily = DAILY.step_at(datetime_to_process)
     return {
-        **{
-            param: raster_addresser.get_index_key(
-                previous_step, param, seed_run_type, graph.cadence
-            )
-            for param in graph.carried_forward
-        },
-        **{
-            param: raster_addresser.get_index_key(daily, param, seed_run_type, DAILY)
-            for param in graph.external_inputs
-        },
+        seed.param: raster_addresser.get_index_key(
+            seed.step, seed.param, seed_run_type, seed.cadence
+        )
+        for seed in graph.seeds(datetime_to_process)
     }
 
 

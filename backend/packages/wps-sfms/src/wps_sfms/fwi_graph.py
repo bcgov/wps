@@ -6,15 +6,17 @@ An input is fed from one of three places:
 
 - the same step, when an equation in the graph calculates it: ISI reads this step's FFMC
 - the previous step, when an equation reads its own output: FFMC reads the last FFMC
-- outside the graph, when no equation in it calculates it: hourly FWI reads the daily BUI
+- outside the graph, from another cadence's step in effect: hourly FWI reads the daily BUI
 
 The equations run in dependency order. The inputs fed from the previous step or from outside the
-graph are its seeds, in fwi_seeds. An index fed from its own previous value can instead be reset
-from station observations, when there's no previous value or it needs correcting.
+graph are the step's seeds, which the graph dates (``FWIGraph.seeds``) and fwi_seeds looks up. An
+index fed from its own previous value can instead be reset from station observations, when
+there's no previous value or it needs correcting.
 """
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cached_property
 from graphlib import TopologicalSorter
 
@@ -70,11 +72,22 @@ class FWINode:
 
 
 @dataclass(frozen=True)
+class Seed:
+    """A value a step starts from: an index's raster at one step of a cadence."""
+
+    param: FWIParameter
+    cadence: Cadence
+    step: datetime
+
+
+@dataclass(frozen=True)
 class FWIGraph:
-    """The FWI equations one cadence calculates."""
+    """The FWI equations one cadence calculates, and where the inputs they don't calculate come from."""
 
     cadence: Cadence
     nodes: tuple[FWINode, ...]
+    inputs_from: Mapping[FWIParameter, Cadence] = field(default_factory=dict)
+    """The cadence each input fed from outside the graph comes from: hourly reads the daily BUI."""
 
     def __post_init__(self):
         outputs = [node.fwi_param for node in self.nodes]
@@ -83,6 +96,18 @@ class FWIGraph:
         for node in self.nodes:
             if node.carries_forward and node.reset is None:
                 raise ValueError(f"{node.fwi_param.value} carries forward but has no station reset")
+        uncalculated = {
+            param
+            for node in self.nodes
+            for param in node.equation.required_index_params
+            if param not in outputs
+        }
+        if uncalculated != set(self.inputs_from):
+            raise ValueError(
+                "Every input no equation calculates needs a cadence to come from, and only those: "
+                f"needs {sorted(param.value for param in uncalculated)}, "
+                f"has {sorted(param.value for param in self.inputs_from)}"
+            )
         # fails on equations that feed each other, which have no order to calculate them in
         TopologicalSorter(self._same_step_inputs).prepare()
 
@@ -118,14 +143,24 @@ class FWIGraph:
     @property
     def external_inputs(self) -> tuple[FWIParameter, ...]:
         """Indices the equations read that no equation in the graph calculates."""
-        calculated = {node.fwi_param for node in self.nodes}
-        return tuple(
-            dict.fromkeys(
-                param
-                for node in self.nodes
-                for param in node.equation.required_index_params
-                if param not in calculated
-            )
+        return tuple(self.inputs_from)
+
+    def seeds(self, when: datetime) -> tuple[Seed, ...]:
+        """
+        The rasters a step starts from: the previous step's value of each index carried forward,
+        and each outside input at its cadence's step in effect at ``when``. The daily BUI an hour
+        reads is today's from 20:00 UTC, and yesterday's before.
+
+        :param when: UTC datetime of the step
+        :return: The step's seeds
+        """
+        previous = self.cadence.previous(when)
+        return (
+            *(Seed(param, self.cadence, previous) for param in self.carried_forward),
+            *(
+                Seed(param, cadence, cadence.step_at(when))
+                for param, cadence in self.inputs_from.items()
+            ),
         )
 
 
@@ -153,7 +188,6 @@ DAILY_FWI = FWIGraph(
     ),
 )
 
-# BUI is fed from outside the graph: the daily run's
 HOURLY_FWI = FWIGraph(
     HOURLY,
     (
@@ -165,4 +199,6 @@ HOURLY_FWI = FWIGraph(
         FWINode(ISICalculator(), SFMSRunLogJobName.HOURLY_ISI_CALCULATION),
         FWINode(FWIFinalCalculator(), SFMSRunLogJobName.HOURLY_FWI_CALCULATION),
     ),
+    # hourly FWI is the hour's ISI and the daily BUI
+    inputs_from={FWIParameter.BUI: DAILY},
 )
