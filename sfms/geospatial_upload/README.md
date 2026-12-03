@@ -27,7 +27,4 @@ Missing rasters still leave enabled outputs cleared, matching the original
 process. An API 404 means a raster is missing.
 The scripts also retain the original date and hour defaults and batch job usage.
 
-Local tests use fake HTTP responses and ArcPy substitutes under Python 3. They do
-not verify real ArcPy execution.
-
 See [INSTRUCTIONS.md](INSTRUCTIONS.md) for setup and running the API scripts.
