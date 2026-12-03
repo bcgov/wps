@@ -13,14 +13,15 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from aiohttp import ClientSession
+from wps_sfms.cadence import DAILY_CADENCE
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_step import calculate_fwi, interpolate_fwi
+from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
 from wps_sfms.run_context import SFMSRunContext
+from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_weather
-from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -31,7 +32,6 @@ from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import assert_all_utc, get_utc_now
 from wps_shared.wps_logging import configure_logging
 from wps_wf1.wfwx_api import WfwxApi
-
 
 logger = logging.getLogger(__name__)
 
@@ -46,15 +46,21 @@ def is_fwi_interpolation_day(dt: datetime) -> bool:
     return dt.weekday() == 0 and dt.month in (4, 5)
 
 
-async def run_sfms_daily_actuals(target_date: datetime) -> None:
-    """Run SFMS daily weather interpolation and FWI updates for the given date."""
+async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False) -> bool:
+    """
+    Run SFMS daily weather interpolation and FWI updates for the given date.
+
+    :param target_date: The date to run, as a UTC datetime
+    :param reset_fwi: Reset FFMC, DMC and DC from station observations, whatever the date,
+        rather than calculating them forward from the day before
+    :return: Whether FWI was calculated: False when its previous-day seeds were missing
+    """
     assert_all_utc(target_date)
     logger.info("Starting SFMS daily actuals for %s", target_date.date())
 
     raster_addresser = SFMSNGRasterAddresser()
 
-    # Create processor for target date (noon UTC hour 20)
-    datetime_to_process = target_date.replace(hour=20, minute=0, second=0, microsecond=0)
+    datetime_to_process = DAILY_CADENCE.step_for(target_date.date())
 
     async with get_async_read_session_scope() as db_session:
         fuel_type_raster = await get_fuel_type_raster_by_year(db_session, datetime_to_process.year)
@@ -98,10 +104,10 @@ async def run_sfms_daily_actuals(target_date: datetime) -> None:
             fmc_key = await calculate_fmc(ctx)
             weather_keys = await interpolate_weather(ctx, sfms_actuals)
             await interpolate_danger_rating(ctx, sfms_actuals)
-            if is_fwi_interpolation_day(datetime_to_process):
-                fwi_keys = await interpolate_fwi(ctx, sfms_actuals, weather_keys)
-            else:
-                fwi_keys = await calculate_fwi(ctx, weather_keys)
+            reset = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
+            fwi_keys = await DAILY_FWI_GRAPH.execute(
+                ctx, weather_keys, reset=sfms_actuals if reset else None
+            )
             # None when the run had no previous-day seeds to calculate FWI from
             if fwi_keys is not None:
                 temporal_fuel_path = await resolve_temporal_fuel(ctx)
@@ -114,6 +120,7 @@ async def run_sfms_daily_actuals(target_date: datetime) -> None:
             raise
 
     logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
+    return fwi_keys is not None
 
 
 def main():

@@ -4,6 +4,13 @@ Usage:
     python -m app.jobs.sfms_daily_backfill \
         --start-date 2026-06-25 \
         --end-date 2026-06-27
+
+To start a season's FWI from scratch, reset FFMC, DMC and DC from station observations on the
+start date, and calculate each following date forward from the one before:
+    python -m app.jobs.sfms_daily_backfill \
+        --start-date 2026-08-15 \
+        --end-date 2026-11-30 \
+        --reset-fwi
 """
 
 import argparse
@@ -61,14 +68,16 @@ def actual_target_datetime(target_date: date) -> datetime:
 
 async def run_backfill_step(
     target_date: date,
-    action: Callable[[], Awaitable[None]],
+    action: Callable[[], Awaitable[bool]],
     failures: list[BackfillFailure],
     continue_on_error: bool,
 ) -> None:
     """Run one actuals date and optionally continue after a failure."""
     logger.info("Starting SFMS actuals backfill for %s", target_date)
     try:
-        await action()
+        if not await action():
+            # every later date calculates forward from this one, so none of them can be right
+            raise RuntimeError("FWI was skipped: its previous-day seeds are missing")
         logger.info("Completed SFMS actuals backfill for %s", target_date)
     except Exception as error:
         logger.exception("SFMS actuals backfill failed for %s", target_date)
@@ -81,15 +90,25 @@ async def run_sfms_daily_backfill(
     start_date: date,
     end_date: date,
     continue_on_error: bool = False,
+    reset_fwi: bool = False,
 ) -> None:
-    """Run SFMS daily actuals over an inclusive date range."""
+    """
+    Run SFMS daily actuals over an inclusive date range.
+
+    :param start_date: First date to run
+    :param end_date: Last date to run, inclusive
+    :param continue_on_error: Attempt the remaining dates after a date fails
+    :param reset_fwi: Reset FFMC, DMC and DC from station observations on the start date, rather
+        than calculating them forward from the day before
+    """
     failures: list[BackfillFailure] = []
 
     for target_date in iter_dates(start_date, end_date):
         await run_backfill_step(
             target_date,
             lambda target_date=target_date: run_sfms_daily_actuals(
-                actual_target_datetime(target_date)
+                actual_target_datetime(target_date),
+                reset_fwi=reset_fwi and target_date == start_date,
             ),
             failures,
             continue_on_error,
@@ -110,6 +129,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Attempt the remaining dates after a date fails, then fail the job at the end.",
     )
+    parser.add_argument(
+        "--reset-fwi",
+        action="store_true",
+        help="Reset FFMC, DMC and DC from station observations on the start date.",
+    )
     return parser
 
 
@@ -124,6 +148,7 @@ def main() -> None:
                 args.start_date,
                 args.end_date,
                 continue_on_error=args.continue_on_error,
+                reset_fwi=args.reset_fwi,
             )
         )
     except Exception as exception:

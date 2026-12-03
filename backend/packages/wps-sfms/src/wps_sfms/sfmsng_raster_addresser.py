@@ -19,6 +19,7 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.time import assert_all_utc
 
+from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.raster_inputs import (
     FoliarMoistureContentInputs,
     FWIInputs,
@@ -53,24 +54,27 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         super().__init__()
         self.root = "sfms_ng"
 
+    def _raster_key(
+        self, datetime_utc: datetime, run_type: RunType, name: str, cadence: Cadence
+    ) -> S3Key:
+        """S3 key for a run's ``name`` raster at ``datetime_utc``, dated by its cadence."""
+        assert_all_utc(datetime_utc)
+        return S3Key(f"{self.root}/{run_type.value}/{cadence.raster_path(datetime_utc, name)}")
+
     def get_weather_key(
         self,
         datetime_utc: datetime,
         weather_param: SFMSInterpolatedWeatherParameter,
         run_type: RunType,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> S3Key:
         """
         S3 key for an interpolated weather parameter raster.
 
-        Format: sfms_ng/{run_type}/YYYY/MM/DD/{param}_YYYYMMDD.tif
+        Daily: sfms_ng/{run_type}/YYYY/MM/DD/{param}_YYYYMMDD.tif
+        Hourly: sfms_ng/{run_type}/hourly/YYYY/MM/DD/HH/{param}_YYYYMMDDHH.tif
         """
-        assert_all_utc(datetime_utc)
-        date = datetime_utc.date()
-        param = weather_param.value
-        date_str = date.isoformat().replace("-", "")
-        return S3Key(
-            f"{self.root}/{run_type.value}/{date.year:04d}/{date.month:02d}/{date.day:02d}/{param}_{date_str}.tif"
-        )
+        return self._raster_key(datetime_utc, run_type, weather_param.value, cadence)
 
     def get_actual_weather_key(
         self, datetime_utc: datetime, weather_param: SFMSInterpolatedWeatherParameter
@@ -85,28 +89,23 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         return self.get_weather_key(datetime_utc, weather_param, RunType.FORECAST)
 
     def get_index_key(
-        self, datetime_utc: datetime, fwi_param: FWIParameter, run_type: RunType
+        self,
+        datetime_utc: datetime,
+        fwi_param: FWIParameter,
+        run_type: RunType,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> S3Key:
         """
         S3 key for an FWI index raster output.
 
-        Format: sfms_ng/{run_type}/YYYY/MM/DD/{param}_YYYYMMDD.tif
+        Daily: sfms_ng/{run_type}/YYYY/MM/DD/{param}_YYYYMMDD.tif
+        Hourly: sfms_ng/{run_type}/hourly/YYYY/MM/DD/HH/{param}_YYYYMMDDHH.tif
         """
-        assert_all_utc(datetime_utc)
-        date = datetime_utc.date()
-        date_str = date.isoformat().replace("-", "")
-        return S3Key(
-            f"{self.root}/{run_type.value}/{date.year:04d}/{date.month:02d}/{date.day:02d}/{fwi_param.value}_{date_str}.tif"
-        )
+        return self._raster_key(datetime_utc, run_type, fwi_param.value, cadence)
 
     def get_danger_rating_key(self, datetime_utc: datetime, run_type: RunType) -> S3Key:
         """S3 key for a station interpolated danger rating raster."""
-        assert_all_utc(datetime_utc)
-        date = datetime_utc.date()
-        date_str = date.strftime("%Y%m%d")
-        return S3Key(
-            f"{self.root}/{run_type.value}/{date.year:04d}/{date.month:02d}/{date.day:02d}/danger_rating_{date_str}.tif"
-        )
+        return self._raster_key(datetime_utc, run_type, "danger_rating", DAILY_CADENCE)
 
     def get_actual_index_key(self, datetime_utc: datetime, fwi_param: FWIParameter) -> S3Key:
         """Compatibility wrapper for actual FWI index raster keys."""
@@ -120,13 +119,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         self, datetime_utc: datetime, fbp_param: FBPParameter, run_type: RunType
     ) -> S3Key:
         """S3 key for a calculated FBP parameter raster."""
-        assert_all_utc(datetime_utc)
-        date = datetime_utc.date()
-        date_str = date.isoformat().replace("-", "")
-        return S3Key(
-            f"{self.root}/{run_type.value}/{date.year:04d}/{date.month:02d}/{date.day:02d}/"
-            f"{fbp_param.value}_{date_str}.tif"
-        )
+        return self._raster_key(datetime_utc, run_type, fbp_param.value, DAILY_CADENCE)
 
     def get_static_key(self, filename: str) -> S3Key:
         """S3 key for a static raster under the sfms_ng static prefix."""
@@ -192,27 +185,41 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
             f"{target_date.day:02d}/fmc_{date_str}.tif"
         )
 
-    def get_run_manifest_prefix(self, run_type: RunType, for_date: date) -> S3Key:
-        """prefix for manifests of one target date and run type."""
+    def get_run_manifest_prefix(
+        self, run_type: RunType, for_date: date, cadence: Cadence = DAILY_CADENCE
+    ) -> S3Key:
+        """
+        prefix for manifests of one target date, run type and cadence.
+
+        Each cadence's manifests are kept in their own folder, so the daily run's lookups only
+        see daily manifests: hourly manifests are under ``runs/{run_type}/hourly/``.
+        """
+        cadence_folder = "" if cadence == DAILY_CADENCE else f"{cadence.name}/"
         return S3Key(
-            f"{self.root}/runs/{run_type.value}/{for_date.year:04d}/{for_date.month:02d}/"
-            f"{for_date.day:02d}/target-{for_date.isoformat()}_run-"
+            f"{self.root}/runs/{run_type.value}/{cadence_folder}{for_date.year:04d}/"
+            f"{for_date.month:02d}/{for_date.day:02d}/target-{for_date.isoformat()}_run-"
         )
 
     def get_run_manifest_key(
-        self, run_type: RunType, for_date: date, run_datetime: datetime
+        self,
+        run_type: RunType,
+        for_date: date,
+        run_datetime: datetime,
+        cadence: Cadence = DAILY_CADENCE,
     ) -> S3Key:
         """
         S3 key for one SFMS run's input/output manifest.
 
         Format: sfms_ng/runs/{run_type}/YYYY/MM/DD/target-{for_date}_run-{run_datetime}.json,
         where YYYY/MM/DD is the target date, mirroring the rasters' layout, and the run datetime is
-        UTC. Every run of a target date lands in its folder under its own run datetime, so re-runs
-        never overwrite a manifest, and the fixed-width names sort chronologically.
+        UTC. Hourly runs' manifests are under sfms_ng/runs/{run_type}/hourly/. Every run of a
+        target date lands in its folder under its own run datetime, so re-runs never overwrite a
+        manifest, and the fixed-width names sort chronologically.
         """
         assert_all_utc(run_datetime)
         run_datetime_str = run_datetime.strftime(RUN_DATETIME_FILENAME_FORMAT)
-        return S3Key(f"{self.get_run_manifest_prefix(run_type, for_date)}{run_datetime_str}.json")
+        prefix = self.get_run_manifest_prefix(run_type, for_date, cadence)
+        return S3Key(f"{prefix}{run_datetime_str}.json")
 
     def get_fmc_inputs(
         self,
@@ -280,6 +287,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         run_type: RunType,
         weather_keys: Mapping[SFMSInterpolatedWeatherParameter, S3Key],
         index_keys: Mapping[FWIParameter, S3Key],
+        cadence: Cadence = DAILY_CADENCE,
     ) -> FWIInputs:
         """Build FWIInputs for one index calculation from the rasters it reads.
 
@@ -288,6 +296,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         :param run_type: Run type for the output key
         :param weather_keys: The run's same-day weather rasters
         :param index_keys: The index rasters the calculation reads
+        :param cadence: Cadence of the output raster
         :return: FWIInputs ready for FWIProcessor
         """
         assert_all_utc(datetime_to_process)
@@ -296,6 +305,6 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
                 param: self.gdal_path(weather_keys[param]) for param in FWI_WEATHER_INPUTS
             },
             index_keys={param: self.gdal_path(key) for param, key in index_keys.items()},
-            output_key=self.get_index_key(datetime_to_process, fwi_param, run_type),
+            output_key=self.get_index_key(datetime_to_process, fwi_param, run_type, cadence),
             run_type=run_type,
         )
