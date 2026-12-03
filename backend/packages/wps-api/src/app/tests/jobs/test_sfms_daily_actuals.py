@@ -434,7 +434,7 @@ class TestFWIBranches:
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
-            SFMSRunLogJobName.WIP_CALCULATION,
+            SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
         ]
 
     @pytest.mark.anyio
@@ -461,7 +461,7 @@ class TestFWIBranches:
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
-            SFMSRunLogJobName.WIP_CALCULATION,
+            SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
         ]
 
 

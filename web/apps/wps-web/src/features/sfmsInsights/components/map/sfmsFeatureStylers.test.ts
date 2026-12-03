@@ -8,11 +8,11 @@ import {
   FUEL_COLOUR_BREAKS,
   FUEL_TYPE_COLOURS,
   HFI_COLOUR_BREAKS,
+  IGNITION_PROBABILITY_COLOUR_BREAKS,
   NON_FUEL_TYPES,
   RASTER_CONFIG,
   SFC_COLOUR_BREAKS,
-  TFC_COLOUR_BREAKS,
-  WIP_COLOUR_BREAKS
+  TFC_COLOUR_BREAKS
 } from '@/features/sfmsInsights/components/map/rasterConfig'
 import {
   EMPTY_FILL,
@@ -151,7 +151,16 @@ describe('getSFMSNGRasterColourExpression', () => {
     expect(expr[2]).toEqual([0, 0, 0, 0])
   })
 
-  it.each(['sfc', 'tfc', 'cfb', 'hfi', 'ros', 'fmc', 'fire_area_30min', 'wip'] as const)(
+  it.each([
+    'sfc',
+    'tfc',
+    'cfb',
+    'hfi',
+    'ros',
+    'fmc',
+    'fire_area_30min',
+    'ignition_probability'
+  ] as const)(
     'should label Non-fuel/Water from the fuel band before %s values',
     rasterType => {
       const expr = getSFMSNGRasterColourExpression(rasterType)
@@ -184,7 +193,7 @@ describe('getSFMSNGRasterColourExpression', () => {
     ['cfb', CFB_COLOUR_BREAKS],
     ['hfi', HFI_COLOUR_BREAKS],
     ['fire_area_30min', FIRE_AREA_30MIN_COLOUR_BREAKS],
-    ['wip', WIP_COLOUR_BREAKS]
+    ['ignition_probability', IGNITION_PROBABILITY_COLOUR_BREAKS]
   ] as const)('should include every %s colour break', (rasterType, colourBreaks) => {
     const expr = getSFMSNGRasterColourExpression(rasterType)
 

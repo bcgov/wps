@@ -12,7 +12,7 @@ export type RasterType =
   | 'cfb'
   | 'hfi'
   | 'fire_area_30min'
-  | 'wip'
+  | 'ignition_probability'
   | 'fmc'
   | 'ros'
   | 'temperature'
@@ -179,8 +179,9 @@ export const FIRE_AREA_30MIN_COLOUR_BREAKS: ColourBreak[] = [
   { min: 50, max: null, colour: RASTER_COLOURS.red, label: '50+ ha' }
 ]
 
-// Class boundaries of the legacy SFMS legend. WIP is stored as a percentage, not a fraction like CFB.
-export const WIP_COLOUR_BREAKS: ColourBreak[] = [
+// Class boundaries of the legacy SFMS legend. Ignition probability is stored as a percentage,
+// not a fraction like CFB.
+export const IGNITION_PROBABILITY_COLOUR_BREAKS: ColourBreak[] = [
   { min: 0, max: 15, colour: RASTER_COLOURS.blue, label: '0-15%' },
   { min: 15, max: 30, colour: RASTER_COLOURS.blueGrey, label: '15-30%' },
   { min: 30, max: 45, colour: RASTER_COLOURS.darkGreen, label: '30-45%' },
@@ -317,7 +318,11 @@ export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
   cfb: { group: 'fbp', label: 'CFB', colourBreaks: CFB_COLOUR_BREAKS },
   tfc: { group: 'fbp', label: 'TFC', colourBreaks: TFC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   hfi: { group: 'fbp', label: 'HFI', colourBreaks: HFI_COLOUR_BREAKS },
-  wip: { group: 'fbp', label: 'Wildfire Ignition Probability', colourBreaks: WIP_COLOUR_BREAKS },
+  ignition_probability: {
+    group: 'fbp',
+    label: 'Wildfire Ignition Probability',
+    colourBreaks: IGNITION_PROBABILITY_COLOUR_BREAKS
+  },
   fire_area_30min: {
     group: 'fbp',
     label: 'Fire Size, 30 minutes',

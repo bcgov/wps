@@ -37,7 +37,7 @@ class FBPParameter(enum.Enum):
     TFC = "tfc"
     CFB = "cfb"
     FIRE_AREA_30MIN = "fire_area_30min"
-    WIP = "wip"
+    IGNITION_PROBABILITY = "ignition_probability"
 
 
 class BaseRasterAddresser:

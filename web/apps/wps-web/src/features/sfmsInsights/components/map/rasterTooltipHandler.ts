@@ -64,12 +64,12 @@ export const getRasterTooltipData = (data: RasterData, rasterType: RasterType | 
     }
   }
 
-  // CFB is stored as a fraction and WIP as a percentage
+  // CFB is stored as a fraction and ignition probability as a percentage
   if (rasterType === 'cfb') {
     return { value: `${Math.round(rawValue * 100)}%`, label: defaultLabel }
   }
 
-  if (rasterType === 'wip') {
+  if (rasterType === 'ignition_probability') {
     return { value: `${Math.round(rawValue)}%`, label: defaultLabel }
   }
 

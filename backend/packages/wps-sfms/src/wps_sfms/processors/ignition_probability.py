@@ -1,13 +1,13 @@
-"""Calculate and publish the daily BC Wildfire Ignition Probability (WIP) raster.
+"""Calculate and publish the daily BC Wildfire Ignition Probability raster.
 
-WIP is a fixed-coefficient logistic model taken from the legacy SFMS ignition probability
-calculator. Each fuel type has one equation, which gives an expression (E) from the pixel's
-same-day FWI indices:
+Ignition probability is a fixed-coefficient logistic model taken from the legacy SFMS ignition
+probability calculator. Each fuel type has one equation, which gives an expression (E) from the
+pixel's same-day FWI indices:
 
       E = intercept + sum(coefficient * index)
-    WIP = 100 / (1 + exp(E))
+      P = 100 / (1 + exp(E))
 
-Every coefficient is negative, so WIP rises as the indices rise.
+Every coefficient is negative, so the probability, P, rises as the indices rise.
 
 The indices are the daily FWI rasters, so ISI is not the slope-adjusted ISI primary FBP derives
 for itself. The legacy raster wrapper was found to calculate with an FFMC of zero, truncate the
@@ -39,11 +39,11 @@ ISI = FWIParameter.ISI
 BUI = FWIParameter.BUI
 
 # The same-day FWI index rasters the equations read
-WIP_INDEX_PARAMETERS = (FFMC, DMC, DC, ISI, BUI)
+IGNITION_PROBABILITY_INDEX_PARAMETERS = (FFMC, DMC, DC, ISI, BUI)
 
 
 @dataclass(frozen=True)
-class WIPEquation:
+class IgnitionProbabilityEquation:
     """A legacy SFMS equation, E = intercept + sum(coefficient * index), and its fuel types."""
 
     equation_id: str
@@ -53,21 +53,26 @@ class WIPEquation:
 
 
 # BC's default equation for each combustible CFFDRS fuel type, by legacy SFMS equation ID.
-BC_WIP_EQUATIONS = (
-    WIPEquation("1B", ("C1",), 1.965, {ISI: -0.704}),
-    WIPEquation("9BC", ("C2", "C5", "M2", "M3", "M4"), 2.766, {DC: -0.005, ISI: -0.396}),
-    WIPEquation("BC Dry Pine", ("C3", "C4", "C6"), 2.107, {ISI: -0.727}),
-    WIPEquation("4BC", ("C7",), 1.563, {BUI: -0.005, ISI: -0.478}),
-    WIPEquation("8A", ("D1",), 3.503, {DMC: -0.044, ISI: -0.407}),
-    WIPEquation("8", ("D2",), 14.0, {FFMC: -0.121, DMC: -0.010}),
-    WIPEquation("7A", ("M1",), 25.540, {FFMC: -0.264, DMC: -0.036}),
-    WIPEquation("2A", ("S1", "S2", "S3"), 7.219, {FFMC: -0.107}),
-    WIPEquation("SaA", ("O1A", "O1B"), 0.161, {DMC: -0.016, ISI: -0.240}),
+BC_IGNITION_PROBABILITY_EQUATIONS = (
+    IgnitionProbabilityEquation("1B", ("C1",), 1.965, {ISI: -0.704}),
+    IgnitionProbabilityEquation(
+        "9BC", ("C2", "C5", "M2", "M3", "M4"), 2.766, {DC: -0.005, ISI: -0.396}
+    ),
+    IgnitionProbabilityEquation("BC Dry Pine", ("C3", "C4", "C6"), 2.107, {ISI: -0.727}),
+    IgnitionProbabilityEquation("4BC", ("C7",), 1.563, {BUI: -0.005, ISI: -0.478}),
+    IgnitionProbabilityEquation("8A", ("D1",), 3.503, {DMC: -0.044, ISI: -0.407}),
+    IgnitionProbabilityEquation("8", ("D2",), 14.0, {FFMC: -0.121, DMC: -0.010}),
+    IgnitionProbabilityEquation("7A", ("M1",), 25.540, {FFMC: -0.264, DMC: -0.036}),
+    IgnitionProbabilityEquation("2A", ("S1", "S2", "S3"), 7.219, {FFMC: -0.107}),
+    IgnitionProbabilityEquation("SaA", ("O1A", "O1B"), 0.161, {DMC: -0.016, ISI: -0.240}),
 )
 
 
-def calculate_wip(fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]) -> np.ndarray:
-    """Calculate WIP percentages on a national temporal fuel grid from its FWI index grids.
+def calculate_ignition_probability(
+    fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]
+) -> np.ndarray:
+    """Calculate ignition probability percentages on a national temporal fuel grid from its FWI
+    index grids.
 
     ``fuel`` and every array of ``indices`` share one shape and use NaN for nodata. Non-fuel and
     water pixels produce zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is
@@ -81,7 +86,7 @@ def calculate_wip(fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]) 
     classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel)
     output[classified] = 0
 
-    for equation in BC_WIP_EQUATIONS:
+    for equation in BC_IGNITION_PROBABILITY_EQUATIONS:
         has_fuel_type = np.isin(fuel, NATIONAL_FUEL_TYPES.grid_values(*equation.fuel_types))
         expression = equation.intercept + sum(
             coefficient * indices[parameter]
@@ -96,21 +101,26 @@ def calculate_wip(fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]) 
     unclassified = np.isfinite(fuel) & ~classified
     if np.any(unclassified):
         values = sorted(np.unique(fuel[unclassified]).tolist())
-        raise ValueError(f"Fuel raster contains classifications without a WIP equation: {values}")
+        raise ValueError(
+            "Fuel raster contains classifications without an ignition probability equation: "
+            f"{values}"
+        )
     return output
 
 
-async def publish_wip(
+async def publish_ignition_probability(
     s3_client: S3Client,
     input_dataset_context: MultiDatasetContext,
     fuel_key: GDALPath,
     index_keys: Mapping[FWIParameter, GDALPath],
     output_key: S3Key,
 ) -> None:
-    """Calculate WIP on the date's temporal fuel grid and publish its GeoTIFF and web COG.
+    """Calculate ignition probability on the date's temporal fuel grid and publish its GeoTIFF and
+    web COG.
 
-    ``index_keys`` are the same-day rasters of ``WIP_INDEX_PARAMETERS``, each of which must match
-    the fuel grid. The BC mask is applied last, so every pixel outside BC is nodata.
+    ``index_keys`` are the same-day rasters of ``IGNITION_PROBABILITY_INDEX_PARAMETERS``, each of
+    which must match the fuel grid. The BC mask is applied last, so every pixel outside BC is
+    nodata.
     """
     dependencies = GriddedRasterDependencies()
     dependency_keys = (fuel_key, *index_keys.values())
@@ -128,7 +138,7 @@ async def publish_wip(
                 parameter: dataset.replace_nodata_with(np.nan)[0]
                 for parameter, dataset in index_datasets.items()
             }
-            values = calculate_wip(fuel, indices)
+            values = calculate_ignition_probability(fuel, indices)
             with open_bc_mask_dataset() as mask:
                 with create_masked_output_dataset(
                     values, fuel_dataset, mask, SFMS_NO_DATA
@@ -139,4 +149,6 @@ async def publish_wip(
                     published = await publish_dataset(
                         s3_client=s3_client, dataset=output, output_key=output_key
                     )
-            logger.info("Stored WIP: %s (COG: %s)", published.output_key, published.cog_key)
+            logger.info(
+                "Stored ignition probability: %s (COG: %s)", published.output_key, published.cog_key
+            )

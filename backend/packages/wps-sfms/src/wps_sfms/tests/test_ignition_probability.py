@@ -1,4 +1,4 @@
-"""Tests for the BC Wildfire Ignition Probability (WIP) equations and raster publication."""
+"""Tests for the BC Wildfire Ignition Probability equations and raster publication."""
 
 import math
 from contextlib import contextmanager
@@ -11,7 +11,11 @@ from pytest_mock import MockerFixture
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
-from wps_sfms.processors.wip import WIP_INDEX_PARAMETERS, calculate_wip, publish_wip
+from wps_sfms.processors.ignition_probability import (
+    IGNITION_PROBABILITY_INDEX_PARAMETERS,
+    calculate_ignition_probability,
+    publish_ignition_probability,
+)
 from wps_sfms.tests.raster_test_utils import create_test_wps_dataset
 
 
@@ -46,7 +50,7 @@ def test_bc_equations_for_every_temporal_fuel(fuel_values, expression):
     }
     # The tolerance allows for E being summed from float32 index rasters
     np.testing.assert_allclose(
-        calculate_wip(fuel, indices), 100 / (1 + math.exp(expression)), rtol=1e-5
+        calculate_ignition_probability(fuel, indices), 100 / (1 + math.exp(expression)), rtol=1e-5
     )
 
 
@@ -57,7 +61,7 @@ def test_nodata_only_affects_equations_that_need_the_missing_index():
     indices[FWIParameter.DC][:] = np.nan
     indices[FWIParameter.FFMC][:] = np.nan
 
-    result = calculate_wip(fuel, indices)
+    result = calculate_ignition_probability(fuel, indices)
 
     # C1 reads ISI alone
     assert result[0, 0] == pytest.approx(100 / (1 + math.exp(1.965 - 0.704 * 5.5)))
@@ -71,16 +75,19 @@ def test_nodata_only_affects_equations_that_need_the_missing_index():
 def test_fuel_without_an_equation_is_rejected():
     fuel = np.array([[999]])
     indices = {parameter: np.ones(fuel.shape) for parameter in FWIParameter}
-    with pytest.raises(ValueError, match="without a WIP equation"):
-        calculate_wip(fuel, indices)
+    with pytest.raises(ValueError, match="without an ignition probability equation"):
+        calculate_ignition_probability(fuel, indices)
 
 
 @pytest.mark.anyio
 @pytest.mark.usefixtures("output_mask")
-async def test_publish_wip_stores_the_calculated_raster_with_its_metadata(mocker: MockerFixture):
+async def test_publish_ignition_probability_stores_the_calculated_raster_with_its_metadata(
+    mocker: MockerFixture,
+):
     fuel_key = "/vsis3/test/fuel.tif"
     index_keys = {
-        parameter: f"/vsis3/test/{parameter.value}.tif" for parameter in WIP_INDEX_PARAMETERS
+        parameter: f"/vsis3/test/{parameter.value}.tif"
+        for parameter in IGNITION_PROBABILITY_INDEX_PARAMETERS
     }
     # One C2 pixel with every index at 5.5
     values = {fuel_key: np.array([[2]], dtype=np.float32)}
@@ -104,13 +111,17 @@ async def test_publish_wip_stores_the_calculated_raster_with_its_metadata(mocker
         return SimpleNamespace(output_key=output_key, cog_key=f"{output_key}.cog")
 
     mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
-    mocker.patch("wps_sfms.processors.wip.publish_dataset", side_effect=capture_publish)
+    mocker.patch(
+        "wps_sfms.processors.ignition_probability.publish_dataset", side_effect=capture_publish
+    )
     s3_client = SimpleNamespace(all_objects_exist=AsyncMock(return_value=True))
 
-    await publish_wip(s3_client, dataset_context, fuel_key, index_keys, "wip.tif")
+    await publish_ignition_probability(
+        s3_client, dataset_context, fuel_key, index_keys, "ignition_probability.tif"
+    )
 
     assert captured == {
-        "output_key": "wip.tif",
+        "output_key": "ignition_probability.tif",
         "description": "wildfire_ignition_probability",
         "unit": "%",
         "nodata": pytest.approx(SFMS_NO_DATA),

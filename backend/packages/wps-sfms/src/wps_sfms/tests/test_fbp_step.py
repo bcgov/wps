@@ -71,13 +71,16 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     addresser.get_slope_key.side_effect = lambda: "sfms_ng/static/bc_slope.tif"
     addresser.get_aspect_key.side_effect = lambda: "sfms_ng/static/bc_aspect.tif"
     addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
-    addresser.get_fbp_key.return_value = "sfms_ng/actual/2025/07/04/wip_20250704.tif"
+    addresser.get_fbp_key.return_value = (
+        "sfms_ng/actual/2025/07/04/ignition_probability_20250704.tif"
+    )
     s3_client = MagicMock()
     fbp_output_keys = {
         parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
         for parameter in FBPParameter
-        # WIP is published by publish_wip, not the primary FBP processor
-        if parameter != FBPParameter.WIP
+        # ignition probability is published by publish_ignition_probability, not the primary FBP
+        # processor
+        if parameter != FBPParameter.IGNITION_PROBABILITY
     }
     primary_inputs = MagicMock()
     primary_inputs.output_keys = fbp_output_keys
@@ -95,7 +98,9 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     primary_processor_class = mocker.patch(
         "wps_sfms.fbp_step.PrimaryFireBehaviourProcessor", return_value=primary_processor
     )
-    wip = mocker.patch("wps_sfms.fbp_step.publish_wip", new=AsyncMock())
+    ignition_probability = mocker.patch(
+        "wps_sfms.fbp_step.publish_ignition_probability", new=AsyncMock()
+    )
     run = a_run(addresser=addresser, s3_client=s3_client)
 
     await calculate_primary_fbp(run, "/vsis3/some bucket/fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
@@ -122,10 +127,10 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     primary_processor.process.assert_awaited_once()
     assert primary_processor.process.await_args.args[0] is s3_client
     assert primary_processor.process.await_args.args[2] is primary_inputs
-    wip.assert_awaited_once()
-    assert wip.await_args.args[2] == "/vsis3/some bucket/fuel.tif"
-    # WIP reads every index raster the step was handed but FWI
-    assert wip.await_args.args[3] == {
+    ignition_probability.assert_awaited_once()
+    assert ignition_probability.await_args.args[2] == "/vsis3/some bucket/fuel.tif"
+    # Ignition probability reads every index raster the step was handed but FWI
+    assert ignition_probability.await_args.args[3] == {
         parameter: f"/vsis3/some bucket/{FWI_KEYS[parameter]}"
         for parameter in (
             FWIParameter.FFMC,
@@ -135,10 +140,13 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
             FWIParameter.BUI,
         )
     }
-    assert wip.await_args.args[4] == "sfms_ng/actual/2025/07/04/wip_20250704.tif"
+    assert (
+        ignition_probability.await_args.args[4]
+        == "sfms_ng/actual/2025/07/04/ignition_probability_20250704.tif"
+    )
     assert tracked_jobs == [
         SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
-        SFMSRunLogJobName.WIP_CALCULATION,
+        SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
     ]
 
     # the manifest records the percent-conifer, terrain and grass curing rasters FBP read, and
@@ -151,7 +159,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     }
     assert run.manifest.output.fbp == {
         **{parameter.value: key for parameter, key in fbp_output_keys.items()},
-        "wip": "sfms_ng/actual/2025/07/04/wip_20250704.tif",
+        "ignition_probability": "sfms_ng/actual/2025/07/04/ignition_probability_20250704.tif",
     }
 
 
@@ -191,18 +199,20 @@ async def test_primary_fbp_step_records_its_inputs_but_no_outputs_when_it_fails(
 
 
 @pytest.mark.anyio
-async def test_wip_failure_keeps_primary_outputs_and_the_run_successful(
+async def test_ignition_probability_failure_keeps_primary_outputs_and_the_run_successful(
     mocker: MockerFixture, tracked_jobs
 ):
     addresser = MagicMock()
     addresser.get_slope_key.side_effect = lambda: "sfms_ng/static/bc_slope.tif"
     addresser.get_aspect_key.side_effect = lambda: "sfms_ng/static/bc_aspect.tif"
     addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
-    addresser.get_fbp_key.return_value = "sfms_ng/actual/2025/07/04/wip_20250704.tif"
+    addresser.get_fbp_key.return_value = (
+        "sfms_ng/actual/2025/07/04/ignition_probability_20250704.tif"
+    )
     primary_output_keys = {
         parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
         for parameter in FBPParameter
-        if parameter != FBPParameter.WIP
+        if parameter != FBPParameter.IGNITION_PROBABILITY
     }
     addresser.get_primary_fire_behaviour_inputs.return_value = MagicMock(
         output_keys=primary_output_keys
@@ -217,7 +227,10 @@ async def test_wip_failure_keeps_primary_outputs_and_the_run_successful(
     )
     primary_processor = mocker.patch("wps_sfms.fbp_step.PrimaryFireBehaviourProcessor").return_value
     primary_processor.process = AsyncMock()
-    mocker.patch("wps_sfms.fbp_step.publish_wip", new=AsyncMock(side_effect=RuntimeError("wip")))
+    mocker.patch(
+        "wps_sfms.fbp_step.publish_ignition_probability",
+        new=AsyncMock(side_effect=RuntimeError("ignition_probability")),
+    )
     chatops = mocker.patch("wps_sfms.fbp_step.send_chatops_notification")
     run = a_run(addresser=addresser)
 
@@ -225,7 +238,7 @@ async def test_wip_failure_keeps_primary_outputs_and_the_run_successful(
 
     assert tracked_jobs == [
         SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
-        SFMSRunLogJobName.WIP_CALCULATION,
+        SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
     ]
     assert run.manifest.failed_step is None
     assert run.manifest.output.fbp == {
