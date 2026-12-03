@@ -16,10 +16,9 @@ from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
-from wps_sfms.publish import publish_dataset
 from wps_sfms.raster_dependencies import GriddedRasterDependencies, MultiDatasetContext
 from wps_sfms.raster_inputs import FoliarMoistureContentInputs
-from wps_sfms.raster_output import create_masked_output_dataset, open_bc_mask_dataset
+from wps_sfms.raster_output import RasterOutput, publish_masked_rasters
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 logger = logging.getLogger(__name__)
@@ -208,28 +207,16 @@ class FoliarMoistureContentProcessor:
             with self._open_datasets(input_dataset_context, inputs) as datasets:
                 self._validate_grids(datasets)
 
-                with open_bc_mask_dataset() as mask:
-                    for target_date, output_key in outputs_to_process.items():
-                        result = calculate_foliar_moisture_content(datasets, target_date)
-                        with create_masked_output_dataset(
-                            result.values,
-                            datasets.fuel,
-                            mask,
-                            result.nodata_value,
-                        ) as output_ds:
-                            output_band = output_ds.as_gdal_ds().GetRasterBand(1)
-                            output_band.SetDescription("foliar_moisture_content")
-                            output_band.SetUnitType("%")
-                            published = await publish_dataset(
-                                s3_client=s3_client,
-                                dataset=output_ds,
-                                output_key=output_key,
-                            )
-
-                        logger.info(
-                            "Stored FMC for %s: %s (COG: %s)",
-                            target_date,
-                            published.output_key,
-                            published.cog_key,
-                        )
+                # a generator, so each date is calculated just before it is published
+                outputs = (
+                    RasterOutput(
+                        values=calculate_foliar_moisture_content(datasets, target_date).values,
+                        output_key=output_key,
+                        label=f"FMC for {target_date}",
+                        description="foliar_moisture_content",
+                        unit="%",
+                    )
+                    for target_date, output_key in outputs_to_process.items()
+                )
+                await publish_masked_rasters(s3_client, datasets.fuel, outputs)
         return FoliarMoistureContentKeys(processed_keys=outputs_to_process, reused_keys=reused_keys)
