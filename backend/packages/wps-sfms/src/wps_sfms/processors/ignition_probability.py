@@ -19,13 +19,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
-from wps_shared.sfms.raster_addresser import FWIParameter, GDALPath, S3Key
+from wps_shared.sfms.raster_addresser import FWIParameter
 from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.fbp_fuel_types import NATIONAL_FUEL_TYPES
 from wps_sfms.interpolation.common import SFMS_NO_DATA
 from wps_sfms.raster_dependencies import GriddedRasterDependencies, MultiDatasetContext
+from wps_sfms.raster_inputs import IgnitionProbabilityInputs
 from wps_sfms.raster_output import RasterOutput, publish_masked_rasters
 
 FFMC = FWIParameter.FFMC
@@ -104,47 +105,55 @@ def calculate_ignition_probability(
     return output
 
 
-async def publish_ignition_probability(
-    s3_client: S3Client,
-    input_dataset_context: MultiDatasetContext,
-    fuel_key: GDALPath,
-    index_keys: Mapping[FWIParameter, GDALPath],
-    output_key: S3Key,
-) -> None:
-    """Calculate ignition probability on the date's temporal fuel grid and publish its GeoTIFF and
-    web COG.
+class IgnitionProbabilityProcessor:
+    """Validate ignition probability's inputs, calculate it on the fuel grid and publish it.
 
-    ``index_keys`` are the same-day rasters of ``IGNITION_PROBABILITY_INDEX_PARAMETERS``, each of
-    which must match the fuel grid. The BC mask is applied last, so every pixel outside BC is
-    nodata.
+    The index grids its equations read must match the fuel grid. The BC mask is applied last, so
+    every pixel outside BC is nodata.
     """
-    dependencies = GriddedRasterDependencies()
-    dependency_keys = (fuel_key, *index_keys.values())
-    with gdal_s3_context():
-        await dependencies.assert_keys_exist(s3_client, dependency_keys)
-        with dependencies.open_by_key(input_dataset_context, dependency_keys) as datasets:
-            fuel_dataset = datasets[fuel_key]
-            index_datasets = {parameter: datasets[key] for parameter, key in index_keys.items()}
-            dependencies.validate_grids(
-                fuel_dataset,
-                {parameter.value: dataset for parameter, dataset in index_datasets.items()},
-            )
-            fuel, _ = fuel_dataset.replace_nodata_with(np.nan)
-            indices = {
-                parameter: dataset.replace_nodata_with(np.nan)[0]
-                for parameter, dataset in index_datasets.items()
-            }
-            values = calculate_ignition_probability(fuel, indices)
-            await publish_masked_rasters(
-                s3_client,
-                fuel_dataset,
-                [
-                    RasterOutput(
-                        values=values,
-                        output_key=output_key,
-                        label="ignition probability",
-                        description="wildfire_ignition_probability",
-                        unit="%",
-                    )
-                ],
-            )
+
+    def __init__(self):
+        self._raster_dependencies = GriddedRasterDependencies()
+
+    async def process(
+        self,
+        s3_client: S3Client,
+        input_dataset_context: MultiDatasetContext,
+        inputs: IgnitionProbabilityInputs,
+    ) -> None:
+        """Calculate and publish the ignition probability raster and its web COG."""
+        index_keys = {
+            parameter: inputs.index_keys[parameter]
+            for parameter in IGNITION_PROBABILITY_INDEX_PARAMETERS
+        }
+        dependency_keys = (inputs.fuel_key, *index_keys.values())
+        with gdal_s3_context():
+            await self._raster_dependencies.assert_keys_exist(s3_client, dependency_keys)
+            with self._raster_dependencies.open_by_key(
+                input_dataset_context, dependency_keys
+            ) as datasets:
+                fuel_dataset = datasets[inputs.fuel_key]
+                index_datasets = {parameter: datasets[key] for parameter, key in index_keys.items()}
+                self._raster_dependencies.validate_grids(
+                    fuel_dataset,
+                    {parameter.value: dataset for parameter, dataset in index_datasets.items()},
+                )
+                fuel, _ = fuel_dataset.replace_nodata_with(np.nan)
+                indices = {
+                    parameter: dataset.replace_nodata_with(np.nan)[0]
+                    for parameter, dataset in index_datasets.items()
+                }
+                values = calculate_ignition_probability(fuel, indices)
+                await publish_masked_rasters(
+                    s3_client,
+                    fuel_dataset,
+                    [
+                        RasterOutput(
+                            values=values,
+                            output_key=inputs.output_key,
+                            label=f"ignition probability {inputs.run_type.value}",
+                            description="wildfire_ignition_probability",
+                            unit="%",
+                        )
+                    ],
+                )

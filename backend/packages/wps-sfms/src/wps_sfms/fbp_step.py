@@ -15,11 +15,8 @@ from wps_shared.sfms.raster_addresser import (
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
+from wps_sfms.processors.ignition_probability import IgnitionProbabilityProcessor
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
-from wps_sfms.processors.ignition_probability import (
-    IGNITION_PROBABILITY_INDEX_PARAMETERS,
-    publish_ignition_probability,
-)
 from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -51,9 +48,6 @@ async def calculate_primary_fbp(
     raster_addresser = context.raster_addresser
     slope_key = raster_addresser.get_slope_key()
     aspect_key = raster_addresser.get_aspect_key()
-    ignition_probability_key = raster_addresser.get_fbp_key(
-        context.datetime_to_process, FBPParameter.IGNITION_PROBABILITY, context.run_type
-    )
     context.manifest.record_static_rasters({"slope": slope_key, "aspect": aspect_key})
 
     async def _calculate() -> None:
@@ -92,19 +86,16 @@ async def calculate_primary_fbp(
     await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
 
     async def _calculate_ignition_probability() -> None:
-        await publish_ignition_probability(
-            context.s3_client,
-            multi_wps_dataset_context,
-            temporal_fuel_path,
-            {
-                parameter: raster_addresser.gdal_path(fwi_keys[parameter])
-                for parameter in IGNITION_PROBABILITY_INDEX_PARAMETERS
-            },
-            ignition_probability_key,
+        inputs = raster_addresser.get_ignition_probability_inputs(
+            context.datetime_to_process,
+            context.run_type,
+            fuel_key=temporal_fuel_path,
+            index_keys=fwi_keys,
         )
-        context.manifest.record_raster_output(
-            FBPParameter.IGNITION_PROBABILITY, ignition_probability_key
+        await IgnitionProbabilityProcessor().process(
+            context.s3_client, multi_wps_dataset_context, inputs
         )
+        context.manifest.record_raster_output(FBPParameter.IGNITION_PROBABILITY, inputs.output_key)
 
     try:
         await context.track(

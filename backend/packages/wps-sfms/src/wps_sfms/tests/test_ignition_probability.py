@@ -8,14 +8,16 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 from pytest_mock import MockerFixture
+from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
 from wps_sfms.processors.ignition_probability import (
     IGNITION_PROBABILITY_INDEX_PARAMETERS,
+    IgnitionProbabilityProcessor,
     calculate_ignition_probability,
-    publish_ignition_probability,
 )
+from wps_sfms.raster_inputs import IgnitionProbabilityInputs
 from wps_sfms.tests.raster_test_utils import create_test_wps_dataset
 
 
@@ -81,17 +83,20 @@ def test_fuel_without_an_equation_is_rejected():
 
 @pytest.mark.anyio
 @pytest.mark.usefixtures("output_mask")
-async def test_publish_ignition_probability_stores_the_calculated_raster_with_its_metadata(
+async def test_processor_publishes_the_calculated_raster_with_its_metadata(
     mocker: MockerFixture,
 ):
     fuel_key = "/vsis3/test/fuel.tif"
-    index_keys = {
-        parameter: f"/vsis3/test/{parameter.value}.tif"
-        for parameter in IGNITION_PROBABILITY_INDEX_PARAMETERS
-    }
-    # One C2 pixel with every index at 5.5
+    # every index the run has, FWI included, of which the equations read all but FWI
+    index_keys = {parameter: f"/vsis3/test/{parameter.value}.tif" for parameter in FWIParameter}
+    # One C2 pixel with every index it reads at 5.5. FWI has no raster, so opening it would fail.
     values = {fuel_key: np.array([[2]], dtype=np.float32)}
-    values.update({key: np.array([[5.5]], dtype=np.float32) for key in index_keys.values()})
+    values.update(
+        {
+            index_keys[parameter]: np.array([[5.5]], dtype=np.float32)
+            for parameter in IGNITION_PROBABILITY_INDEX_PARAMETERS
+        }
+    )
     captured = {}
 
     @contextmanager
@@ -114,9 +119,14 @@ async def test_publish_ignition_probability_stores_the_calculated_raster_with_it
     mocker.patch("wps_sfms.raster_output.publish_dataset", side_effect=capture_publish)
     s3_client = SimpleNamespace(all_objects_exist=AsyncMock(return_value=True))
 
-    await publish_ignition_probability(
-        s3_client, dataset_context, fuel_key, index_keys, "ignition_probability.tif"
+    inputs = IgnitionProbabilityInputs(
+        fuel_key=fuel_key,
+        index_keys=index_keys,
+        output_key="ignition_probability.tif",
+        run_type=RunType.ACTUAL,
     )
+
+    await IgnitionProbabilityProcessor().process(s3_client, dataset_context, inputs)
 
     assert captured == {
         "output_key": "ignition_probability.tif",

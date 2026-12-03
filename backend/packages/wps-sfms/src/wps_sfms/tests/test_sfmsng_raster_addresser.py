@@ -252,6 +252,36 @@ class TestGetFwiInputs:
             addresser.get_fwi_inputs(NON_UTC, FWIParameter.BUI, RunType.ACTUAL, weather, index_keys)
 
 
+class TestIgnitionProbabilityInputs:
+    @pytest.mark.parametrize("run_type", [RunType.ACTUAL, RunType.FORECAST])
+    def test_builds_index_paths_and_the_output_key(
+        self, addresser: SFMSNGRasterAddresser, run_type: RunType
+    ):
+        index_keys = {
+            parameter: addresser.get_index_key(TEST_DATETIME, parameter, run_type)
+            for parameter in FWIParameter
+        }
+
+        inputs = addresser.get_ignition_probability_inputs(
+            TEST_DATETIME, run_type, fuel_key="/vsis3/bucket/fuel.tif", index_keys=index_keys
+        )
+
+        assert inputs.fuel_key == "/vsis3/bucket/fuel.tif"
+        assert inputs.index_keys == {
+            parameter: addresser.gdal_path(key) for parameter, key in index_keys.items()
+        }
+        assert inputs.output_key == (
+            f"sfms_ng/{run_type.value}/2024/04/15/ignition_probability_20240415.tif"
+        )
+        assert inputs.run_type == run_type
+
+    def test_non_utc_raises(self, addresser: SFMSNGRasterAddresser):
+        with pytest.raises(AssertionError, match="is not in UTC"):
+            addresser.get_ignition_probability_inputs(
+                NON_UTC, RunType.ACTUAL, fuel_key="/vsis3/bucket/fuel.tif", index_keys={}
+            )
+
+
 class TestPrimaryFireBehaviourInputs:
     def test_fbp_key_uses_sfc_parameter(self, addresser: SFMSNGRasterAddresser):
         assert addresser.get_fbp_key(TEST_DATETIME, FBPParameter.SFC, RunType.ACTUAL) == (
