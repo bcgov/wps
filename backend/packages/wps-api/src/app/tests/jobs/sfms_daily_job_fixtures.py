@@ -14,12 +14,13 @@ from wps_sfms.processors.foliar_moisture_content import (
 )
 from wps_sfms.processors.fwi import FWIProcessor
 from wps_sfms.processors.idw import Interpolator
+from wps_sfms.processors.ignition_probability import IgnitionProbabilityProcessor
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
 from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_shared.sfms.raster_addresser import FBPParameter
+from wps_shared.sfms.raster_addresser import PRIMARY_FBP_PARAMETERS
 
 from app.tests.conftest import create_mock_sfms_actuals
 
@@ -115,15 +116,18 @@ def make_mock_daily_sfms_dependencies(
     addresser.get_danger_rating_key.side_effect = lambda datetime_utc, run_type: (
         f"sfms_ng/{run_type.value}/{datetime_utc:%Y/%m/%d}/danger_rating_{datetime_utc:%Y%m%d}.tif"
     )
-    # the real FWI input builder, over the mocked key helpers
+    # the real FWI and ignition probability input builders, over the mocked key helpers
     addresser.get_fwi_inputs.side_effect = lambda *args: SFMSNGRasterAddresser.get_fwi_inputs(
         addresser, *args
+    )
+    addresser.get_ignition_probability_inputs.side_effect = lambda *args, **kwargs: (
+        SFMSNGRasterAddresser.get_ignition_probability_inputs(addresser, *args, **kwargs)
     )
     addresser.get_primary_fire_behaviour_inputs.side_effect = (
         lambda datetime_to_process, run_type, **_kwargs: MagicMock(
             output_keys={
                 parameter: raster_key(datetime_to_process, parameter, run_type)
-                for parameter in FBPParameter
+                for parameter in PRIMARY_FBP_PARAMETERS
             },
         )
     )
@@ -189,6 +193,12 @@ def make_mock_daily_sfms_dependencies(
     primary_fbp_processor.process = AsyncMock(return_value=None)
     mocker.patch(
         "wps_sfms.fbp_step.PrimaryFireBehaviourProcessor", return_value=primary_fbp_processor
+    )
+    ignition_probability_processor = MagicMock(spec=IgnitionProbabilityProcessor)
+    ignition_probability_processor.process = AsyncMock(return_value=None)
+    mocker.patch(
+        "wps_sfms.fbp_step.IgnitionProbabilityProcessor",
+        return_value=ignition_probability_processor,
     )
     mocker.patch(
         "wps_sfms.fbp_step.archive_grass_curing_raster",

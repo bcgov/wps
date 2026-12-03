@@ -120,7 +120,12 @@ class SFMSRunContext:
         if self.manifest.for_date != self.datetime_to_process.date():
             raise ValueError("the manifest must describe this target date")
 
-    async def track(self, job_name: SFMSRunLogJobName, action: Callable[[], Awaitable[T]]) -> T:
+    async def track(
+        self,
+        job_name: SFMSRunLogJobName,
+        action: Callable[[], Awaitable[T]],
+        fails_run: bool = True,
+    ) -> T:
         """
         Run an action as a tracked job of this run, recording any failure as the manifest's
         failed step.
@@ -128,6 +133,8 @@ class SFMSRunContext:
         :param job_name: Job the action is logged under in ``sfms_run_log``, and its failure
             recorded under in the manifest
         :param action: The job's work
+        :param fails_run: Whether a failure marks the run failed in the manifest. The error is
+            raised either way.
         :return: The action's result
         """
 
@@ -138,7 +145,8 @@ class SFMSRunContext:
         try:
             return await _tracked()
         except Exception as error:
-            self.manifest.record_failure(job_name.value, error)
+            if fails_run:
+                self.manifest.record_failure(job_name.value, error)
             raise
 
     async def write_manifest(self, error: Exception | None = None, step: str = "") -> None:

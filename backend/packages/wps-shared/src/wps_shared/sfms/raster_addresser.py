@@ -37,6 +37,18 @@ class FBPParameter(enum.Enum):
     TFC = "tfc"
     CFB = "cfb"
     FIRE_AREA_30MIN = "fire_area_30min"
+    IGNITION_PROBABILITY = "ignition_probability"
+
+
+# The products of the primary FBP calculation. Ignition probability is a separate model.
+PRIMARY_FBP_PARAMETERS = (
+    FBPParameter.SFC,
+    FBPParameter.ROS,
+    FBPParameter.HFI,
+    FBPParameter.TFC,
+    FBPParameter.CFB,
+    FBPParameter.FIRE_AREA_30MIN,
+)
 
 
 class BaseRasterAddresser:
