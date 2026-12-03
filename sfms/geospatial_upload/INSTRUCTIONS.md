@@ -3,8 +3,8 @@
 ## Setup
 
 1. Use your existing Esri Python 2.7 installation with ArcPy
-2. Keep `sfms_api.py`, `CopySFMSTIFstofGDB_API.py` and
-   `Create_DailyFeatureClassesAndLoadSDE_API.py` together in one folder.
+2. Keep `sfms_api.py`, `copy_sfms_tifs_to_fgdb_api.py` and
+   `create_daily_feature_classes_and_load_sde_api.py` together in one folder.
 3. Copy `config.ini.example` to `config.ini` in that folder and enter your API key
    and existing SDE connection path and feature class prefix:
 
@@ -26,9 +26,9 @@
 
 In an existing Windows batch job, replace the script names:
 
-- `CopySFMSTIFstofGDB.py` becomes `CopySFMSTIFstofGDB_API.py`.
+- `CopySFMSTIFstofGDB.py` becomes `copy_sfms_tifs_to_fgdb_api.py`.
 - `Create_DailyFeatureClassesAndLoadSDE.py` becomes
-  `Create_DailyFeatureClassesAndLoadSDE_API.py`.
+  `create_daily_feature_classes_and_load_sde_api.py`.
 
 Keep the existing Python path, date arguments if present, error checks and log
 redirection. Run the second script only if the first succeeds.

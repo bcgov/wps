@@ -8,7 +8,7 @@ geodatabase and export shapefiles for distribution.
 
 ## Our changes
 
-The `_API.py` scripts here adapt original scripts to download rasters from the WPS API
+The `_api.py` scripts here adapt original scripts to download rasters from the WPS API
 instead of reading outputs from the team's SFMS system. `sfms_api.py` provides
 the shared layer definitions, configuration reader and downloads. The config
 sample, tests and operator instructions support this integration.
