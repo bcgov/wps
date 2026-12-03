@@ -46,7 +46,6 @@ try:
         print("Processing ", layer_name, " for ", raster_date)
         projected_raster_path = dispatch_gdb + "\\" + layer_name + "_" + raster_date
 
-        # keep the existing projection arguments to preserve the output grid
         arcpy.ProjectRaster_management(
             downloaded_raster_path,
             projected_raster_path,
