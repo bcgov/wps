@@ -10,6 +10,7 @@ from datetime import date, datetime
 
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import (
+    PRIMARY_FBP_PARAMETERS,
     BaseRasterAddresser,
     FBPParameter,
     FWIParameter,
@@ -261,14 +262,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
             fmc_key=fmc_key,
             output_keys={
                 parameter: self.get_fbp_key(datetime_to_process, parameter, run_type)
-                for parameter in (
-                    FBPParameter.SFC,
-                    FBPParameter.ROS,
-                    FBPParameter.HFI,
-                    FBPParameter.TFC,
-                    FBPParameter.CFB,
-                    FBPParameter.FIRE_AREA_30MIN,
-                )
+                for parameter in PRIMARY_FBP_PARAMETERS
             },
             run_type=run_type,
         )

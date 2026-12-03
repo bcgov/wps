@@ -19,7 +19,7 @@ from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_shared.sfms.raster_addresser import FBPParameter
+from wps_shared.sfms.raster_addresser import PRIMARY_FBP_PARAMETERS
 
 from app.tests.conftest import create_mock_sfms_actuals
 
@@ -123,10 +123,7 @@ def make_mock_daily_sfms_dependencies(
         lambda datetime_to_process, run_type, **_kwargs: MagicMock(
             output_keys={
                 parameter: raster_key(datetime_to_process, parameter, run_type)
-                for parameter in FBPParameter
-                # ignition probability is published by publish_ignition_probability, not the
-                # primary FBP processor
-                if parameter != FBPParameter.IGNITION_PROBABILITY
+                for parameter in PRIMARY_FBP_PARAMETERS
             },
         )
     )

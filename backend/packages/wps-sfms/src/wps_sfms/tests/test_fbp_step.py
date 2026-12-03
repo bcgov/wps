@@ -8,7 +8,7 @@ from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import (
-    FBPParameter,
+    PRIMARY_FBP_PARAMETERS,
     FWIParameter,
 )
 
@@ -77,10 +77,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     s3_client = MagicMock()
     fbp_output_keys = {
         parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
-        for parameter in FBPParameter
-        # ignition probability is published by publish_ignition_probability, not the primary FBP
-        # processor
-        if parameter != FBPParameter.IGNITION_PROBABILITY
+        for parameter in PRIMARY_FBP_PARAMETERS
     }
     primary_inputs = MagicMock()
     primary_inputs.output_keys = fbp_output_keys
@@ -211,8 +208,7 @@ async def test_ignition_probability_failure_keeps_primary_outputs_and_the_run_su
     )
     primary_output_keys = {
         parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
-        for parameter in FBPParameter
-        if parameter != FBPParameter.IGNITION_PROBABILITY
+        for parameter in PRIMARY_FBP_PARAMETERS
     }
     addresser.get_primary_fire_behaviour_inputs.return_value = MagicMock(
         output_keys=primary_output_keys

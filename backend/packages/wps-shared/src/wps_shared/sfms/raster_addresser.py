@@ -40,6 +40,17 @@ class FBPParameter(enum.Enum):
     IGNITION_PROBABILITY = "ignition_probability"
 
 
+# The products of the primary FBP calculation. Ignition probability is a separate model.
+PRIMARY_FBP_PARAMETERS = (
+    FBPParameter.SFC,
+    FBPParameter.ROS,
+    FBPParameter.HFI,
+    FBPParameter.TFC,
+    FBPParameter.CFB,
+    FBPParameter.FIRE_AREA_30MIN,
+)
+
+
 class BaseRasterAddresser:
     """S3/GDAL utilities shared across raster key addressers."""
 
