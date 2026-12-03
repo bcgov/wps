@@ -404,8 +404,10 @@ def process_models():
         noaa = NOAA(session, model_type)
         noaa.process()
 
-        ModelElevationProcessor(session, noaa.grib_processor.stations).process(model_type)
+    # finish elevation attempts before station forecasts can become visible
+    ModelElevationProcessor(noaa.grib_processor.stations).process(model_type)
 
+    with wps_shared.db.database.get_write_session_scope() as session:
         # interpolate and machine learn everything that needs interpolating.
         model_value_processor = ModelValueProcessor(session)
         model_value_processor.process(model_type)

@@ -304,10 +304,13 @@ async def process_models():
             ecmwf = ECMWF(temp_dir, stations, model_run_repository)
             ecmwf.process()
 
-            ModelElevationProcessor(session, stations).process(ecmwf.model_type)
+    # finish elevation attempts before station forecasts can become visible
+    ModelElevationProcessor(stations).process(ecmwf.model_type)
 
-            ecmwf_prediction_processor = ECMWFPredictionProcessor(stations, model_run_repository)
-            ecmwf_prediction_processor.process()
+    with get_write_session_scope() as session:
+        model_run_repository = ModelRunRepository(session)
+        ecmwf_prediction_processor = ECMWFPredictionProcessor(stations, model_run_repository)
+        ecmwf_prediction_processor.process()
 
     # calculate the execution time.
     execution_time = datetime.now() - start_time

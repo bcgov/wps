@@ -153,7 +153,6 @@ class PredictionModelRunTimestamp(Base):
     # Indicate if this model run has been interpolated for weather stations.
     interpolated = Column(Boolean, nullable=False)
     # Indicate if this model run has successfully processed elevation data for stations.
-    elevation_processed = Column(Boolean, nullable=False, default=False, server_default=false())
 
     def __str__(self):
         return (

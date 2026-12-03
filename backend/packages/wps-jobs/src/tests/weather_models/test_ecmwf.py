@@ -651,7 +651,7 @@ async def test_process_models_filters_stations_to_crop_bounds(mocker: MockerFixt
     )
     mock_ecmwf.return_value.process.assert_called_once()
     mock_prediction_processor.return_value.process.assert_called_once()
-    assert mock_elevation_processor.call_args.args[1] == expected_stations
+    mock_elevation_processor.assert_called_once_with(expected_stations)
     mock_elevation_processor.return_value.process.assert_called_once_with(
         mock_ecmwf.return_value.model_type
     )

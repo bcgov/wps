@@ -2,13 +2,15 @@
 
 import datetime
 import logging
+import math
 from typing import List
 
-from sqlalchemy import extract, func, or_, select
+from sqlalchemy import SQLColumnExpression, and_, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
-from wps_shared.db.models.model_run_station_elevation import ModelRunStationElevation
+from wps_shared.db.models.model_station_elevation import ModelStationElevation
 from wps_shared.db.models.weather_models import (
     ModelRunForSFMS,
     ModelRunPrediction,
@@ -93,60 +95,60 @@ def get_model_run_predictions_for_station(
     )
 
 
-def get_model_run_station_codes(session: Session, model_run_id: int) -> set[int]:
-    """Return station codes with weather predictions in the model run."""
-    statement = (
-        select(ModelRunPrediction.station_code)
-        .where(ModelRunPrediction.prediction_model_run_timestamp_id == model_run_id)
-        .distinct()
+def _model_elevation_covers_run(station_code: SQLColumnExpression[int]) -> ColumnElement[bool]:
+    """Use the same inclusive initialization bounds for readers and retries."""
+    return and_(
+        ModelStationElevation.prediction_model_id
+        == PredictionModelRunTimestamp.prediction_model_id,
+        ModelStationElevation.station_code == station_code,
+        ModelStationElevation.first_sampled_run_timestamp
+        <= PredictionModelRunTimestamp.prediction_run_timestamp,
+        ModelStationElevation.last_sampled_run_timestamp
+        >= PredictionModelRunTimestamp.prediction_run_timestamp,
     )
-    return set(session.scalars(statement))
 
 
-def get_model_run_elevation_station_codes(session: Session, model_run_id: int) -> set[int]:
-    """Return station codes with saved elevation records for the model run."""
-    statement = select(ModelRunStationElevation.station_code).where(
-        ModelRunStationElevation.prediction_model_run_timestamp_id == model_run_id
-    )
-    return set(session.scalars(statement))
-
-
-def store_model_run_station_elevations(
+def store_model_station_elevations(
     session: Session,
-    model_run_id: int,
-    station_codes: set[int],
+    prediction_model_id: int,
+    model_run_timestamp: datetime.datetime,
     elevations: dict[int, float | None],
 ) -> None:
-    """Add model elevation records for the given stations and flush the session.
+    """Extend the latest matching interval or start another, without committing.
 
-    Round elevations to two decimal places and skip missing samples.
-    Leave commits to the caller.
+    Ignore samples at or before the latest stored sample. Historical gaps are not repaired.
     """
-    rows: list[ModelRunStationElevation] = []
-    for code in sorted(station_codes):
-        elevation = elevations.get(code)
-        if elevation is None:
-            continue
-        rows.append(
-            ModelRunStationElevation(
-                prediction_model_run_timestamp_id=model_run_id,
-                station_code=code,
-                elevation=round(elevation, 2),
-            )
+    samples = {code: round(value, 2) for code, value in elevations.items() if value is not None}
+    if not samples:
+        return
+    statement = (
+        select(ModelStationElevation)
+        .where(
+            ModelStationElevation.prediction_model_id == prediction_model_id,
+            ModelStationElevation.station_code.in_(samples),
         )
-    if rows:
-        session.add_all(rows)
-        session.flush()
-
-
-def delete_model_run_station_elevations(session: Session, older_than: datetime) -> None:
-    """Delete elevations for runs initialized before the cutoff, keeping weather and runs."""
-    expired_runs = select(PredictionModelRunTimestamp.id).where(
-        PredictionModelRunTimestamp.prediction_run_timestamp < older_than
+        .order_by(ModelStationElevation.last_sampled_run_timestamp)
     )
-    session.query(ModelRunStationElevation).filter(
-        ModelRunStationElevation.prediction_model_run_timestamp_id.in_(expired_runs)
-    ).delete(synchronize_session=False)
+    # ascending order leaves the latest interval for each station in the lookup
+    latest_by_station = {row.station_code: row for row in session.scalars(statement)}
+    for code, elevation in sorted(samples.items()):
+        latest = latest_by_station.get(code)
+        if latest is not None and model_run_timestamp <= latest.last_sampled_run_timestamp:
+            continue
+        if latest is not None and math.isclose(
+            latest.elevation, elevation, rel_tol=0.0, abs_tol=0.005
+        ):
+            latest.last_sampled_run_timestamp = model_run_timestamp
+        else:
+            session.add(
+                ModelStationElevation(
+                    prediction_model_id=prediction_model_id,
+                    station_code=code,
+                    elevation=elevation,
+                    first_sampled_run_timestamp=model_run_timestamp,
+                    last_sampled_run_timestamp=model_run_timestamp,
+                )
+            )
 
 
 def delete_model_run_predictions(session: Session, older_than: datetime):
@@ -200,7 +202,7 @@ def get_latest_station_prediction(
             WeatherStationModelPrediction.bias_adjusted_precip_24h,
             WeatherStationModelPrediction.wdir_tgl_10,
             WeatherStationModelPrediction.wind_tgl_10,
-            ModelRunStationElevation.elevation.label("model_elevation"),
+            ModelStationElevation.elevation.label("model_elevation"),
         )
         .join(
             PredictionModelRunTimestamp,
@@ -211,12 +213,8 @@ def get_latest_station_prediction(
             PredictionModel, PredictionModel.id == PredictionModelRunTimestamp.prediction_model_id
         )
         .outerjoin(
-            ModelRunStationElevation,
-            (
-                ModelRunStationElevation.prediction_model_run_timestamp_id
-                == WeatherStationModelPrediction.prediction_model_run_timestamp_id
-            )
-            & (ModelRunStationElevation.station_code == WeatherStationModelPrediction.station_code),
+            ModelStationElevation,
+            _model_elevation_covers_run(WeatherStationModelPrediction.station_code),
         )
         .join(
             latest_predictions_subquery,
@@ -393,19 +391,37 @@ def get_prediction_model(
 
 
 def get_model_runs_pending_elevation(
-    session: Session, model_type: ModelEnum, initialized_since: datetime.datetime
-) -> list[PredictionModelRunTimestamp]:
-    """Return recent complete runs whose elevation processing has not succeeded.
+    session: Session,
+    model_type: ModelEnum,
+    initialized_since: datetime.datetime,
+) -> list[tuple[int, datetime.datetime]]:
+    """Return model IDs and initialization timestamps for runs needing elevation samples.
 
-    Include interpolated runs, but exclude the retired ECMWF grids.
+    Select fully downloaded runs initialized at or after initialized_since, oldest first.
+    Skip runs when any station elevation for that model was sampled from the same
+    initialization or a later one. Missing samples for individual stations do not trigger retries.
+    For ECMWF, only use the 0.1 degree grid.
     """
+    sampled_at_or_after_run = (
+        select(ModelStationElevation.id)
+        .where(
+            ModelStationElevation.prediction_model_id
+            == PredictionModelRunTimestamp.prediction_model_id,
+            ModelStationElevation.last_sampled_run_timestamp
+            >= PredictionModelRunTimestamp.prediction_run_timestamp,
+        )
+        .exists()
+    )
     statement = (
-        select(PredictionModelRunTimestamp)
+        select(
+            PredictionModelRunTimestamp.prediction_model_id,
+            PredictionModelRunTimestamp.prediction_run_timestamp,
+        )
         .join(PredictionModel)
         .where(
             PredictionModel.abbreviation == model_type.value,
             PredictionModelRunTimestamp.complete.is_(True),
-            PredictionModelRunTimestamp.elevation_processed.is_(False),
+            ~sampled_at_or_after_run,
             PredictionModelRunTimestamp.prediction_run_timestamp >= initialized_since,
         )
         .order_by(
@@ -417,7 +433,7 @@ def get_model_runs_pending_elevation(
         statement = statement.where(
             PredictionModel.projection == ProjectionEnum.ECMWF_LATLON_0_1.value
         )
-    return list(session.scalars(statement))
+    return list(session.execute(statement).tuples())
 
 
 def get_prediction_model_run_timestamp_records(

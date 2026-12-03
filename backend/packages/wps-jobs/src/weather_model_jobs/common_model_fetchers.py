@@ -18,7 +18,6 @@ from wps_shared import config
 from wps_shared.db.crud.observations import get_accumulated_precipitation
 from wps_shared.db.crud.weather_models import (
     delete_model_run_predictions,
-    delete_model_run_station_elevations,
     get_model_run_predictions_for_station,
     get_prediction_model_run_timestamp_records,
     get_processed_file_count,
@@ -94,9 +93,6 @@ def apply_data_retention_policy():
         days_to_keep = int(config.get("DATA_RETENTION_THRESHOLD"))
         oldest_to_keep = time_utils.get_utc_now() - timedelta(days=days_to_keep)
         delete_model_run_predictions(session, oldest_to_keep)
-        elevation_days_to_keep = int(config.get("MODEL_ELEVATION_RETENTION_DAYS", 365))
-        elevation_cutoff = time_utils.get_utc_now() - timedelta(days=elevation_days_to_keep)
-        delete_model_run_station_elevations(session, elevation_cutoff)
 
 
 def accumulate_nam_precipitation(
