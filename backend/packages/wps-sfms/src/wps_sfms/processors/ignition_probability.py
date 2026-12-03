@@ -15,7 +15,6 @@ other indices to whole numbers and not check them for nodata. None of that is re
 values are used as stored, and a pixel missing an index its equation reads is nodata.
 """
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -26,11 +25,8 @@ from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.fbp_fuel_types import NATIONAL_FUEL_TYPES
 from wps_sfms.interpolation.common import SFMS_NO_DATA
-from wps_sfms.publish import publish_dataset
 from wps_sfms.raster_dependencies import GriddedRasterDependencies, MultiDatasetContext
-from wps_sfms.raster_output import create_masked_output_dataset, open_bc_mask_dataset
-
-logger = logging.getLogger(__name__)
+from wps_sfms.raster_output import RasterOutput, publish_masked_rasters
 
 FFMC = FWIParameter.FFMC
 DMC = FWIParameter.DMC
@@ -139,16 +135,16 @@ async def publish_ignition_probability(
                 for parameter, dataset in index_datasets.items()
             }
             values = calculate_ignition_probability(fuel, indices)
-            with open_bc_mask_dataset() as mask:
-                with create_masked_output_dataset(
-                    values, fuel_dataset, mask, SFMS_NO_DATA
-                ) as output:
-                    band = output.as_gdal_ds().GetRasterBand(1)
-                    band.SetDescription("wildfire_ignition_probability")
-                    band.SetUnitType("%")
-                    published = await publish_dataset(
-                        s3_client=s3_client, dataset=output, output_key=output_key
+            await publish_masked_rasters(
+                s3_client,
+                fuel_dataset,
+                [
+                    RasterOutput(
+                        values=values,
+                        output_key=output_key,
+                        label="ignition probability",
+                        description="wildfire_ignition_probability",
+                        unit="%",
                     )
-            logger.info(
-                "Stored ignition probability: %s (COG: %s)", published.output_key, published.cog_key
+                ],
             )

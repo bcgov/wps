@@ -25,13 +25,8 @@ def output_mask(mocker: MockerFixture) -> Generator[WPSDataset, None, None]:
         "wps_sfms.processors.foliar_moisture_content.open_bc_mask_dataset",
         side_effect=mask_context,
     )
-    mocker.patch(
-        "wps_sfms.processors.primary_fire_behaviour.open_bc_mask_dataset",
-        side_effect=mask_context,
-    )
-    mocker.patch(
-        "wps_sfms.processors.ignition_probability.open_bc_mask_dataset", side_effect=mask_context
-    )
+    # primary FBP and ignition probability publish through raster_output
+    mocker.patch("wps_sfms.raster_output.open_bc_mask_dataset", side_effect=mask_context)
     yield mask
     mask.close()
 

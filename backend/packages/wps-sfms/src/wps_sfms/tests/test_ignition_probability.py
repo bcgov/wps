@@ -111,9 +111,7 @@ async def test_publish_ignition_probability_stores_the_calculated_raster_with_it
         return SimpleNamespace(output_key=output_key, cog_key=f"{output_key}.cog")
 
     mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
-    mocker.patch(
-        "wps_sfms.processors.ignition_probability.publish_dataset", side_effect=capture_publish
-    )
+    mocker.patch("wps_sfms.raster_output.publish_dataset", side_effect=capture_publish)
     s3_client = SimpleNamespace(all_objects_exist=AsyncMock(return_value=True))
 
     await publish_ignition_probability(

@@ -460,7 +460,7 @@ async def test_processor_publishes_six_outputs_with_values_and_metadata(
     )
     clear_cache = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
     mocker.patch(
-        "wps_sfms.processors.primary_fire_behaviour.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         side_effect=capture_publish,
     )
     calculate = mocker.patch(
@@ -541,7 +541,7 @@ async def test_processor_publish_failure_propagates_and_clears_cache(
     processor = PrimaryFireBehaviourProcessor(TEST_DATETIME)
     input_context = make_dataset_context(datasets)
     mocker.patch(
-        "wps_sfms.processors.primary_fire_behaviour.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         new=AsyncMock(side_effect=RuntimeError("COG generation failed")),
     )
     clear_cache = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
@@ -562,9 +562,7 @@ async def test_processor_rejects_mismatched_grid(mocker: MockerFixture):
     processor = PrimaryFireBehaviourProcessor(TEST_DATETIME)
     input_context = make_dataset_context(datasets)
     mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=False)
-    publish = mocker.patch(
-        "wps_sfms.processors.primary_fire_behaviour.publish_dataset", new=AsyncMock()
-    )
+    publish = mocker.patch("wps_sfms.raster_output.publish_dataset", new=AsyncMock())
 
     with pytest.raises(ValueError, match="does not match the fuel grid"):
         await processor.process(s3_client, input_context, inputs)
