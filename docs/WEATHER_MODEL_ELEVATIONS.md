@@ -17,3 +17,6 @@ and ECMWF from [ECMWF Open Data](https://data.ecmwf.int/forecasts/) and its publ
 Canadian and GFS fields already contain heights in metres or geopotential metres.
 ECMWF geopotential is divided by `9.80665` to obtain geopotential height in metres.
 No vertical datum correction is applied when comparing model and station elevations.
+
+Matching elevations for a station and model share an interval of model initialization times.
+Morecast returns null when a run falls outside the station's stored intervals for that model.
