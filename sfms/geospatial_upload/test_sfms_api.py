@@ -319,7 +319,7 @@ class ScriptTests(unittest.TestCase):
 
     def prepare(self, arcpy, download):
         with patched(sfms_api, "download_daily_rasters", download):
-            return self.execute("CopySFMSTIFstofGDB_API.py", arcpy)
+            return self.execute("copy_sfms_tifs_to_fgdb_api.py", arcpy)
 
     def test_loader_uses_configured_sde_prefix(self):
         custom_config = dict(
@@ -327,7 +327,7 @@ class ScriptTests(unittest.TestCase):
         )
         arcpy = FakeArcPy()
         with patched(self, "load_config", lambda path: custom_config):
-            self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+            self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         targets = [args[0] for name, args in arcpy.events if name == "TruncateTable_management"]
         self.assertEqual(
             targets,
@@ -344,7 +344,7 @@ class ScriptTests(unittest.TestCase):
         arcpy = FakeArcPy()
         with patched(self, "load_config", invalid_config):
             with self.assertRaises(ValueError):
-                self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+                self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         self.assertEqual(arcpy.events, [])
 
     def test_downloads_precede_gdb_changes_and_projection_arguments_match(self):
@@ -414,7 +414,7 @@ class ScriptTests(unittest.TestCase):
 
     def test_missing_raster_clears_outputs_and_continues(self):
         arcpy = FakeArcPy(missing="TEMP_20261105")
-        self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         self.assertEqual(sum(name == "TruncateTable_management" for name, args in arcpy.events), 5)
         self.assertEqual(sum(name == "Delete_management" for name, args in arcpy.events), 5)
         appends = [args for name, args in arcpy.events if name == "Append_management"]
@@ -423,7 +423,7 @@ class ScriptTests(unittest.TestCase):
 
     def test_missing_sde_target_skips_append_but_exports_shapefile(self):
         arcpy = FakeArcPy(missing="SFMS_TEMPERATURE")
-        self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         self.assertEqual(sum(name == "Append_management" for name, args in arcpy.events), 4)
         self.assertEqual(sum(name == "Project_management" for name, args in arcpy.events), 5)
 
@@ -441,7 +441,7 @@ class ScriptTests(unittest.TestCase):
         arcpy = FakeArcPy()
         original_exists = arcpy.Exists
         arcpy.Exists = lambda path: original_exists(path) and not path.endswith("_20261105")
-        self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         self.assertEqual(sum(name == "TruncateTable_management" for name, args in arcpy.events), 5)
         self.assertEqual(sum(name == "Delete_management" for name, args in arcpy.events), 5)
         self.assertFalse(
@@ -453,7 +453,7 @@ class ScriptTests(unittest.TestCase):
 
     def test_loader_preserves_processing_settings_and_limits_publication(self):
         arcpy = FakeArcPy()
-        result = self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        result = self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         events = arcpy.events
         truncations = [args[0] for name, args in events if name == "TruncateTable_management"]
         self.assertEqual(
@@ -493,7 +493,7 @@ class ScriptTests(unittest.TestCase):
 
     def test_disabled_layers_are_not_checked_or_published(self):
         arcpy = FakeArcPy()
-        self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+        self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         targets = [
             args[0].rsplit("\\", 1)[-1]
             for name, args in arcpy.events
@@ -526,7 +526,7 @@ class ScriptTests(unittest.TestCase):
 
         with patched(sfms_api, "DAILY_LAYERS", (entry,)):
             self.prepare(arcpy, download)
-            self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+            self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         projections = [args for name, args in arcpy.events if name == "ProjectRaster_management"]
         self.assertEqual(len(projections), 1)
         self.assertTrue(projections[0][1].endswith("FS_20261105"))
@@ -543,7 +543,7 @@ class ScriptTests(unittest.TestCase):
         ):
             arcpy = FakeArcPy(failure=failure)
             with self.assertRaises(RuntimeError):
-                self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+                self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
             self.assertEqual(
                 sum(name == "TruncateTable_management" for name, args in arcpy.events), 1
             )
@@ -552,7 +552,7 @@ class ScriptTests(unittest.TestCase):
     def test_append_failure_leaves_shapefiles_cleared(self):
         arcpy = FakeArcPy(failure="Append_management")
         with self.assertRaises(RuntimeError):
-            self.execute("Create_DailyFeatureClassesAndLoadSDE_API.py", arcpy)
+            self.execute("create_daily_feature_classes_and_load_sde_api.py", arcpy)
         self.assertEqual(sum(name == "Delete_management" for name, args in arcpy.events), 5)
 
 
