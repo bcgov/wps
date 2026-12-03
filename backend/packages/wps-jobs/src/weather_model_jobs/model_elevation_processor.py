@@ -104,7 +104,7 @@ class ModelElevationProcessor:
         unavailable_count = len(missing_sample_codes)
         logger.info(
             "Station elevations processed model=%s initialization=%s "
-            "stored=%s unavailable=%s elapsed_seconds=%.2f",
+            "sampled=%s unavailable=%s elapsed_seconds=%.2f",
             model,
             model_run_timestamp.isoformat(),
             len(self.stations) - unavailable_count,

@@ -96,7 +96,7 @@ def get_model_run_predictions_for_station(
 
 
 def _model_elevation_covers_run(station_code: SQLColumnExpression[int]) -> ColumnElement[bool]:
-    """Use the same inclusive initialization bounds for readers and retries."""
+    """Match a station's model elevation interval to a forecast's model initialization."""
     return and_(
         ModelStationElevation.prediction_model_id
         == PredictionModelRunTimestamp.prediction_model_id,
@@ -118,37 +118,46 @@ def store_model_station_elevations(
 
     Ignore samples at or before the latest stored sample. Historical gaps are not repaired.
     """
-    samples = {code: round(value, 2) for code, value in elevations.items() if value is not None}
-    if not samples:
+    sampled_elevations = {
+        station_code: round(value, 2)
+        for station_code, value in elevations.items()
+        if value is not None
+    }
+    if not sampled_elevations:
         return
+
     statement = (
         select(ModelStationElevation)
         .where(
             ModelStationElevation.prediction_model_id == prediction_model_id,
-            ModelStationElevation.station_code.in_(samples),
+            ModelStationElevation.station_code.in_(sampled_elevations),
         )
         .order_by(ModelStationElevation.last_sampled_run_timestamp)
     )
     # ascending order leaves the latest interval for each station in the lookup
     latest_by_station = {row.station_code: row for row in session.scalars(statement)}
-    for code, elevation in sorted(samples.items()):
-        latest = latest_by_station.get(code)
-        if latest is not None and model_run_timestamp <= latest.last_sampled_run_timestamp:
-            continue
-        if latest is not None and math.isclose(
-            latest.elevation, elevation, rel_tol=0.0, abs_tol=0.005
-        ):
-            latest.last_sampled_run_timestamp = model_run_timestamp
-        else:
-            session.add(
-                ModelStationElevation(
-                    prediction_model_id=prediction_model_id,
-                    station_code=code,
-                    elevation=elevation,
-                    first_sampled_run_timestamp=model_run_timestamp,
-                    last_sampled_run_timestamp=model_run_timestamp,
-                )
+
+    for station_code, elevation in sorted(sampled_elevations.items()):
+        latest_interval = latest_by_station.get(station_code)
+        if latest_interval is not None:
+            # preserve existing intervals for repeated or older runs
+            if model_run_timestamp <= latest_interval.last_sampled_run_timestamp:
+                continue
+
+            # use half the stored 0.01 m precision to allow for float noise
+            if math.isclose(latest_interval.elevation, elevation, rel_tol=0.0, abs_tol=0.005):
+                latest_interval.last_sampled_run_timestamp = model_run_timestamp
+                continue
+
+        session.add(
+            ModelStationElevation(
+                prediction_model_id=prediction_model_id,
+                station_code=station_code,
+                elevation=elevation,
+                first_sampled_run_timestamp=model_run_timestamp,
+                last_sampled_run_timestamp=model_run_timestamp,
             )
+        )
 
 
 def delete_model_run_predictions(session: Session, older_than: datetime):
