@@ -151,16 +151,7 @@ describe('getSFMSNGRasterColourExpression', () => {
     expect(expr[2]).toEqual([0, 0, 0, 0])
   })
 
-  it.each([
-    'sfc',
-    'tfc',
-    'cfb',
-    'hfi',
-    'ros',
-    'fmc',
-    'fire_area_30min',
-    'ignition_probability'
-  ] as const)(
+  it.each(['sfc', 'tfc', 'cfb', 'hfi', 'ros', 'fmc', 'fire_area_30min', 'ignition_probability'] as const)(
     'should label Non-fuel/Water from the fuel band before %s values',
     rasterType => {
       const expr = getSFMSNGRasterColourExpression(rasterType)
