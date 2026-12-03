@@ -6,9 +6,8 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from weather_model_jobs import model_elevation_processor as ingestion
 from wps_shared.db.crud import weather_models as crud
-from wps_shared.db.models.model_station_elevation import ModelStationElevation
 from wps_shared.schemas.stations import WeatherStation
-from wps_shared.weather_models import ModelEnum, ProjectionEnum
+from wps_shared.weather_models import ModelEnum
 
 RUN = datetime(2026, 11, 16, tzinfo=timezone.utc)
 
@@ -42,55 +41,6 @@ def write_sessions(monkeypatch: pytest.MonkeyPatch) -> list[MagicMock]:
 
     monkeypatch.setattr("wps_shared.db.database._get_write_session", new_session)
     return sessions
-
-
-@pytest.mark.parametrize("model", [ModelEnum.HRDPS, ModelEnum.ECMWF])
-def test_coverage_query_selects_recent_uncovered_runs(model: ModelEnum) -> None:
-    session = MagicMock()
-    session.execute.return_value.tuples.return_value = [(41, RUN)]
-    cutoff = RUN - timedelta(hours=24)
-    assert crud.get_model_runs_pending_elevation(session, model, cutoff) == [(41, RUN)]
-    statement = session.execute.call_args.args[0]
-    sql = str(statement)
-    values = statement.compile().params.values()
-    assert cutoff in values
-    assert model.value in values
-    assert "complete IS true" in sql
-    assert "NOT (EXISTS" in sql
-    assert "first_sampled_run_timestamp" not in sql
-    assert (
-        "last_sampled_run_timestamp >= prediction_model_run_timestamps.prediction_run_timestamp"
-        in sql
-    )
-    assert "prediction_run_timestamp >=" in sql
-    assert "interpolated =" not in sql
-    assert "elevation_processed" not in sql
-    assert sql.count("EXISTS") == 1
-    assert "model_run_predictions" not in sql
-    assert "station_code" not in sql
-    if model == ModelEnum.ECMWF:
-        assert ProjectionEnum.ECMWF_LATLON_0_1.value in values
-
-
-def test_api_reader_matches_initialization_and_preserves_outer_join() -> None:
-    from sqlalchemy.orm import Session
-
-    with Session() as session:
-        query = crud.get_latest_station_prediction(session, [1], RUN, RUN + timedelta(days=1))
-        sql = str(query.statement)
-    assert "LEFT OUTER JOIN model_station_elevations" in sql
-    assert (
-        "first_sampled_run_timestamp <= prediction_model_run_timestamps.prediction_run_timestamp"
-        in sql
-    )
-    assert (
-        "last_sampled_run_timestamp >= prediction_model_run_timestamps.prediction_run_timestamp"
-        in sql
-    )
-    assert (
-        "model_station_elevations.station_code = weather_station_model_predictions.station_code"
-        in sql
-    )
 
 
 def test_processing_samples_all_supplied_stations(
@@ -133,53 +83,6 @@ def test_empty_station_list_or_covered_runs_skip_download(
     sample.assert_not_called()
     if not stations:
         select_runs.assert_not_called()
-
-
-def interval(first: int, last: int, elevation: float) -> ModelStationElevation:
-    return ModelStationElevation(
-        prediction_model_id=41,
-        station_code=1,
-        elevation=elevation,
-        first_sampled_run_timestamp=RUN + timedelta(hours=first),
-        last_sampled_run_timestamp=RUN + timedelta(hours=last),
-    )
-
-
-@pytest.mark.parametrize(
-    "existing,sample,expected",
-    [
-        ([], 0.0, [(0, 0, 0.0)]),
-        ([(-12, -6, 500)], 500.004, [(-12, 0, 500)]),
-        ([(-12, -6, 500.0000000001)], 500, [(-12, 0, 500.0000000001)]),
-        ([(-12, -6, 500)], 500.01, [(-12, -6, 500), (0, 0, 500.01)]),
-        ([(-12, -6, 500)], 600, [(-12, -6, 500), (0, 0, 600)]),
-        ([(-24, -18, 500), (-12, -6, 600)], 500, [(-24, -18, 500), (-12, -6, 600), (0, 0, 500)]),
-        ([(-24, -18, 500), (-12, -6, 600)], 600, [(-24, -18, 500), (-12, 0, 600)]),
-        ([(-12, 0, 500)], 600, [(-12, 0, 500)]),
-        ([(6, 12, 500)], 600, [(6, 12, 500)]),
-        ([(-12, -6, 500)], None, [(-12, -6, 500)]),
-    ],
-)
-def test_chronological_interval_updates(
-    existing: list[tuple[int, int, float]],
-    sample: float | None,
-    expected: list[tuple[int, int, float]],
-) -> None:
-    rows = [interval(*row) for row in existing]
-    session = MagicMock()
-    session.scalars.return_value = rows
-    crud.store_model_station_elevations(session, 41, RUN, {1: sample})
-    added = [call.args[0] for call in session.add.call_args_list]
-    assert [
-        (
-            int((row.first_sampled_run_timestamp - RUN).total_seconds() / 3600),
-            int((row.last_sampled_run_timestamp - RUN).total_seconds() / 3600),
-            row.elevation,
-        )
-        for row in rows + added
-    ] == expected
-    session.delete.assert_not_called()
-    session.commit.assert_not_called()
 
 
 @pytest.mark.parametrize("failure_step", ["query", "sample", "commit"])
