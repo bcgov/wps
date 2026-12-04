@@ -64,11 +64,22 @@ services:
     command: -js # JetStream is required
     ports: ["4222:4222"]
 
-  # The same image prod runs (root Dockerfile on the wps-api-base image).
+  # The API base image, built here from source instead of pulled from GHCR.
+  api-base:
+    build:
+      context: openshift/wps-api-base/docker
+    image: wps-api-base:local
+    container_name: api-base
+    command: "true" # build-only: nothing to run
+    restart: "no"
+
+  # The same image prod runs (root Dockerfile), on the locally built base above.
   migrations:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        DOCKER_IMAGE: wps-api-base:local
     image: wps-api
     container_name: migrations
     # Wait for Postgres to accept TCP connections, then migrate (no healthcheck: see below).
@@ -79,7 +90,11 @@ services:
     environment: *api-vars # wins over env_file
     # No healthchecks in this file: podman can't exec into compose-created containers on some
     # hosts, which would hang `up`.
-    depends_on: [database]
+    depends_on:
+      database:
+        condition: service_started
+      api-base: # build order: the base image must exist before this one builds
+        condition: service_completed_successfully
 
   api:
     image: wps-api
