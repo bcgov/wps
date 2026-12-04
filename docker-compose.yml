@@ -51,6 +51,10 @@ services:
       POSTGRES_USER: *POSTGRES_USER
       POSTGRES_PASSWORD: *POSTGRES_PASSWORD
       POSTGRES_DB: *POSTGRES_DATABASE
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", *POSTGRES_USER, "-d", *POSTGRES_DATABASE]
+      interval: 5s
+      retries: 20
     ports: ["5432:5432"]
 
   redis:
@@ -76,10 +80,9 @@ services:
       - path: .env
         required: false
     environment: *api-vars # wins over env_file
-    # No healthchecks in this file: podman can't exec into compose-created containers on some
-    # hosts, which would hang `up`. So retry until the database accepts connections instead.
-    restart: on-failure
-    depends_on: [database]
+    depends_on:
+      database:
+        condition: service_healthy
 
   api:
     image: wps-api
@@ -90,6 +93,11 @@ services:
         required: false
     environment: *api-vars # wins over env_file
     ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/ready"]
+      interval: 10s
+      retries: 12
+      start_period: 30s
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -119,4 +127,11 @@ services:
       VITE_SENTRY_ENV: development
     ports: ["3000:3000"]
     volumes: ["./web:/app:z", "/app/node_modules"] # :z for SELinux hosts
-    depends_on: [api]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000"]
+      interval: 10s
+      retries: 30
+      start_period: 60s
+    depends_on:
+      api:
+        condition: service_healthy
