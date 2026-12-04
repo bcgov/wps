@@ -13,9 +13,8 @@ Wildfire Predictive Services to support decision making in prevention, preparedn
 
 ### Dependencies
 
-> **Note:** Docker Compose and the VS Code dev container are **currently
-> unsupported**. Native setup is the recommended (and supported) way to run the
-> project locally.
+> **Note:** The VS Code dev container is **currently unsupported**. Docker Compose
+> works (see below); native setup is the other supported way to run the project locally.
 
 Run the backend and front end natively — see the per-component setup docs:
 
@@ -25,8 +24,7 @@ Run the backend and front end natively — see the per-component setup docs:
 
 ### Installing
 
-Native setup is the recommended and supported path. The Docker Compose and dev
-container flows further down are **currently unsupported** and may be out of date.
+Compose is the quickest way to a running stack; native setup is better for day-to-day backend work.
 
 #### Running the api (native — recommended)
 
@@ -36,13 +34,13 @@ Refer to [backend/packages/wps-api/README.md](backend/packages/wps-api/README.md
 
 Refer to [web/README.md](web/README.md)
 
-#### Running the application locally in docker (currently unsupported)
+#### Running the application locally with Compose
 
-1. Create `web/.env` using `web/apps/wps-web/.env.example` as a sample.
-2. Create `backend/packages/wps-api/src/app/.env.docker` using the repo-root `.env.example` as a sample.
-3. Run `docker compose build` and then `docker compose up`
-4. Open [http://localhost:8080](http://localhost:8080) to view the front end served up from a static folder by the python api.
-5. Open [http://localhost:3000](http://localhost:3000) to view the front end served up in developer mode by node.
+1. Run `docker compose up --build` (or `podman compose up --build`). No env file is needed: `docker-compose.yml` carries non-secret local defaults. The first start builds the API image and migrates a fresh database, so give it a few minutes; the API restarts itself until Postgres accepts connections.
+2. Open [http://localhost:3000](http://localhost:3000) for the front end (Vite dev server) and [http://localhost:8080/api/docs](http://localhost:8080/api/docs) for the API.
+3. Optional: to use real credentials (WF1, object store, ...), put them in a git-ignored `.env` in the repo root. Compose loads it when present, and the same file works for native runs. Service hostnames and ports inside the stack are fixed by `docker-compose.yml`.
+
+The API image is the same one deployed to OpenShift (root `Dockerfile`). Changes to API code need `docker compose up --build api`.
 
 #### Developing the application in a dev container, using vscode (currently unsupported)
 
