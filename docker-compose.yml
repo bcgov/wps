@@ -71,14 +71,14 @@ services:
       dockerfile: Dockerfile
     image: wps-api
     container_name: migrations
-    command: sh -c "PYTHONPATH=. alembic upgrade head"
+    # Wait for Postgres to accept TCP connections, then migrate (no healthcheck: see below).
+    command: bash -c "until (echo > /dev/tcp/database/5432) 2>/dev/null; do sleep 1; done; PYTHONPATH=. alembic upgrade head"
     env_file:
       - path: .env
         required: false
     environment: *api-vars # wins over env_file
     # No healthchecks in this file: podman can't exec into compose-created containers on some
-    # hosts, which would hang `up`. So retry until the database accepts connections instead.
-    restart: on-failure
+    # hosts, which would hang `up`.
     depends_on: [database]
 
   api:
