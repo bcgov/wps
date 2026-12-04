@@ -1,67 +1,122 @@
-version: "3.7"
-volumes:
-  # Create volumes for docker to store stuff in that doesn't clash with local!
-  node_modules:
-  static:
-  python_cache:
+# Local development stack: `docker compose up --build` (or `podman compose up --build`).
+# No env file is needed; every value is a non-secret local default.
+#
+# Optional: put real credentials (WF1, object store, ...) in a git-ignored root `.env`. Compose
+# loads it when present (same file as native runs). Values that only make sense inside this
+# stack (service hostnames, ports, REDIS_PASSWORD, CLASSPATH) are fixed below and win over `.env`.
+
+# Reusable vars
+x-var:
+  - &POSTGRES_USER wps
+  - &POSTGRES_PASSWORD wps
+  - &POSTGRES_DATABASE wps
+  - &node-image node:26-alpine # keep in step with web/apps/wps-web/Dockerfile
+
+# Reusable envars for the api and migrations
+x-api-vars: &api-vars
+  ORIGINS: "${ORIGINS:-http://localhost http://localhost:3000 http://127.0.0.1 http://127.0.0.1:3000}"
+  HOSTNAME: "${HOSTNAME:-localhost}"
+  WFWX_AUTH_URL: "${WFWX_AUTH_URL:-https://somewhere}"
+  WFWX_BASE_URL: "${WFWX_BASE_URL:-https://somewhere}"
+  WFWX_USER: "${WFWX_USER:-someuser}"
+  WFWX_SECRET: "${WFWX_SECRET:-somesecret}"
+  WFWX_MAX_PAGE_SIZE: "${WFWX_MAX_PAGE_SIZE:-1000}"
+  KEYCLOAK_PUBLIC_KEY: "${KEYCLOAK_PUBLIC_KEY:-thisispublickey}"
+  KEYCLOAK_CLIENT: "${KEYCLOAK_CLIENT:-client}"
+  STATUS_CHECKER_SECRET: "${STATUS_CHECKER_SECRET:-somesecret}"
+  SFMS_SECRET: "${SFMS_SECRET:-somesecret}"
+  AUTO_MAKE_FIXTURES: "False"
+  NATS_STREAM_PREFIX: local
+  # Fixed for this stack
+  POSTGRES_WRITE_HOST: database
+  POSTGRES_READ_HOST: database
+  POSTGRES_PORT: "5432"
+  POSTGRES_WRITE_USER: *POSTGRES_USER
+  POSTGRES_READ_USER: *POSTGRES_USER # the local db has a single role
+  POSTGRES_PASSWORD: *POSTGRES_PASSWORD
+  POSTGRES_DATABASE: *POSTGRES_DATABASE
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_USE: "True"
+  REDIS_PASSWORD: "" # the redis container has no password
+  NATS_SERVER: nats
+  CLASSPATH: /app/libs/REDapp_Lib.jar:/app/libs/WTime.jar:/app/libs/hss-java.jar
+  PYTHONPYCACHEPREFIX: python_cache
+
 services:
-  api:
-    build:
-      context: backend
-      dockerfile: packages/wps-api/Dockerfile
-    env_file:
-      - ./backend/packages/wps-api/src/app/.env.docker
+  database:
+    image: postgis/postgis:16-3.5 # prod is Crunchy Postgres 16 + PostGIS (openshift/templates/crunchy.yaml)
+    container_name: database
     environment:
-      - PYTHONPYCACHEPREFIX=python_cache
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./backend:/app:delegated
-      - static:/app/static # point to docker volume for static files
-      - python_cache:/app/python_cache
-    networks:
-      - wps_network
-    command: bash -c "PYTHONPATH=. uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --reload --port 8080"
+      POSTGRES_USER: *POSTGRES_USER
+      POSTGRES_PASSWORD: *POSTGRES_PASSWORD
+      POSTGRES_DB: *POSTGRES_DATABASE
+    ports: ["5432:5432"]
+
   redis:
     image: redis
-    ports:
-      - "6379:6379"
-    networks:
-      - wps_network
+    container_name: redis
+    ports: ["6379:6379"]
+
   nats:
-    image: nats
-    # we need to run nats with jetstream
-    command: -js
-    ports:
-      - 4222:4222
-    networks:
-      - wps_network
-  # Application's local database container & service
-  db:
-    image: postgis/postgis
-    hostname: db
-    ports:
-      - 5432:5432
-    environment:
-      - POSTGRES_USER=wps
-      - POSTGRES_PASSWORD=wps
-      - POSTGRES_DB=wps
-      - POSTGRES_HOST_AUTH_METHOD="trust"
-    networks:
-      - wps_network
-  web:
+    image: nats:2.9.0-alpine # same version as prod (openshift/templates/nats.yaml)
+    container_name: nats
+    command: -js # JetStream is required
+    ports: ["4222:4222"]
+
+  # The same image prod runs (root Dockerfile on the wps-api-base image).
+  migrations:
     build:
-      context: web
+      context: .
       dockerfile: Dockerfile
+    image: wps-api
+    container_name: migrations
+    command: sh -c "PYTHONPATH=. alembic upgrade head"
     env_file:
-      - web/.env
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./web:/app:delegated # Volume optimizations https://engageinteractive.co.uk/blog/making-docker-faster-on-mac
-      - node_modules:/app/node_modules/ # point to docker volume for node_modules
-      - static:/app/build # point to docker volume for static output
-    command: bash -c "yarn run build & yarn run start"
-networks:
-  wps_network:
-    driver: bridge
+      - path: .env
+        required: false
+    environment: *api-vars # wins over env_file
+    # No healthchecks in this file: podman can't exec into compose-created containers on some
+    # hosts, which would hang `up`. So retry until the database accepts connections instead.
+    restart: on-failure
+    depends_on: [database]
+
+  api:
+    image: wps-api
+    container_name: api
+    # start.sh re-runs alembic (a no-op after `migrations`), then gunicorn.
+    env_file:
+      - path: .env
+        required: false
+    environment: *api-vars # wins over env_file
+    ports: ["8080:8080"]
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      nats:
+        condition: service_started
+
+  # Vite dev server with hot reload. Prod serves the static build via Dockerfile.web (nginx).
+  web:
+    image: *node-image
+    container_name: web
+    working_dir: /app
+    # Node 26 no longer bundles corepack (see web/apps/wps-web/Dockerfile).
+    entrypoint: >
+      sh -c "npm install --global --ignore-scripts corepack &&
+      corepack enable &&
+      yarn install --immutable &&
+      yarn workspace @wps/wps-web dev --host 0.0.0.0"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8080/api
+      VITE_HIDE_DISCLAIMER: "true"
+      VITE_KEYCLOAK_AUTH_URL: https://dev.loginproxy.gov.bc.ca/auth
+      VITE_KEYCLOAK_REALM: standard
+      VITE_KEYCLOAK_CLIENT: wps-web
+      VITE_PMTILES_BUCKET: https://nrs.objectstore.gov.bc.ca/gpdqha/psu/pmtiles/
+      VITE_SENTRY_ENV: development
+    ports: ["3000:3000"]
+    volumes: ["./web:/app:z", "/app/node_modules"] # :z for SELinux hosts
+    depends_on: [api]
