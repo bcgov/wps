@@ -85,7 +85,7 @@ def test_an_equation_listed_before_its_inputs_are_calculated_is_rejected():
         FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
     )
 
-    with pytest.raises(ValueError, match=r"fwi reads \['isi'\] before they're calculated"):
+    with pytest.raises(ValueError, match="fwi reads isi before it's calculated"):
         FWIGraph(HOURLY_CADENCE, fwi_before_isi, daily_seeds=(FWIParameter.BUI,))
 
 
@@ -94,6 +94,16 @@ def test_an_index_reading_its_previous_value_needs_a_station_reset():
 
     with pytest.raises(ValueError, match="ffmc reads its previous value but has no station reset"):
         FWIGraph(DAILY_CADENCE, ffmc_without_reset)
+
+
+def test_an_equation_can_only_read_its_own_previous_value():
+    class ISIFromThePreviousFFMC(ISICalculator):
+        previous_step_inputs = (FWIParameter.FFMC,)
+
+    isi = (FWINode(ISIFromThePreviousFFMC(), SFMSRunLogJobName.ISI_CALCULATION),)
+
+    with pytest.raises(ValueError, match="isi can only read its own previous value, not ffmc"):
+        FWIGraph(HOURLY_CADENCE, isi)
 
 
 def test_each_index_has_one_equation():
@@ -106,7 +116,7 @@ def test_each_index_has_one_equation():
 @pytest.mark.parametrize(
     "daily_seeds,error",
     [
-        ((), r"fwi reads \['bui'\] before they're calculated"),
+        ((), "fwi reads bui before it's calculated"),
         ((FWIParameter.BUI, FWIParameter.DMC), r"No equation reads daily seeds \['dmc'\]"),
     ],
     ids=["undeclared", "declared but not read"],

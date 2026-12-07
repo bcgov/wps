@@ -71,7 +71,14 @@ class FWICalculator(ABC):
 
     fwi_param: FWIParameter
     inputs: tuple[FWIInput, ...]
-    """The rasters the formula reads. The output is written on the grid of the first one."""
+    """The same step's rasters the formula reads: ISI reads the FFMC just calculated."""
+    previous_step_inputs: tuple[FWIParameter, ...] = ()
+    """The previous step's rasters the formula reads: FFMC reads the previous step's FFMC."""
+
+    @property
+    def all_inputs(self) -> tuple[FWIInput, ...]:
+        """Every raster the formula reads. The output is written on the grid of the first one."""
+        return self.previous_step_inputs + self.inputs
 
     @abstractmethod
     def compute(self, values: ValidPixels) -> np.ndarray:
@@ -79,12 +86,14 @@ class FWICalculator(ABC):
 
     @property
     def required_index_params(self) -> tuple[FWIParameter, ...]:
-        return tuple(param for param in self.inputs if isinstance(param, FWIParameter))
+        return tuple(param for param in self.all_inputs if isinstance(param, FWIParameter))
 
     @property
     def required_weather_params(self) -> tuple[SFMSInterpolatedWeatherParameter, ...]:
         return tuple(
-            param for param in self.inputs if isinstance(param, SFMSInterpolatedWeatherParameter)
+            param
+            for param in self.all_inputs
+            if isinstance(param, SFMSInterpolatedWeatherParameter)
         )
 
     def calculate(self, datasets: Mapping[FWIInput, WPSDataset], when: datetime) -> np.ndarray:
@@ -95,10 +104,10 @@ class FWICalculator(ABC):
         :param when: UTC datetime being calculated, which gives the month
         :return: The index values, on the grid of the first input
         """
-        reference = datasets[self.inputs[0]]
-        values = ValidPixels({param: datasets[param] for param in self.inputs}, reference, when)
+        reference = datasets[self.all_inputs[0]]
+        values = ValidPixels({param: datasets[param] for param in self.all_inputs}, reference, when)
 
-        output = np.full(values.mask.shape, SFMS_NO_DATA, dtype=values[self.inputs[0]].dtype)
+        output = np.full(values.mask.shape, SFMS_NO_DATA, dtype=values[self.all_inputs[0]].dtype)
         start = perf_counter()
         output[values.mask] = self.compute(values)
         logger.info("%f seconds to calculate %s", perf_counter() - start, self.fwi_param.value)
@@ -109,7 +118,8 @@ class FFMCCalculator(FWICalculator):
     """Daily FFMC, from the previous day's FFMC."""
 
     fwi_param = FFMC
-    inputs = (FFMC, TEMP, RH, WIND_SPEED, PRECIP)
+    previous_step_inputs = (FFMC,)
+    inputs = (TEMP, RH, WIND_SPEED, PRECIP)
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         return vectorized_ffmc(
@@ -121,7 +131,8 @@ class HourlyFFMCCalculator(FWICalculator):
     """Hourly FFMC, from the previous hour's FFMC (Van Wagner's hourly method)."""
 
     fwi_param = FFMC
-    inputs = (FFMC, TEMP, RH, WIND_SPEED, PRECIP)
+    previous_step_inputs = (FFMC,)
+    inputs = (TEMP, RH, WIND_SPEED, PRECIP)
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         hours_since_previous = 1.0
@@ -142,7 +153,8 @@ class DMCCalculator(FWICalculator):
     """DMC, from the previous day's DMC."""
 
     fwi_param = DMC
-    inputs = (DMC, TEMP, RH, PRECIP)
+    previous_step_inputs = (DMC,)
+    inputs = (TEMP, RH, PRECIP)
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         return vectorized_dmc(
@@ -160,7 +172,8 @@ class DCCalculator(FWICalculator):
     """DC, from the previous day's DC."""
 
     fwi_param = DC
-    inputs = (DC, TEMP, RH, PRECIP)
+    previous_step_inputs = (DC,)
+    inputs = (TEMP, RH, PRECIP)
 
     def compute(self, values: ValidPixels) -> np.ndarray:
         return vectorized_dc(

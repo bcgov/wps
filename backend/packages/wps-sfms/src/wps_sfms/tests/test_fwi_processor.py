@@ -227,7 +227,7 @@ async def test_fwi_processor_missing_input_rasters(mocker: MockerFixture, calcul
     processor = FWIProcessor(TEST_DATETIME)
     fwi_inputs = make_fwi_inputs(fwi_param)
 
-    _, mock_input_dataset_context = create_mock_input_dataset_context(len(calculator.inputs))
+    _, mock_input_dataset_context = create_mock_input_dataset_context(len(calculator.all_inputs))
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=False))

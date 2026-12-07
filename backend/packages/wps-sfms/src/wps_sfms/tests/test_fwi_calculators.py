@@ -89,7 +89,7 @@ def uniform_datasets(calculator: FWICalculator, **overrides):
     fills.update({param: overrides[param.name] for param in fills if param.name in overrides})
     return {
         param: create_test_wps_dataset(param.value, np.full((2, 2), fills[param], dtype=np.float32))
-        for param in calculator.inputs
+        for param in calculator.all_inputs
     }
 
 
@@ -127,11 +127,11 @@ ORACLES = [
 
 @pytest.mark.parametrize("calculator,oracle", ORACLES, ids=[calculator_id(c) for c, _ in ORACLES])
 def test_matches_cffdrs_at_every_pixel(calculator: FWICalculator, oracle):
-    values = {param: random_values(param) for param in calculator.inputs}
+    values = {param: random_values(param) for param in calculator.all_inputs}
     datasets = {
         param: create_test_wps_dataset(param.value, array) for param, array in values.items()
     }
-    values["latitude"] = datasets[calculator.inputs[0]].generate_latitude_array()
+    values["latitude"] = datasets[calculator.all_inputs[0]].generate_latitude_array()
 
     output = calculator.calculate(datasets, WHEN)
 
@@ -141,7 +141,7 @@ def test_matches_cffdrs_at_every_pixel(calculator: FWICalculator, oracle):
 
 
 NODATA_CASES = [
-    (calculator, param) for calculator in ALL_CALCULATORS for param in calculator.inputs
+    (calculator, param) for calculator in ALL_CALCULATORS for param in calculator.all_inputs
 ]
 
 
@@ -181,7 +181,7 @@ def test_output_is_on_the_first_inputs_grid(calculator: FWICalculator):
 
     output = calculator.calculate(datasets, WHEN)
 
-    assert output.shape == datasets[calculator.inputs[0]].as_gdal_ds().ReadAsArray().shape
+    assert output.shape == datasets[calculator.all_inputs[0]].as_gdal_ds().ReadAsArray().shape
     assert output.dtype == np.float32
 
 
@@ -241,6 +241,23 @@ def test_required_params_split_inputs_by_kind(calculator, index_params, weather_
     assert calculator.required_weather_params == weather_params
 
 
+@pytest.mark.parametrize(
+    "calculator,previous_step_inputs",
+    [
+        (FFMCCalculator(), (FFMC,)),
+        (HourlyFFMCCalculator(), (FFMC,)),
+        (DMCCalculator(), (DMC,)),
+        (DCCalculator(), (DC,)),
+        (ISICalculator(), ()),
+        (BUICalculator(), ()),
+        (FWIFinalCalculator(), ()),
+    ],
+    ids=lambda x: calculator_id(x) if isinstance(x, FWICalculator) else "",
+)
+def test_only_the_moisture_codes_read_their_previous_value(calculator, previous_step_inputs):
+    assert calculator.previous_step_inputs == previous_step_inputs
+
+
 class TestValidPixels:
     @staticmethod
     def pixels(**arrays) -> ValidPixels:
@@ -278,7 +295,7 @@ class TestValidPixels:
             param: create_test_wps_dataset(
                 param.value, np.full((2, 2), TEST_INPUT_NODATA, dtype=np.float32)
             )
-            for param in calculator.inputs
+            for param in calculator.all_inputs
         }
 
         output = calculator.calculate(datasets, WHEN)

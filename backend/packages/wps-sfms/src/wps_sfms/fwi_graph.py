@@ -83,7 +83,7 @@ class FWINode:
     @property
     def reads_previous_value(self) -> bool:
         """Whether the equation reads its own value at the previous step."""
-        return self.fwi_param in self.equation.required_index_params
+        return self.fwi_param in self.equation.previous_step_inputs
 
 
 @dataclass(frozen=True)
@@ -183,27 +183,38 @@ class FWIGraph:
         outputs = [node.fwi_param for node in self.nodes]
         if len(set(outputs)) != len(outputs):
             raise ValueError(f"Each index needs exactly one equation: {outputs}")
-        # the nodes run in the order listed, so each input must be a daily seed, the equation's
-        # own previous value, or calculated by an earlier node
+        # the nodes run in the order listed, so each input must be the equation's own previous
+        # value, a daily seed, or calculated by an earlier node
         for position, node in enumerate(self.nodes):
+            output_index = node.fwi_param
+            # an equation can only read the previous value of the index it calculates (FFMC reads
+            # the previous FFMC), so previous_step_inputs is either empty or just its own index
+            other_previous_indices = [
+                param for param in node.equation.previous_step_inputs if param != output_index
+            ]
+            if other_previous_indices:
+                raise ValueError(
+                    f"{output_index.value} can only read its own previous value, not "
+                    f"{', '.join(param.value for param in other_previous_indices)}"
+                )
             if node.reads_previous_value and node.reset is None:
                 raise ValueError(
-                    f"{node.fwi_param.value} reads its previous value but has no station reset"
+                    f"{output_index.value} reads its previous value but has no station reset"
                 )
             calculated_earlier = {earlier.fwi_param for earlier in self.nodes[:position]}
-            not_calculated_yet = (
-                set(node.equation.required_index_params)
-                - calculated_earlier
-                - set(self.daily_seeds)
-                - {node.fwi_param}
-            )
-            if not_calculated_yet:
-                raise ValueError(
-                    f"{node.fwi_param.value} reads "
-                    f"{sorted(param.value for param in not_calculated_yet)} "
-                    "before they're calculated: list it after the nodes that calculate them, or "
-                    "declare them as daily seeds"
-                )
+            # previous step inputs are seeds, so only the same step's inputs need checking
+            for input_index in node.equation.inputs:
+                if not isinstance(input_index, FWIParameter):
+                    # weather, interpolated before the step
+                    continue
+                if input_index in self.daily_seeds:
+                    # read from the daily rasters, such as the daily BUI
+                    continue
+                if input_index not in calculated_earlier:
+                    raise ValueError(
+                        f"{output_index.value} reads {input_index.value} before it's calculated: "
+                        "list it after the node that calculates it, or declare it as a daily seed"
+                    )
         read = {param for node in self.nodes for param in node.equation.required_index_params}
         unread = set(self.daily_seeds) - read
         if unread:

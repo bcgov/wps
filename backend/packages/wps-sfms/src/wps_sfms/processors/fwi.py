@@ -61,7 +61,7 @@ class FWIProcessor:
             datasets = {param: by_path[path] for param, path in paths.items()}
 
             # the output is written on the first input's grid, so every other input must match it
-            reference_param = calculator.inputs[0]
+            reference_param = calculator.all_inputs[0]
             reference = datasets[reference_param]
             self._dependencies.validate_grids(
                 reference,
@@ -94,9 +94,9 @@ class FWIProcessor:
 def _input_paths(calculator: FWICalculator, fwi_inputs: FWIInputs) -> dict[FWIInput, GDALPath]:
     """The path of each raster the calculator reads, failing if the inputs don't provide one."""
     available: dict[FWIInput, GDALPath] = {**fwi_inputs.weather_keys, **fwi_inputs.index_keys}
-    missing = [param.value for param in calculator.inputs if param not in available]
+    missing = [param.value for param in calculator.all_inputs if param not in available]
     if missing:
         raise ValueError(
             f"No input raster given for {calculator.fwi_param.value}: {', '.join(missing)}"
         )
-    return {param: available[param] for param in calculator.inputs}
+    return {param: available[param] for param in calculator.all_inputs}
