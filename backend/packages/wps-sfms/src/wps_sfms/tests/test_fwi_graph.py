@@ -123,7 +123,9 @@ def stub_fwi_addresser(addresser: MagicMock) -> None:
     """Give an addresser realistic index and FWI input keys for the given run."""
 
     def index_key(datetime_utc, fwi_param, run_type, cadence=DAILY_CADENCE):
-        return f"sfms_ng/{run_type.value}/{cadence.raster_path(datetime_utc, fwi_param.value)}"
+        return SFMSNGRasterAddresser().get_raster_key(
+            datetime_utc, run_type, fwi_param.value, cadence
+        )
 
     addresser.get_index_key.side_effect = index_key
     addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"

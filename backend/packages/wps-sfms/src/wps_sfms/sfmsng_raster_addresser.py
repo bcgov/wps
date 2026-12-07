@@ -6,6 +6,7 @@ Uses a `sfms_ng/` S3 root prefix, completely separate from the legacy
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from wps_shared.run_type import RunType
@@ -19,7 +20,7 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.time import assert_all_utc
 
-from wps_sfms.cadence import DAILY_CADENCE, Cadence
+from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_sfms.raster_inputs import (
     FoliarMoistureContentInputs,
     FWIInputs,
@@ -42,6 +43,22 @@ FWI_WEATHER_INPUTS = (
 """The same-day weather rasters an FWI index calculation reads."""
 
 
+@dataclass(frozen=True)
+class RasterKeyFormat:
+    """How a cadence's raster keys are dated: the folder they go in and the stamp in the name."""
+
+    folder: str
+    stamp: str
+
+
+RASTER_KEY_FORMATS: Mapping[Cadence, RasterKeyFormat] = {
+    DAILY_CADENCE: RasterKeyFormat(folder="%Y/%m/%d", stamp="%Y%m%d"),
+    HOURLY_CADENCE: RasterKeyFormat(folder="hourly/%Y/%m/%d/%H", stamp="%Y%m%d%H"),
+}
+"""Raster key dating per cadence, e.g. ``2024/04/15/ffmc_20240415.tif`` for daily and
+``hourly/2024/04/15/20/ffmc_2024041520.tif`` for hourly."""
+
+
 class SFMSNGRasterAddresser(BaseRasterAddresser):
     """
     Raster key addresser for the new SFMS processing pipeline.
@@ -54,12 +71,15 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         super().__init__()
         self.root = "sfms_ng"
 
-    def _raster_key(
+    def get_raster_key(
         self, datetime_utc: datetime, run_type: RunType, name: str, cadence: Cadence
     ) -> S3Key:
         """S3 key for a run's ``name`` raster at ``datetime_utc``, dated by its cadence."""
         assert_all_utc(datetime_utc)
-        return S3Key(f"{self.root}/{run_type.value}/{cadence.raster_path(datetime_utc, name)}")
+        key_format = RASTER_KEY_FORMATS[cadence]
+        folder = datetime_utc.strftime(key_format.folder)
+        stamp = datetime_utc.strftime(key_format.stamp)
+        return S3Key(f"{self.root}/{run_type.value}/{folder}/{name}_{stamp}.tif")
 
     def get_weather_key(
         self,
@@ -74,7 +94,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         Daily: sfms_ng/{run_type}/YYYY/MM/DD/{param}_YYYYMMDD.tif
         Hourly: sfms_ng/{run_type}/hourly/YYYY/MM/DD/HH/{param}_YYYYMMDDHH.tif
         """
-        return self._raster_key(datetime_utc, run_type, weather_param.value, cadence)
+        return self.get_raster_key(datetime_utc, run_type, weather_param.value, cadence)
 
     def get_actual_weather_key(
         self, datetime_utc: datetime, weather_param: SFMSInterpolatedWeatherParameter
@@ -101,11 +121,11 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         Daily: sfms_ng/{run_type}/YYYY/MM/DD/{param}_YYYYMMDD.tif
         Hourly: sfms_ng/{run_type}/hourly/YYYY/MM/DD/HH/{param}_YYYYMMDDHH.tif
         """
-        return self._raster_key(datetime_utc, run_type, fwi_param.value, cadence)
+        return self.get_raster_key(datetime_utc, run_type, fwi_param.value, cadence)
 
     def get_danger_rating_key(self, datetime_utc: datetime, run_type: RunType) -> S3Key:
         """S3 key for a station interpolated danger rating raster."""
-        return self._raster_key(datetime_utc, run_type, "danger_rating", DAILY_CADENCE)
+        return self.get_raster_key(datetime_utc, run_type, "danger_rating", DAILY_CADENCE)
 
     def get_actual_index_key(self, datetime_utc: datetime, fwi_param: FWIParameter) -> S3Key:
         """Compatibility wrapper for actual FWI index raster keys."""
@@ -119,7 +139,7 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         self, datetime_utc: datetime, fbp_param: FBPParameter, run_type: RunType
     ) -> S3Key:
         """S3 key for a calculated FBP parameter raster."""
-        return self._raster_key(datetime_utc, run_type, fbp_param.value, DAILY_CADENCE)
+        return self.get_raster_key(datetime_utc, run_type, fbp_param.value, DAILY_CADENCE)
 
     def get_static_key(self, filename: str) -> S3Key:
         """S3 key for a static raster under the sfms_ng static prefix."""

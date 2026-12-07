@@ -27,7 +27,7 @@ from app.tests.conftest import create_mock_sfms_actuals
 
 def raster_key(datetime_utc, parameter, run_type, cadence=DAILY_CADENCE):
     """A realistic raster key for a weather, FWI, or FBP parameter."""
-    return f"sfms_ng/{run_type.value}/{cadence.raster_path(datetime_utc, parameter.value)}"
+    return SFMSNGRasterAddresser().get_raster_key(datetime_utc, run_type, parameter.value, cadence)
 
 
 def fmc_key(target_date: date) -> str:

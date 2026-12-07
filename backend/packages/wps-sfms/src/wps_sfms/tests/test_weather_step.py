@@ -7,6 +7,7 @@ from pytest_mock import MockerFixture
 
 from wps_sfms.cadence import HOURLY_CADENCE
 from wps_sfms.processors.idw import RasterProcessor
+from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import (
     a_run,
     station_weather,
@@ -22,7 +23,7 @@ def stub_weather_addresser(addresser: MagicMock) -> None:
     addresser.get_mask_key.return_value = "/vsis3/some bucket/sfms/static/bc_mask.tif"
     addresser.get_dem_key.return_value = "/vsis3/some bucket/sfms/static/bc_elevation.tif"
     addresser.get_weather_key.side_effect = lambda datetime_utc, param, run_type, cadence: (
-        f"sfms_ng/{run_type.value}/{cadence.raster_path(datetime_utc, param.value)}"
+        SFMSNGRasterAddresser().get_raster_key(datetime_utc, run_type, param.value, cadence)
     )
 
 

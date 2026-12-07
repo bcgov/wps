@@ -1,4 +1,4 @@
-"""Tests for cadences: when their steps fall, and how their rasters are named."""
+"""Tests for cadences: when their steps fall."""
 
 from datetime import date, datetime, timezone
 
@@ -43,15 +43,3 @@ def test_the_daily_step_for_a_date_is_at_20_utc():
 )
 def test_the_previous_step_is_one_step_back(cadence, when: datetime, previous: datetime):
     assert cadence.previous(when) == previous
-
-
-@pytest.mark.parametrize(
-    "cadence,path",
-    [
-        (DAILY_CADENCE, "2025/07/04/ffmc_20250704.tif"),
-        (HOURLY_CADENCE, "hourly/2025/07/04/13/ffmc_2025070413.tif"),
-    ],
-    ids=["daily", "hourly"],
-)
-def test_raster_paths_are_dated_by_cadence(cadence, path: str):
-    assert cadence.raster_path(utc(4, 13), "ffmc") == path
