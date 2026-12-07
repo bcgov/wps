@@ -92,14 +92,6 @@
       "python": "${workspaceFolder}/backend/.venv/bin/python"
     },
     {
-      "name": "app.jobs.sfms_hourly_actuals",
-      "type": "debugpy",
-      "request": "launch",
-      "module": "app.jobs.sfms_hourly_actuals",
-      "cwd": "${workspaceFolder}/backend",
-      "python": "${workspaceFolder}/backend/.venv/bin/python"
-    },
-    {
       "name": "app.jobs.hourly_actuals",
       "type": "debugpy",
       "request": "launch",
@@ -310,6 +302,10 @@
     },
     {
       "name": "SFMS Daily Actuals",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 1
+      },
       "type": "debugpy",
       "request": "launch",
       "module": "app.jobs.sfms_daily_actuals",
@@ -321,6 +317,10 @@
     },
     {
       "name": "SFMS Daily Forecasts",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 2
+      },
       "type": "debugpy",
       "request": "launch",
       "module": "app.jobs.sfms_daily_forecasts",
@@ -332,6 +332,10 @@
     },
     {
       "name": "SFMS Daily Backfill",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 3
+      },
       "type": "debugpy",
       "request": "launch",
       "module": "app.jobs.sfms_daily_backfill",
@@ -339,6 +343,20 @@
       "cwd": "${workspaceFolder}/backend",
       "python": "${workspaceFolder}/backend/.venv/bin/python",
       "args": ["--start-date", "2026-08-15", "--end-date", "2026-11-30", "--reset-fwi"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "SFMS Hourly Actuals",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 4
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_hourly_actuals",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
       "console": "integratedTerminal"
     },
     {
