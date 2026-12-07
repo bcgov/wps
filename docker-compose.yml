@@ -21,8 +21,10 @@ x-api-vars: &api-vars
   WFWX_USER: "${WFWX_USER:-someuser}"
   WFWX_SECRET: "${WFWX_SECRET:-somesecret}"
   WFWX_MAX_PAGE_SIZE: "${WFWX_MAX_PAGE_SIZE:-1000}"
-  KEYCLOAK_PUBLIC_KEY: "${KEYCLOAK_PUBLIC_KEY:-thisispublickey}"
-  KEYCLOAK_CLIENT: "${KEYCLOAK_CLIENT:-client}"
+  # Dev SSO (dev.loginproxy.gov.bc.ca, realm "standard", client wps-3981). Both are public:
+  # the realm publishes its key, and the client ID appears in every login URL.
+  KEYCLOAK_PUBLIC_KEY: "${KEYCLOAK_PUBLIC_KEY:-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuy7zfh2ZgpDV5mH/aXyLDTddZK81rGakJcTy4KvCNOkDDxt1KAhW02lmbCo8YhHCOzjNZBp1+Vi6QiMRgBqAe2GTPZYEiV70aXfROGZe3Nvwcjbtki6HoyRte3SpqLJEIPL2F+hjJkw1UPGnjPTWZkEx9p74b9i3BjuE8RnjJ0Sza2MWw83zoQUZEJRGiopSL0yuVej6t2LO2btVdVf7QuZfPt9ehkcQYlPKpVvJA+pfeqPAdnNt7OjEIeYxinjurZr8Z04hz8UhkRefcWlSbFzFQYmL7O7iArjW0bsSvq8yNUd5r0KCOQkFduwZy26yTzTxj8OLFT91fEmbBBl4rQIDAQAB}"
+  KEYCLOAK_CLIENT: "${KEYCLOAK_CLIENT:-wps-3981}"
   STATUS_CHECKER_SECRET: "${STATUS_CHECKER_SECRET:-somesecret}"
   SFMS_SECRET: "${SFMS_SECRET:-somesecret}"
   AUTO_MAKE_FIXTURES: "False"
@@ -130,7 +132,7 @@ services:
       VITE_HIDE_DISCLAIMER: "true"
       VITE_KEYCLOAK_AUTH_URL: https://dev.loginproxy.gov.bc.ca/auth
       VITE_KEYCLOAK_REALM: standard
-      VITE_KEYCLOAK_CLIENT: wps-web
+      VITE_KEYCLOAK_CLIENT: wps-3981 # dev SSO client; see KEYCLOAK_CLIENT above
       VITE_PMTILES_BUCKET: https://nrs.objectstore.gov.bc.ca/gpdqha/psu/pmtiles/
       VITE_SENTRY_ENV: development
     ports: ["3000:3000"]
