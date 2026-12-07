@@ -9,7 +9,7 @@ from wps_shared.sfms.raster_addresser import (
     SFMSInterpolatedWeatherParameter,
 )
 
-from wps_sfms.cadence import HOURLY_CADENCE
+from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 # 2024-04-15 20:00 UTC
@@ -291,6 +291,23 @@ class TestGetFwiInputs:
 
         assert result.output_key == "sfms_ng/forecast/2024/04/15/bui_20240415.tif"
         assert result.run_type == RunType.FORECAST
+
+    @pytest.mark.parametrize(
+        "cadence,prefix",
+        [
+            (DAILY_CADENCE, "sfms_ng/actual/2024/04/15/"),
+            (HOURLY_CADENCE, "sfms_ng/actual/hourly/2024/04/15/"),
+        ],
+        ids=["daily", "hourly"],
+    )
+    def test_raster_prefix_holds_every_raster_of_the_day(
+        self, addresser: SFMSNGRasterAddresser, cadence, prefix
+    ):
+        late_in_the_day = TEST_DATETIME.replace(hour=23)
+
+        assert addresser.get_raster_prefix(TEST_DATETIME.date(), RunType.ACTUAL, cadence) == prefix
+        key = addresser.get_index_key(late_in_the_day, FWIParameter.FFMC, RunType.ACTUAL, cadence)
+        assert key.startswith(prefix)
 
     def test_hourly_output_key(self, addresser: SFMSNGRasterAddresser):
         result = addresser.get_fwi_inputs(

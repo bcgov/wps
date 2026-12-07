@@ -37,6 +37,13 @@ def s3_with_complete_hours(complete_hours: set[datetime]) -> MagicMock:
     }
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= existing)
+
+    async def iter_keys(prefix: str):
+        for key in sorted(existing):
+            if key.startswith(prefix):
+                yield key
+
+    s3_client.iter_keys = MagicMock(side_effect=iter_keys)
     return s3_client
 
 
@@ -61,6 +68,33 @@ async def test_calculates_from_the_earliest_incomplete_hour_up_to_the_current_on
     hours = await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
 
     assert hours == [earliest_missing + HOURLY_CADENCE.step * step for step in range(6)]
+
+
+@pytest.mark.anyio
+async def test_lists_each_day_once_instead_of_checking_each_raster():
+    s3_client = s3_with_complete_hours(hours_before(CURRENT_HOUR, LOOKBACK_HOURS) | {CURRENT_HOUR})
+
+    await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
+
+    # the 48 hours up to 21:00 on July 4 span July 2 to 4
+    assert [call.args[0] for call in s3_client.iter_keys.call_args_list] == [
+        "sfms_ng/actual/hourly/2025/07/02/",
+        "sfms_ng/actual/hourly/2025/07/03/",
+        "sfms_ng/actual/hourly/2025/07/04/",
+    ]
+    s3_client.all_objects_exist.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_finds_a_gap_in_the_middle_of_the_lookback():
+    gap = CURRENT_HOUR - timedelta(hours=30)
+    complete = (hours_before(CURRENT_HOUR, 60) | {CURRENT_HOUR}) - {gap}
+    s3_client = s3_with_complete_hours(complete)
+
+    hours = await hours_to_calculate(CURRENT_HOUR, SFMSNGRasterAddresser(), s3_client)
+
+    assert hours[0] == gap
+    assert hours[-1] == CURRENT_HOUR
 
 
 @pytest.mark.anyio

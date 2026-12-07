@@ -52,12 +52,28 @@ async def hours_to_calculate(
     :return: The hours to calculate, oldest first, empty when every hour is complete
     """
     hours = [current_hour - HOURLY_CADENCE.step * back for back in reversed(range(LOOKBACK_HOURS))]
+    existing = await existing_keys(hours, raster_addresser, s3_client)  # one listing per day
     for index, hour in enumerate(hours):
-        if not await HOURLY_FWI_GRAPH.raster_keys_for(
+        output_keys = HOURLY_FWI_GRAPH.raster_keys_for(
             hour, RunType.ACTUAL, raster_addresser
-        ).is_complete(s3_client):
+        ).output_keys()
+        if not all(key in existing for key in output_keys.values()):
             return hours[index:]
     return []
+
+
+async def existing_keys(
+    hours: list[datetime], raster_addresser: SFMSNGRasterAddresser, s3_client: S3Client
+) -> set[str]:
+    """
+    The keys of every hourly actual raster that exists on the hours' days. One listing per day,
+    rather than a request per raster: the lookback spans at most three days.
+    """
+    days = sorted({hour.date() for hour in hours})
+    prefixes = [
+        raster_addresser.get_raster_prefix(day, RunType.ACTUAL, HOURLY_CADENCE) for day in days
+    ]
+    return {key for prefix in prefixes async for key in s3_client.iter_keys(prefix)}
 
 
 async def run_sfms_hourly_actual(

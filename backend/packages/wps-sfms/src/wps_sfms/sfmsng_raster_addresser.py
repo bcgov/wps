@@ -58,6 +58,12 @@ RASTER_KEY_FORMATS: Mapping[Cadence, RasterKeyFormat] = {
 """Raster key dating per cadence, e.g. ``2024/04/15/ffmc_20240415.tif`` for daily and
 ``hourly/2024/04/15/20/ffmc_2024041520.tif`` for hourly."""
 
+RASTER_DAY_FOLDERS: Mapping[Cadence, str] = {
+    DAILY_CADENCE: "%Y/%m/%d",
+    HOURLY_CADENCE: "hourly/%Y/%m/%d",
+}
+"""The folder every raster of a cadence on one UTC day is under."""
+
 
 class SFMSNGRasterAddresser(BaseRasterAddresser):
     """
@@ -80,6 +86,13 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         folder = datetime_utc.strftime(key_format.folder)
         stamp = datetime_utc.strftime(key_format.stamp)
         return S3Key(f"{self.root}/{run_type.value}/{folder}/{name}_{stamp}.tif")
+
+    def get_raster_prefix(self, day: date, run_type: RunType, cadence: Cadence) -> str:
+        """
+        S3 prefix every raster of a run's ``cadence`` on a UTC ``day`` is under, e.g.
+        ``sfms_ng/actual/hourly/2024/04/15/``, to list a day's rasters in one request.
+        """
+        return f"{self.root}/{run_type.value}/{day.strftime(RASTER_DAY_FOLDERS[cadence])}/"
 
     def get_weather_key(
         self,
