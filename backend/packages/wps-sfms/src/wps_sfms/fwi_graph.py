@@ -284,34 +284,62 @@ class FWIGraph:
             ``previous_value_indices`` from
         :return: Keys of the graph's index rasters, or None when seeds are missing
         """
-        rasters = self._run_raster_keys(context)
-        # reset indices are interpolated, so only the daily seeds are read
-        seed_params = (
-            self.daily_seeds
-            if reset_observations is not None
-            else self.previous_value_indices + self.daily_seeds
-        )
-        seeds = await self._seeds_or_skip(context, rasters, seed_params)
-        if seeds is None:
-            return None
-        interpolated: FWIKeys = {}
-        if reset_observations is not None:
-            interpolated = await self._interpolate_previous_value_indices(
-                context, rasters, reset_observations
+        step = self._run_raster_keys(context)
+        if reset_observations is None:
+            seed_keys = await self._seeds_or_skip(
+                context, step, self.previous_value_indices + self.daily_seeds
             )
-        else:
+            if seed_keys is None:
+                return None
             logger.info(
                 "Calculating %s %s FWI from existing rasters for %s",
                 context.run_type.value,
                 self.cadence.name,
                 context.datetime_to_process.isoformat(),
             )
-        return await self._calculate_indices(context, weather_keys, seeds, interpolated)
+            output_keys: FWIKeys = {}
+        else:
+            # the previous values are replaced by station observations, so only daily seeds are read
+            seed_keys = await self._seeds_or_skip(context, step, self.daily_seeds)
+            if seed_keys is None:
+                return None
+            output_keys = await self._interpolate_from_stations(context, step, reset_observations)
 
-    async def _interpolate_previous_value_indices(
+        for node in self.nodes:
+            if node.fwi_param in output_keys:
+                # interpolated from station observations instead
+                continue
+            index_keys = self._index_keys(node, seed_keys, output_keys)
+            output_keys[node.fwi_param] = await self._calculate_index(
+                context, node, weather_keys, index_keys
+            )
+        return output_keys
+
+    def _index_keys(self, node: FWINode, seed_keys: FWIKeys, output_keys: FWIKeys) -> FWIKeys:
+        """
+        The keys of the index rasters a node's equation reads, from the step's ``seed_keys`` and
+        the ``output_keys`` calculated so far.
+        """
+        index_keys: FWIKeys = {}
+        for param in node.equation.previous_step_inputs:
+            # the previous step's value, e.g. FFMC reads the last FFMC
+            index_keys[param] = seed_keys[param]
+        for param in node.equation.inputs:
+            if not isinstance(param, FWIParameter):
+                # weather, passed separately
+                continue
+            if param in self.daily_seeds:
+                # e.g. hourly FWI reads the daily BUI
+                index_keys[param] = seed_keys[param]
+            else:
+                # calculated earlier in this step, e.g. ISI reads the FFMC just calculated
+                index_keys[param] = output_keys[param]
+        return index_keys
+
+    async def _interpolate_from_stations(
         self,
         context: SFMSRunContext,
-        rasters: StepRasterKeys,
+        step: StepRasterKeys,
         station_weather: Sequence[SFMSStationWeather],
     ) -> FWIKeys:
         """Interpolate each of ``previous_value_indices`` from station observations, as a job."""
@@ -323,7 +351,6 @@ class FWIGraph:
         )
         mask_path = context.raster_addresser.get_mask_key()
         context.manifest.record_static_rasters({"mask": mask_path})
-        outputs = rasters.output_keys()
         interpolated: FWIKeys = {}
         for node in self.nodes:
             if node.reset is None or not node.reads_previous_value:
@@ -332,13 +359,13 @@ class FWIGraph:
                 context,
                 node.reset.job_name,
                 node.fwi_param,
-                outputs[node.fwi_param],
+                step.output_keys()[node.fwi_param],
                 Interpolator(mask_path, node.reset.build_field(station_weather)),
             )
         return interpolated
 
     async def _seeds_or_skip(
-        self, context: SFMSRunContext, rasters: StepRasterKeys, params: Iterable[FWIParameter]
+        self, context: SFMSRunContext, step: StepRasterKeys, params: Iterable[FWIParameter]
     ) -> FWIKeys | None:
         """
         The keys of the seeds for ``params``, recorded in the run's manifest, when they all exist.
@@ -346,45 +373,18 @@ class FWIGraph:
         Missing seeds are recorded as a failure, and FWI is skipped: a run can legitimately start
         without seeds (season start, backfills) and still produces weather.
         """
-        missing = await rasters.missing_seeds(context.s3_client, params)
+        missing = await step.missing_seeds(context.s3_client, params)
         if missing:
             message = (
-                f"Missing {rasters.seed_run_type.value} seed rasters for {self.cadence.name} FWI "
+                f"Missing {step.seed_run_type.value} seed step for {self.cadence.name} FWI "
                 f"at {context.datetime_to_process.isoformat()}: {', '.join(missing)}"
             )
             # recorded so a run without FWI or FBP isn't reported as a success
             context.manifest.record_failure("fwi_seed_check", RuntimeError(message))
             logger.warning("Skipping FWI calculations because %s", message)
             return None
-        keys = rasters.seed_keys(params)
+        keys = step.seed_keys(params)
         context.manifest.record_seed_rasters(keys)
-        return keys
-
-    async def _calculate_indices(
-        self,
-        context: SFMSRunContext,
-        weather_keys: WeatherKeys,
-        seeds: FWIKeys,
-        step_keys: FWIKeys,
-    ) -> FWIKeys:
-        """
-        Calculate the equations the step doesn't have the output of yet, in the order listed.
-
-        Each equation reads this step's value of an input once the step has it, and the seed
-        until then: FFMC reads the previous step's FFMC, and ISI then reads the FFMC just
-        calculated.
-        """
-        keys = dict(step_keys)
-        for node in self.nodes:
-            if node.fwi_param in keys:
-                continue
-            index_keys = {
-                param: keys[param] if param in keys else seeds[param]
-                for param in node.equation.required_index_params
-            }
-            keys[node.fwi_param] = await self._calculate_index(
-                context, node, weather_keys, index_keys
-            )
         return keys
 
     async def _calculate_index(
