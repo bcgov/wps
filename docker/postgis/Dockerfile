@@ -4,10 +4,12 @@
 # apt repo only carries the newest PostGIS 3.x, so local runs a newer 3.x than prod.
 FROM docker.io/library/postgres:16
 
+# Install PostGIS, and create the extension on first start, as prod does (crunchy.yaml) and
+# postgis/postgis did. The migrations expect it to exist already.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-16-postgis-3 \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && echo 'CREATE EXTENSION IF NOT EXISTS postgis;' > /docker-entrypoint-initdb.d/10_postgis.sql
 
-# Create the extension on first start, as prod does (crunchy.yaml) and postgis/postgis did.
-# The migrations expect it to exist already.
-RUN echo 'CREATE EXTENSION IF NOT EXISTS postgis;' > /docker-entrypoint-initdb.d/10_postgis.sql
+# Run as the image's postgres user rather than root; the postgres entrypoint supports this.
+USER postgres
