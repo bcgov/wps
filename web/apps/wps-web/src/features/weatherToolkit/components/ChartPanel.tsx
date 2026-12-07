@@ -16,24 +16,24 @@ const ChartPanel = ({ imageSrc, chartKey, isFailed, isExpanded, onToggleExpand }
   const hasImage = Boolean(imageSrc) && !isFailed
   return (
     <Box sx={{ flexGrow: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', bgcolor: '#B9B9B9', position: 'relative' }}>
-      {imageSrc && !isFailed && (
-        <Box
-          role="region"
-          aria-label="Chart viewport"
-          tabIndex={0}
-          onKeyDown={event => event.stopPropagation()}
-          sx={{ position: 'absolute', inset: 0, overflow: 'auto' }}
-        >
-          <Box sx={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, position: 'relative' }}>
+      <Box
+        role="region"
+        aria-label="Chart viewport"
+        tabIndex={hasImage ? 0 : -1}
+        onKeyDown={event => event.stopPropagation()}
+        sx={{ position: 'absolute', inset: 0, overflow: 'auto', visibility: hasImage ? 'visible' : 'hidden' }}
+      >
+        <Box sx={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, position: 'relative' }}>
+          {imageSrc && !isFailed && (
             <img
               src={imageSrc}
               alt="4-panel chart"
               draggable={false}
               style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain' }}
             />
-          </Box>
+          )}
         </Box>
-      )}
+      </Box>
       <Box
         role="group"
         aria-label="Chart zoom controls"

@@ -88,6 +88,23 @@ describe('ChartPanel', () => {
       expect(screen.getByRole('button', { name: 'Fit chart to view' })).toBeDisabled()
     })
 
+    it('preserves both scroll offsets across loading and missing timesteps', async () => {
+      const { rerender } = render(<ChartPanel {...defaultProps} imageSrc="chart.png" />)
+      await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+      const viewport = screen.getByRole('region', { name: 'Chart viewport' })
+      viewport.scrollLeft = 120
+      viewport.scrollTop = 80
+
+      rerender(<ChartPanel {...defaultProps} chartKey="missing" />)
+      rerender(<ChartPanel {...defaultProps} chartKey="missing" isFailed />)
+      expect(screen.queryByRole('region', { name: 'Chart viewport' })).toBeNull()
+      rerender(<ChartPanel {...defaultProps} imageSrc="chart.png" />)
+
+      const restored = screen.getByRole('region', { name: 'Chart viewport' })
+      expect(restored.scrollLeft).toBe(120)
+      expect(restored.scrollTop).toBe(80)
+    })
+
     it('limits magnification and keeps it when changing timesteps', async () => {
       const user = userEvent.setup()
       const { rerender } = render(<ChartPanel {...defaultProps} imageSrc="chart.png" />)
