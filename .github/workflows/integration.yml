@@ -174,7 +174,7 @@ jobs:
             web/**/node_modules
             ~/.cache/ms-playwright
           key: ${{ runner.os }}-node${{ steps.setup-node.outputs.node-version }}-web-${{ hashFiles('web/yarn.lock') }}
-      - uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+      - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           cache-prefix: turbogha_${{ runner.os }}_node${{ steps.setup-node.outputs.node-version }}_
       # install Corepack explicitly because Node 26 no longer bundles it
@@ -240,7 +240,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.9"
           python-version: ${{ matrix.python-version }}
