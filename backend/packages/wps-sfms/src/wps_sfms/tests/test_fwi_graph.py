@@ -25,15 +25,17 @@ FFMC_RESET = StationReset(SFMSRunLogJobName.FFMC_INTERPOLATION, build_ffmc_field
 
 
 @pytest.mark.parametrize(
-    "graph,carried_forward",
+    "graph,previous_value_indices",
     [
         (DAILY_FWI_GRAPH, (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC)),
         (HOURLY_FWI_GRAPH, (FWIParameter.FFMC,)),
     ],
     ids=["daily", "hourly"],
 )
-def test_graphs_carry_forward_the_indices_whose_equations_read_themselves(graph, carried_forward):
-    assert graph.carried_forward == carried_forward
+def test_previous_value_indices_are_the_ones_whose_equations_read_themselves(
+    graph, previous_value_indices
+):
+    assert graph.previous_value_indices == previous_value_indices
 
 
 @pytest.mark.parametrize(
@@ -76,10 +78,10 @@ def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
     assert order.index(FWIParameter.BUI) < order.index(FWIParameter.FWI)
 
 
-def test_an_index_calculated_forward_needs_a_station_reset():
+def test_an_index_reading_its_previous_value_needs_a_station_reset():
     ffmc_without_reset = (FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION),)
 
-    with pytest.raises(ValueError, match="ffmc carries forward but has no station reset"):
+    with pytest.raises(ValueError, match="ffmc reads its previous value but has no station reset"):
         FWIGraph(DAILY_CADENCE, ffmc_without_reset)
 
 
@@ -107,10 +109,10 @@ def test_inputs_from_outside_the_graph_are_exactly_those_it_reads(inputs_from):
 
 
 @pytest.mark.parametrize("graph", [DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH], ids=["daily", "hourly"])
-def test_every_carried_forward_index_can_be_reset_from_stations(graph: FWIGraph):
+def test_every_previous_value_index_can_be_reset_from_stations(graph: FWIGraph):
     resets = {node.fwi_param for node in graph.nodes if node.reset is not None}
 
-    assert resets == set(graph.carried_forward)
+    assert resets == set(graph.previous_value_indices)
 
 
 # manifest keys strip this bucket's GDAL prefix
@@ -452,7 +454,7 @@ async def test_hourly_interpolation_is_skipped_when_the_daily_bui_is_missing(
     ],
     ids=["daily", "hourly after 20 UTC", "hourly at midnight", "hourly at 20 UTC"],
 )
-def test_seed_keys_are_the_previous_steps_carried_forward_indices_and_the_daily_external_inputs(
+def test_seed_keys_are_the_previous_steps_own_indices_and_the_daily_external_inputs(
     graph, when: datetime, expected
 ):
     keys = graph.rasters_at(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()

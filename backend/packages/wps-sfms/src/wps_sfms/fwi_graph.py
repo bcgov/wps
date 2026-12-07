@@ -82,7 +82,7 @@ class FWINode:
         return self.equation.fwi_param
 
     @property
-    def carries_forward(self) -> bool:
+    def reads_previous_value(self) -> bool:
         """Whether the equation reads its own value at the previous step."""
         return self.fwi_param in self.equation.required_index_params
 
@@ -108,16 +108,18 @@ class StepRasters:
 
     def seed_keys(self, params: Iterable[FWIParameter] | None = None) -> FWIKeys:
         """
-        The keys of the rasters the step reads: each index carried forward at the previous step,
-        and each input from outside the graph at its cadence's step in effect. An hour reads
-        today's daily BUI from 20:00 UTC, and yesterday's before.
+        The keys of the rasters the step reads: the previous step's value of each index calculated
+        from it, and each input from outside the graph at its cadence's step in effect. An hour
+        reads today's daily BUI from 20:00 UTC, and yesterday's before.
 
         :param params: Only these seeds, e.g. ``graph.external_inputs``, or all of them when None
         :return: Key of each seed raster
         """
         previous = self.graph.cadence.previous(self.when)
         sources = {
-            **{param: (self.graph.cadence, previous) for param in self.graph.carried_forward},
+            **{
+                param: (self.graph.cadence, previous) for param in self.graph.previous_value_indices
+            },
             **{
                 param: (cadence, cadence.step_at(self.when))
                 for param, cadence in self.graph.inputs_from.items()
@@ -174,8 +176,10 @@ class FWIGraph:
         if len(set(outputs)) != len(outputs):
             raise ValueError(f"Each index needs exactly one equation: {outputs}")
         for node in self.nodes:
-            if node.carries_forward and node.reset is None:
-                raise ValueError(f"{node.fwi_param.value} carries forward but has no station reset")
+            if node.reads_previous_value and node.reset is None:
+                raise ValueError(
+                    f"{node.fwi_param.value} reads its previous value but has no station reset"
+                )
         uncalculated = {
             param
             for node in self.nodes
@@ -216,9 +220,9 @@ class FWIGraph:
         )
 
     @property
-    def carried_forward(self) -> tuple[FWIParameter, ...]:
+    def previous_value_indices(self) -> tuple[FWIParameter, ...]:
         """Indices whose equation reads their own value at the previous step."""
-        return tuple(node.fwi_param for node in self.nodes if node.carries_forward)
+        return tuple(node.fwi_param for node in self.nodes if node.reads_previous_value)
 
     @property
     def external_inputs(self) -> tuple[FWIParameter, ...]:
@@ -265,15 +269,15 @@ class FWIGraph:
     ) -> FWIKeys | None:
         """
         Calculate the run's step of the graph: forward from its seeds, or, given
-        ``reset_observations``, interpolating the carried-forward indices from those station
+        ``reset_observations``, interpolating the ``previous_value_indices`` from those station
         observations and calculating the rest. Daily runs reset FFMC, DMC and DC on April and May
         Mondays; hourly runs reset FFMC when there's no previous hour to calculate forward from.
 
         :param context: The run calculating the step, which sets when it is, tracks each index as
             a job and records it in the run's manifest
         :param weather_keys: The step's weather rasters
-        :param reset_observations: The step's station observations, to reset the carried-forward
-            indices from
+        :param reset_observations: The step's station observations, to reset the
+            ``previous_value_indices`` from
         :return: Keys of the graph's index rasters, or None when seeds are missing
         """
         rasters = self._run_rasters(context)
@@ -281,14 +285,14 @@ class FWIGraph:
         seed_params = (
             self.external_inputs
             if reset_observations is not None
-            else self.carried_forward + self.external_inputs
+            else self.previous_value_indices + self.external_inputs
         )
         seeds = await self._seeds_or_skip(context, rasters, seed_params)
         if seeds is None:
             return None
         interpolated: FWIKeys = {}
         if reset_observations is not None:
-            interpolated = await self._interpolate_carried_forward(
+            interpolated = await self._interpolate_previous_value_indices(
                 context, rasters, reset_observations
             )
         else:
@@ -300,17 +304,17 @@ class FWIGraph:
             )
         return await self._calculate_indices(context, weather_keys, seeds, interpolated)
 
-    async def _interpolate_carried_forward(
+    async def _interpolate_previous_value_indices(
         self,
         context: SFMSRunContext,
         rasters: StepRasters,
         station_weather: Sequence[SFMSStationWeather],
     ) -> FWIKeys:
-        """Interpolate each carried-forward index from station observations, as a tracked job."""
+        """Interpolate each of ``previous_value_indices`` from station observations, as a job."""
         logger.info(
             "Interpolating %s %s from station observations for %s",
             self.cadence.name,
-            ", ".join(param.value for param in self.carried_forward),
+            ", ".join(param.value for param in self.previous_value_indices),
             context.datetime_to_process.isoformat(),
         )
         mask_path = context.raster_addresser.get_mask_key()
@@ -318,7 +322,7 @@ class FWIGraph:
         outputs = rasters.output_keys()
         interpolated: FWIKeys = {}
         for node in self.nodes:
-            if node.reset is None or not node.carries_forward:
+            if node.reset is None or not node.reads_previous_value:
                 continue
             interpolated[node.fwi_param] = await interpolate_raster(
                 context,
