@@ -9,12 +9,13 @@ An input is fed from one of three places:
 - outside the graph, from another cadence's step in effect: hourly FWI reads the daily BUI
 
 The equations run in dependency order. The inputs fed from the previous step or from outside the
-graph are the step's seeds (``StepRasters``). An index fed from its own previous value can
+graph are the step's seeds (``StepRasterKeys``). An index fed from its own previous value can
 instead be reset from station observations, when there's no previous value or it needs
 correcting.
 
-A graph is a definition with no time in it. ``rasters_at`` gives its step at a time, to check
-before any run starts; ``execute`` calculates the run's step. Which steps to run is the
+A graph is a definition with no time in it. ``raster_keys_for`` gives the keys a step at a
+given time reads and writes, so a job can check what exists before running anything;
+``execute`` calculates the run's step. Which steps to run is the
 job's: the hourly catch-up window, the forecast days in order.
 """
 
@@ -88,10 +89,11 @@ class FWINode:
 
 
 @dataclass(frozen=True)
-class StepRasters:
+class StepRasterKeys:
     """
-    The rasters one step of a graph reads (its seeds) and writes. Needs no run, so a job can
-    check a step before starting one: which hours are complete, whether the daily BUI exists.
+    The keys of the rasters one step of a graph reads (its seeds) and writes (its outputs).
+    Building it doesn't calculate anything, so jobs use it to check what exists before starting
+    a run, e.g. which hours are already complete, or whether the daily BUI is there yet.
     """
 
     graph: "FWIGraph"
@@ -232,30 +234,33 @@ class FWIGraph:
         """Indices the equations read that no equation in the graph calculates."""
         return tuple(self.inputs_from)
 
-    def rasters_at(
+    def raster_keys_for(
         self,
         target_datetime: datetime,
         run_type: RunType,
         raster_addresser: SFMSNGRasterAddresser,
         seed_run_type: RunType | None = None,
-    ) -> StepRasters:
+    ) -> StepRasterKeys:
         """
-        The rasters the graph's step at ``target_datetime`` reads and writes, to check before any
-        run starts.
+        The keys of the rasters this graph reads (seeds) and writes (outputs) for one step at
+        ``target_datetime``. Building it doesn't calculate anything, so jobs use it to check what
+        exists before starting a run, e.g. which hours are already complete, or whether the daily
+        BUI is there yet.
 
         :param target_datetime: UTC datetime of the step
         :param run_type: Run type of the rasters the step writes
         :param raster_addresser: Addresser naming the step's keys
         :param seed_run_type: Run type of the rasters it reads, when not ``run_type``
-        :return: The step's rasters
+        :return: The step's raster keys
         """
-        return StepRasters(self, target_datetime, run_type, raster_addresser, seed_run_type)
+        return StepRasterKeys(self, target_datetime, run_type, raster_addresser, seed_run_type)
 
-    def _run_rasters(self, context: SFMSRunContext) -> StepRasters:
+    def _run_raster_keys(self, context: SFMSRunContext) -> StepRasterKeys:
         """
-        The rasters the run's step reads and writes. It reads actuals when the previous step falls
-        on the run's ``seed_actual_date``, and forecasts otherwise: an actual run and the first
-        forecast date start from actuals, later forecast dates from the forecast before them.
+        The keys of the rasters the run's step reads and writes. It reads actuals when the
+        previous step falls on the run's ``seed_actual_date``, and forecasts otherwise: an actual
+        run and the first forecast date start from actuals, later forecast dates from the forecast
+        before them.
         """
         target_datetime = context.datetime_to_process
         seed_run_type = (
@@ -263,7 +268,7 @@ class FWIGraph:
             if self.cadence.previous(target_datetime).date() == context.seed_actual_date
             else RunType.FORECAST
         )
-        return self.rasters_at(
+        return self.raster_keys_for(
             target_datetime, context.run_type, context.raster_addresser, seed_run_type
         )
 
@@ -286,7 +291,7 @@ class FWIGraph:
             ``previous_value_indices`` from
         :return: Keys of the graph's index rasters, or None when seeds are missing
         """
-        rasters = self._run_rasters(context)
+        rasters = self._run_raster_keys(context)
         # reset indices are interpolated, so only the inputs from outside the graph are seeds
         seed_params = (
             self.external_inputs
@@ -313,7 +318,7 @@ class FWIGraph:
     async def _interpolate_previous_value_indices(
         self,
         context: SFMSRunContext,
-        rasters: StepRasters,
+        rasters: StepRasterKeys,
         station_weather: Sequence[SFMSStationWeather],
     ) -> FWIKeys:
         """Interpolate each of ``previous_value_indices`` from station observations, as a job."""
@@ -340,7 +345,7 @@ class FWIGraph:
         return interpolated
 
     async def _seeds_or_skip(
-        self, context: SFMSRunContext, rasters: StepRasters, params: Iterable[FWIParameter]
+        self, context: SFMSRunContext, rasters: StepRasterKeys, params: Iterable[FWIParameter]
     ) -> FWIKeys | None:
         """
         The keys of the seeds for ``params``, recorded in the run's manifest, when they all exist.

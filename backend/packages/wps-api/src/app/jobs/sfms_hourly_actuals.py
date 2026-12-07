@@ -53,7 +53,7 @@ async def hours_to_calculate(
     """
     hours = [current_hour - HOURLY_CADENCE.step * back for back in reversed(range(LOOKBACK_HOURS))]
     for index, hour in enumerate(hours):
-        if not await HOURLY_FWI_GRAPH.rasters_at(
+        if not await HOURLY_FWI_GRAPH.raster_keys_for(
             hour, RunType.ACTUAL, raster_addresser
         ).is_complete(s3_client):
             return hours[index:]
@@ -84,7 +84,7 @@ async def run_sfms_hourly_actual(
         before anything is fetched or written for the hour
     """
     # a missing daily BUI means the daily run is broken: fail loudly rather than work around it
-    rasters = HOURLY_FWI_GRAPH.rasters_at(hour, RunType.ACTUAL, raster_addresser)
+    rasters = HOURLY_FWI_GRAPH.raster_keys_for(hour, RunType.ACTUAL, raster_addresser)
     missing = await rasters.missing_seeds(s3_client, HOURLY_FWI_GRAPH.external_inputs)
     if missing:
         raise RuntimeError(
@@ -147,7 +147,7 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
         logger.info("Calculating hours %s to %s", hours[0].isoformat(), hours[-1].isoformat())
 
         # with no complete hour before the first, there's no FFMC to calculate forward from
-        previous_hour = HOURLY_FWI_GRAPH.rasters_at(
+        previous_hour = HOURLY_FWI_GRAPH.raster_keys_for(
             HOURLY_CADENCE.previous(hours[0]), RunType.ACTUAL, raster_addresser
         )
         reset_from_stations = not await previous_hour.is_complete(s3_client)

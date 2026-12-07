@@ -86,7 +86,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
-        first_day = DAILY_FWI_GRAPH.rasters_at(
+        first_day = DAILY_FWI_GRAPH.raster_keys_for(
             datetimes_to_process[0],
             RunType.FORECAST,
             raster_addresser,

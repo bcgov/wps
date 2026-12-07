@@ -457,7 +457,7 @@ async def test_hourly_interpolation_is_skipped_when_the_daily_bui_is_missing(
 def test_seed_keys_are_the_previous_steps_own_indices_and_the_daily_external_inputs(
     graph, when: datetime, expected
 ):
-    keys = graph.rasters_at(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()
+    keys = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()
 
     assert keys == expected
 
@@ -474,7 +474,7 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda key: key != missing_key)
     datetime_to_process = datetime(2024, 7, 4, 20, tzinfo=timezone.utc)
 
-    step = DAILY_FWI_GRAPH.rasters_at(datetime_to_process, RunType.ACTUAL, addresser)
+    step = DAILY_FWI_GRAPH.raster_keys_for(datetime_to_process, RunType.ACTUAL, addresser)
 
     missing = await step.missing_seeds(s3_client)
 
@@ -498,7 +498,7 @@ async def test_missing_seeds_can_be_limited_to_what_the_graph_reads_from_outside
     s3_client.all_objects_exist = AsyncMock(return_value=False)
     when = datetime(2025, 7, 4, hour, tzinfo=timezone.utc)
 
-    step = graph.rasters_at(when, RunType.ACTUAL, SFMSNGRasterAddresser())
+    step = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser())
 
     missing = await step.missing_seeds(s3_client, graph.external_inputs)
 
@@ -517,7 +517,7 @@ async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= present)
 
-    complete = await HOURLY_FWI_GRAPH.rasters_at(when, RunType.ACTUAL, addresser).is_complete(
+    complete = await HOURLY_FWI_GRAPH.raster_keys_for(when, RunType.ACTUAL, addresser).is_complete(
         s3_client
     )
 
@@ -526,7 +526,7 @@ async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
 
 def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
     when = datetime(2025, 7, 5, 20, tzinfo=timezone.utc)
-    step = DAILY_FWI_GRAPH.rasters_at(
+    step = DAILY_FWI_GRAPH.raster_keys_for(
         when, RunType.FORECAST, SFMSNGRasterAddresser(), seed_run_type=RunType.ACTUAL
     )
 
@@ -535,7 +535,7 @@ def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
 
 
 def test_a_step_reads_seeds_of_its_own_run_type_by_default():
-    step = DAILY_FWI_GRAPH.rasters_at(
+    step = DAILY_FWI_GRAPH.raster_keys_for(
         datetime(2025, 7, 5, 20, tzinfo=timezone.utc), RunType.ACTUAL, None
     )
 
