@@ -109,8 +109,8 @@ class StepRasterKeys:
 
     def seed_keys(self, params: Iterable[FWIParameter] | None = None) -> FWIKeys:
         """
-        The keys of the rasters the step reads: the previous step's value of each index calculated
-        from it, and each of the graph's ``daily_seeds`` at the daily step in effect. An hour
+        The keys of the rasters the step reads: each of the graph's ``previous_value_indices`` at
+        the previous step, and each of its ``daily_seeds`` at the daily step in effect. An hour
         reads today's daily BUI from 20:00 UTC, and yesterday's before.
 
         :param params: Only these seeds, e.g. ``graph.daily_seeds``, or all of them when None
@@ -180,15 +180,23 @@ class FWIGraph:
     """
 
     def __post_init__(self):
+        self._check_one_equation_per_index()
+        self._check_previous_step_inputs()
+        self._check_order()
+        self._check_daily_seeds_are_read()
+
+    def _check_one_equation_per_index(self):
         outputs = [node.fwi_param for node in self.nodes]
         if len(set(outputs)) != len(outputs):
             raise ValueError(f"Each index needs exactly one equation: {outputs}")
-        # the nodes run in the order listed, so each input must be the equation's own previous
-        # value, a daily seed, or calculated by an earlier node
-        for position, node in enumerate(self.nodes):
+
+    def _check_previous_step_inputs(self):
+        """
+        An equation can only read the previous value of the index it calculates (FFMC reads the
+        previous FFMC), and needs a station reset for when there's no previous value.
+        """
+        for node in self.nodes:
             output_index = node.fwi_param
-            # an equation can only read the previous value of the index it calculates (FFMC reads
-            # the previous FFMC), so previous_step_inputs is either empty or just its own index
             other_previous_indices = [
                 param for param in node.equation.previous_step_inputs if param != output_index
             ]
@@ -201,8 +209,14 @@ class FWIGraph:
                 raise ValueError(
                     f"{output_index.value} reads its previous value but has no station reset"
                 )
+
+    def _check_order(self):
+        """
+        The nodes run in the order listed, so each same-step index input must be a daily seed or
+        calculated by an earlier node. Previous step inputs are seeds, so they don't need checking.
+        """
+        for position, node in enumerate(self.nodes):
             calculated_earlier = {earlier.fwi_param for earlier in self.nodes[:position]}
-            # previous step inputs are seeds, so only the same step's inputs need checking
             for input_index in node.equation.inputs:
                 if not isinstance(input_index, FWIParameter):
                     # weather, interpolated before the step
@@ -212,9 +226,12 @@ class FWIGraph:
                     continue
                 if input_index not in calculated_earlier:
                     raise ValueError(
-                        f"{output_index.value} reads {input_index.value} before it's calculated: "
-                        "list it after the node that calculates it, or declare it as a daily seed"
+                        f"{node.fwi_param.value} reads {input_index.value} before it's "
+                        "calculated: list it after the node that calculates it, or declare it as "
+                        "a daily seed"
                     )
+
+    def _check_daily_seeds_are_read(self):
         read = {param for node in self.nodes for param in node.equation.required_index_params}
         unread = set(self.daily_seeds) - read
         if unread:
@@ -353,7 +370,8 @@ class FWIGraph:
         context.manifest.record_static_rasters({"mask": mask_path})
         interpolated: FWIKeys = {}
         for node in self.nodes:
-            if node.reset is None or not node.reads_previous_value:
+            if not node.reads_previous_value:
+                # only previous values are reset; the rest are calculated from them
                 continue
             interpolated[node.fwi_param] = await interpolate_raster(
                 context,
@@ -376,7 +394,7 @@ class FWIGraph:
         missing = await step.missing_seeds(context.s3_client, params)
         if missing:
             message = (
-                f"Missing {step.seed_run_type.value} seed step for {self.cadence.name} FWI "
+                f"Missing {step.seed_run_type.value} seed rasters for {self.cadence.name} FWI "
                 f"at {context.datetime_to_process.isoformat()}: {', '.join(missing)}"
             )
             # recorded so a run without FWI or FBP isn't reported as a success
