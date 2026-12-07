@@ -47,7 +47,10 @@ x-api-vars: &api-vars
 
 services:
   database:
-    image: postgis/postgis:16-3.5 # prod is Crunchy Postgres 16 + PostGIS (openshift/templates/crunchy.yaml)
+    # Built locally for amd64 and arm64; postgis/postgis is amd64-only (see docker/postgis/Dockerfile).
+    build:
+      context: docker/postgis
+    image: wps-postgis:local
     container_name: database
     environment:
       POSTGRES_USER: *POSTGRES_USER
