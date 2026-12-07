@@ -8,23 +8,21 @@ An input is fed from one of three places:
 - the previous step, when an equation reads its own output: FFMC reads the last FFMC
 - the daily graph, for an input only it calculates: hourly FWI reads the daily BUI in effect
 
-The equations run in dependency order. The inputs fed from the previous step or from the daily
-graph are the step's seeds (``StepRasterKeys``). An index fed from its own previous value can
-instead be reset from station observations, when there's no previous value or it needs
-correcting.
+The equations run in the order they're listed, each after the ones it reads. The inputs fed
+from the previous step or from the daily graph are the step's seeds (``StepRasterKeys``). An
+index fed from its own previous value can instead be reset from station observations, when
+there's no previous value or it needs correcting.
 
 A graph is a definition with no time in it. ``raster_keys_for`` gives the keys a step at a
 given time reads and writes, so a job can check what exists before running anything;
-``execute`` calculates the run's step. Which steps to run is the
-job's: the hourly catch-up window, the forecast days in order.
+``execute`` calculates the run's step. Which steps to run is the job's: the hourly catch-up
+window, the forecast days in order.
 """
 
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from functools import cached_property
-from graphlib import TopologicalSorter
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
@@ -120,22 +118,21 @@ class StepRasterKeys:
         """
         # the hour before for hourly, the day before for daily
         previous_step = self.graph.cadence.previous(self.target_datetime)
-        sources = {
-            **{
-                param: (self.graph.cadence, previous_step)
-                for param in self.graph.previous_value_indices
-            },
-            **{
-                param: (DAILY_CADENCE, DAILY_CADENCE.step_at(self.target_datetime))
-                for param in self.graph.daily_seeds
-            },
+        daily_step = DAILY_CADENCE.step_at(self.target_datetime)
+        keys = {
+            param: self._seed_key(previous_step, param, self.graph.cadence)
+            for param in self.graph.previous_value_indices
         }
-        wanted = sources.keys() if params is None else set(params)
-        return {
-            param: self.raster_addresser.get_index_key(step, param, self.seed_run_type, cadence)
-            for param, (cadence, step) in sources.items()
-            if param in wanted
+        keys |= {
+            param: self._seed_key(daily_step, param, DAILY_CADENCE)
+            for param in self.graph.daily_seeds
         }
+        if params is None:
+            return keys
+        return {param: key for param, key in keys.items() if param in params}
+
+    def _seed_key(self, step: datetime, param: FWIParameter, cadence: Cadence) -> S3Key:
+        return self.raster_addresser.get_index_key(step, param, self.seed_run_type, cadence)
 
     async def missing_seeds(
         self, s3_client: S3Client, params: Iterable[FWIParameter] | None = None
@@ -169,7 +166,10 @@ class StepRasterKeys:
 
 @dataclass(frozen=True)
 class FWIGraph:
-    """The FWI equations one cadence calculates, and where their other inputs come from."""
+    """
+    The FWI equations one cadence calculates, in the order they run, and where their other inputs
+    come from.
+    """
 
     cadence: Cadence
     nodes: tuple[FWINode, ...]
@@ -183,49 +183,28 @@ class FWIGraph:
         outputs = [node.fwi_param for node in self.nodes]
         if len(set(outputs)) != len(outputs):
             raise ValueError(f"Each index needs exactly one equation: {outputs}")
+        # the nodes run in the order listed, so each input must be a daily seed, the equation's
+        # own previous value, or calculated by a node above it
+        available = set(self.daily_seeds)
         for node in self.nodes:
             if node.reads_previous_value and node.reset is None:
                 raise ValueError(
                     f"{node.fwi_param.value} reads its previous value but has no station reset"
                 )
-        uncalculated = {
-            param
-            for node in self.nodes
-            for param in node.equation.required_index_params
-            if param not in outputs
-        }
-        if uncalculated != set(self.daily_seeds):
+            unavailable = set(node.equation.required_index_params) - available - {node.fwi_param}
+            if unavailable:
+                raise ValueError(
+                    f"{node.fwi_param.value} reads {sorted(param.value for param in unavailable)} "
+                    "before they're calculated: list it after the nodes that calculate them, or "
+                    "declare them as daily seeds"
+                )
+            available.add(node.fwi_param)
+        read = {param for node in self.nodes for param in node.equation.required_index_params}
+        unread = set(self.daily_seeds) - read
+        if unread:
             raise ValueError(
-                "Every input no equation calculates must be a daily seed, and only those: "
-                f"needs {sorted(param.value for param in uncalculated)}, "
-                f"has {sorted(param.value for param in self.daily_seeds)}"
+                f"No equation reads daily seeds {sorted(param.value for param in unread)}"
             )
-        # fails on equations that feed each other, which have no order to calculate them in
-        TopologicalSorter(self._same_step_inputs).prepare()
-
-    @cached_property
-    def _same_step_inputs(self) -> dict[FWIParameter, list[FWIParameter]]:
-        """
-        Each index's inputs that the graph calculates in the same step. An equation reading its own
-        index reads the previous step's value, a seed, so that input isn't one of them.
-        """
-        calculated = {node.fwi_param for node in self.nodes}
-        return {
-            node.fwi_param: [
-                param
-                for param in node.equation.required_index_params
-                if param in calculated and param != node.fwi_param
-            ]
-            for node in self.nodes
-        }
-
-    @cached_property
-    def order(self) -> tuple[FWINode, ...]:
-        """The nodes, each after the nodes that calculate its inputs."""
-        by_output = {node.fwi_param: node for node in self.nodes}
-        return tuple(
-            by_output[param] for param in TopologicalSorter(self._same_step_inputs).static_order()
-        )
 
     @property
     def previous_value_indices(self) -> tuple[FWIParameter, ...]:
@@ -373,14 +352,14 @@ class FWIGraph:
         step_keys: FWIKeys,
     ) -> FWIKeys:
         """
-        Calculate the equations the step doesn't have the output of yet, in dependency order.
+        Calculate the equations the step doesn't have the output of yet, in the order listed.
 
         Each equation reads this step's value of an input once the step has it, and the seed
         until then: FFMC reads the previous step's FFMC, and ISI then reads the FFMC just
         calculated.
         """
         keys = dict(step_keys)
-        for node in self.order:
+        for node in self.nodes:
             if node.fwi_param in keys:
                 continue
             index_keys = {

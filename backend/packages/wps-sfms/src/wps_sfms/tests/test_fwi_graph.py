@@ -13,7 +13,6 @@ from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.fwi_graph import DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH, FWIGraph, FWINode, StationReset
 from wps_sfms.interpolation.field import build_ffmc_field
 from wps_sfms.processors.fwi_calculators import (
-    BUICalculator,
     FFMCCalculator,
     FWIFinalCalculator,
     ISICalculator,
@@ -49,10 +48,9 @@ def test_only_the_hourly_graph_has_daily_seeds(graph, daily_seeds):
 
 @pytest.mark.parametrize("graph", [DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH], ids=["daily", "hourly"])
 def test_equations_run_after_the_equations_that_feed_them(graph: FWIGraph):
-    position = {node.fwi_param: i for i, node in enumerate(graph.order)}
+    position = {node.fwi_param: i for i, node in enumerate(graph.nodes)}
 
-    assert set(position) == {node.fwi_param for node in graph.nodes}
-    for node in graph.order:
+    for node in graph.nodes:
         for param in node.equation.required_index_params:
             if param in position and param != node.fwi_param:
                 assert position[param] < position[node.fwi_param]
@@ -77,27 +75,18 @@ def test_equations_run_after_the_equations_that_feed_them(graph: FWIGraph):
     ids=["daily", "hourly"],
 )
 def test_equations_run_in_the_order_of_the_fwi_system(graph: FWIGraph, expected_order):
-    assert tuple(node.fwi_param for node in graph.order) == expected_order
+    assert tuple(node.fwi_param for node in graph.nodes) == expected_order
 
 
-def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
-    graph = FWIGraph(
-        DAILY_CADENCE,
-        (
-            FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
-            FWINode(BUICalculator(), SFMSRunLogJobName.BUI_CALCULATION),
-            FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
-            FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION, FFMC_RESET),
-        ),
-        # BUI's DMC and DC aren't calculated in this graph
-        daily_seeds=(FWIParameter.DMC, FWIParameter.DC),
+def test_an_equation_listed_before_its_inputs_are_calculated_is_rejected():
+    # FWI reads ISI, which is only calculated after it
+    fwi_before_isi = (
+        FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
+        FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
     )
 
-    order = [node.fwi_param for node in graph.order]
-
-    assert order.index(FWIParameter.FFMC) < order.index(FWIParameter.ISI)
-    assert order.index(FWIParameter.ISI) < order.index(FWIParameter.FWI)
-    assert order.index(FWIParameter.BUI) < order.index(FWIParameter.FWI)
+    with pytest.raises(ValueError, match=r"fwi reads \['isi'\] before they're calculated"):
+        FWIGraph(HOURLY_CADENCE, fwi_before_isi, daily_seeds=(FWIParameter.BUI,))
 
 
 def test_an_index_reading_its_previous_value_needs_a_station_reset():
@@ -115,18 +104,22 @@ def test_each_index_has_one_equation():
 
 
 @pytest.mark.parametrize(
-    "daily_seeds",
-    [(), (FWIParameter.BUI, FWIParameter.DMC)],
+    "daily_seeds,error",
+    [
+        ((), r"fwi reads \['bui'\] before they're calculated"),
+        ((FWIParameter.BUI, FWIParameter.DMC), r"No equation reads daily seeds \['dmc'\]"),
+    ],
     ids=["undeclared", "declared but not read"],
 )
-def test_daily_seeds_are_exactly_the_inputs_no_equation_calculates(daily_seeds):
+def test_daily_seeds_are_exactly_the_inputs_no_equation_calculates(daily_seeds, error: str):
     # FWI reads ISI, calculated here, and BUI, which isn't
     nodes = (
+        FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION, FFMC_RESET),
         FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
         FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
     )
 
-    with pytest.raises(ValueError, match="must be a daily seed"):
+    with pytest.raises(ValueError, match=error):
         FWIGraph(HOURLY_CADENCE, nodes, daily_seeds)
 
 
