@@ -6,9 +6,9 @@ An input is fed from one of three places:
 
 - the same step, when an equation in the graph calculates it: ISI reads this step's FFMC
 - the previous step, when an equation reads its own output: FFMC reads the last FFMC
-- outside the graph, from another cadence's step in effect: hourly FWI reads the daily BUI
+- the daily graph, for an input only it calculates: hourly FWI reads the daily BUI in effect
 
-The equations run in dependency order. The inputs fed from the previous step or from outside the
+The equations run in dependency order. The inputs fed from the previous step or from the daily
 graph are the step's seeds (``StepRasterKeys``). An index fed from its own previous value can
 instead be reset from station observations, when there's no previous value or it needs
 correcting.
@@ -20,8 +20,8 @@ job's: the hourly catch-up window, the forecast days in order.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
 from graphlib import TopologicalSorter
@@ -112,10 +112,10 @@ class StepRasterKeys:
     def seed_keys(self, params: Iterable[FWIParameter] | None = None) -> FWIKeys:
         """
         The keys of the rasters the step reads: the previous step's value of each index calculated
-        from it, and each input from outside the graph at its cadence's step in effect. An hour
+        from it, and each of the graph's ``daily_seeds`` at the daily step in effect. An hour
         reads today's daily BUI from 20:00 UTC, and yesterday's before.
 
-        :param params: Only these seeds, e.g. ``graph.external_inputs``, or all of them when None
+        :param params: Only these seeds, e.g. ``graph.daily_seeds``, or all of them when None
         :return: Key of each seed raster
         """
         # the hour before for hourly, the day before for daily
@@ -126,8 +126,8 @@ class StepRasterKeys:
                 for param in self.graph.previous_value_indices
             },
             **{
-                param: (cadence, cadence.step_at(self.target_datetime))
-                for param, cadence in self.graph.inputs_from.items()
+                param: (DAILY_CADENCE, DAILY_CADENCE.step_at(self.target_datetime))
+                for param in self.graph.daily_seeds
             },
         }
         wanted = sources.keys() if params is None else set(params)
@@ -173,8 +173,11 @@ class FWIGraph:
 
     cadence: Cadence
     nodes: tuple[FWINode, ...]
-    inputs_from: Mapping[FWIParameter, Cadence] = field(default_factory=dict)
-    """The cadence each input fed from outside the graph comes from: hourly reads the daily BUI."""
+    daily_seeds: tuple[FWIParameter, ...] = ()
+    """
+    Indices this graph needs but doesn't calculate, read from the daily rasters instead. Hourly FWI
+    needs BUI, so each hour reads the latest daily BUI: today's from 20:00 UTC, yesterday's before.
+    """
 
     def __post_init__(self):
         outputs = [node.fwi_param for node in self.nodes]
@@ -191,11 +194,11 @@ class FWIGraph:
             for param in node.equation.required_index_params
             if param not in outputs
         }
-        if uncalculated != set(self.inputs_from):
+        if uncalculated != set(self.daily_seeds):
             raise ValueError(
-                "Every input no equation calculates needs a cadence to come from, and only those: "
+                "Every input no equation calculates must be a daily seed, and only those: "
                 f"needs {sorted(param.value for param in uncalculated)}, "
-                f"has {sorted(param.value for param in self.inputs_from)}"
+                f"has {sorted(param.value for param in self.daily_seeds)}"
             )
         # fails on equations that feed each other, which have no order to calculate them in
         TopologicalSorter(self._same_step_inputs).prepare()
@@ -228,11 +231,6 @@ class FWIGraph:
     def previous_value_indices(self) -> tuple[FWIParameter, ...]:
         """Indices whose equation reads their own value at the previous step."""
         return tuple(node.fwi_param for node in self.nodes if node.reads_previous_value)
-
-    @property
-    def external_inputs(self) -> tuple[FWIParameter, ...]:
-        """Indices the equations read that no equation in the graph calculates."""
-        return tuple(self.inputs_from)
 
     def raster_keys_for(
         self,
@@ -292,11 +290,11 @@ class FWIGraph:
         :return: Keys of the graph's index rasters, or None when seeds are missing
         """
         rasters = self._run_raster_keys(context)
-        # reset indices are interpolated, so only the inputs from outside the graph are seeds
+        # reset indices are interpolated, so only the daily seeds are read
         seed_params = (
-            self.external_inputs
+            self.daily_seeds
             if reset_observations is not None
-            else self.previous_value_indices + self.external_inputs
+            else self.previous_value_indices + self.daily_seeds
         )
         seeds = await self._seeds_or_skip(context, rasters, seed_params)
         if seeds is None:
@@ -457,6 +455,7 @@ HOURLY_FWI_GRAPH = FWIGraph(
         FWINode(ISICalculator(), SFMSRunLogJobName.HOURLY_ISI_CALCULATION),
         FWINode(FWIFinalCalculator(), SFMSRunLogJobName.HOURLY_FWI_CALCULATION),
     ),
-    # hourly FWI is the hour's ISI and the daily BUI
-    inputs_from={FWIParameter.BUI: DAILY_CADENCE},
+    # FWI needs BUI, which only the daily graph calculates. Each hour reads the daily BUI in
+    # effect at that hour: today's from 20:00 UTC, yesterday's before.
+    daily_seeds=(FWIParameter.BUI,),
 )

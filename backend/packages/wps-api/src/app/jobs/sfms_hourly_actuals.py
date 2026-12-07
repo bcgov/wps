@@ -80,15 +80,15 @@ async def run_sfms_hourly_actual(
     :param raster_addresser: Addresser naming the hour's raster keys
     :param fuel_type_raster: Base fuel grid the rasters are gridded to
     :return: Keys of the hour's index rasters, or None when its seeds are missing
-    :raises RuntimeError: When an input from outside the hourly graph, the daily BUI, is missing,
+    :raises RuntimeError: When a daily seed of the hourly graph, the daily BUI, is missing,
         before anything is fetched or written for the hour
     """
     # a missing daily BUI means the daily run is broken: fail loudly rather than work around it
     rasters = HOURLY_FWI_GRAPH.raster_keys_for(hour, RunType.ACTUAL, raster_addresser)
-    missing = await rasters.missing_seeds(s3_client, HOURLY_FWI_GRAPH.external_inputs)
+    missing = await rasters.missing_seeds(s3_client, HOURLY_FWI_GRAPH.daily_seeds)
     if missing:
         raise RuntimeError(
-            f"Missing daily inputs for hourly FWI at {hour.isoformat()}: {', '.join(missing)}"
+            f"Missing daily seeds for hourly FWI at {hour.isoformat()}: {', '.join(missing)}"
         )
 
     station_hourlies = await wfwx_api.get_sfms_hourly_weather_all_stations(hour)

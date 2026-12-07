@@ -223,7 +223,7 @@ async def test_an_hour_missing_its_daily_bui_fails_before_doing_anything(
     wfwx_api = a_wfwx_api()
     save_sfms_run = mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock)
 
-    with pytest.raises(RuntimeError, match="Missing daily inputs for hourly FWI") as error:
+    with pytest.raises(RuntimeError, match="Missing daily seeds for hourly FWI") as error:
         await run_one_hour(reset_from_stations, wfwx_api=wfwx_api, daily_bui=False)
 
     # 21:00 is after 20:00 UTC, so it reads today's daily BUI
@@ -311,7 +311,7 @@ def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):
 
 def test_main_reports_a_failed_run(mocker: MockerFixture):
     mocker.patch(f"{MODULE}.get_utc_now", return_value=CURRENT_HOUR)
-    error = RuntimeError("Missing daily inputs for hourly FWI")
+    error = RuntimeError("Missing daily seeds for hourly FWI")
     mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock, side_effect=error)
     notify = mocker.patch(f"{MODULE}.send_chatops_notification")
 

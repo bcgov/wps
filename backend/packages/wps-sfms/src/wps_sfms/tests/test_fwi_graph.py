@@ -39,12 +39,12 @@ def test_previous_value_indices_are_the_ones_whose_equations_read_themselves(
 
 
 @pytest.mark.parametrize(
-    "graph,external_inputs",
+    "graph,daily_seeds",
     [(DAILY_FWI_GRAPH, ()), (HOURLY_FWI_GRAPH, (FWIParameter.BUI,))],
     ids=["daily", "hourly"],
 )
-def test_inputs_no_equation_calculates_are_fed_from_outside_the_graph(graph, external_inputs):
-    assert graph.external_inputs == external_inputs
+def test_only_the_hourly_graph_has_daily_seeds(graph, daily_seeds):
+    assert graph.daily_seeds == daily_seeds
 
 
 @pytest.mark.parametrize("graph", [DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH], ids=["daily", "hourly"])
@@ -68,7 +68,7 @@ def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
             FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION, FFMC_RESET),
         ),
         # BUI's DMC and DC aren't calculated in this graph
-        inputs_from={FWIParameter.DMC: DAILY_CADENCE, FWIParameter.DC: DAILY_CADENCE},
+        daily_seeds=(FWIParameter.DMC, FWIParameter.DC),
     )
 
     order = [node.fwi_param for node in graph.order]
@@ -93,19 +93,19 @@ def test_each_index_has_one_equation():
 
 
 @pytest.mark.parametrize(
-    "inputs_from",
-    [{}, {FWIParameter.BUI: DAILY_CADENCE, FWIParameter.DMC: DAILY_CADENCE}],
+    "daily_seeds",
+    [(), (FWIParameter.BUI, FWIParameter.DMC)],
     ids=["undeclared", "declared but not read"],
 )
-def test_inputs_from_outside_the_graph_are_exactly_those_it_reads(inputs_from):
+def test_daily_seeds_are_exactly_the_inputs_no_equation_calculates(daily_seeds):
     # FWI reads ISI, calculated here, and BUI, which isn't
     nodes = (
         FWINode(ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION),
         FWINode(FWIFinalCalculator(), SFMSRunLogJobName.FWI_CALCULATION),
     )
 
-    with pytest.raises(ValueError, match="needs a cadence to come from"):
-        FWIGraph(HOURLY_CADENCE, nodes, inputs_from)
+    with pytest.raises(ValueError, match="must be a daily seed"):
+        FWIGraph(HOURLY_CADENCE, nodes, daily_seeds)
 
 
 @pytest.mark.parametrize("graph", [DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH], ids=["daily", "hourly"])
@@ -456,7 +456,7 @@ async def test_hourly_interpolation_is_skipped_when_the_daily_bui_is_missing(
     ],
     ids=["daily", "hourly after 20 UTC", "hourly at midnight", "hourly at 20 UTC"],
 )
-def test_seed_keys_are_the_previous_steps_own_indices_and_the_daily_external_inputs(
+def test_seed_keys_are_the_previous_steps_own_indices_and_the_daily_seeds(
     graph, when: datetime, expected
 ):
     keys = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()
@@ -493,7 +493,7 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
     ],
     ids=["daily has none", "hourly before 20 UTC", "hourly after 20 UTC"],
 )
-async def test_missing_seeds_can_be_limited_to_what_the_graph_reads_from_outside(
+async def test_missing_seeds_can_be_limited_to_the_daily_seeds(
     graph, hour: int, expected: list[str]
 ):
     s3_client = MagicMock()
@@ -502,7 +502,7 @@ async def test_missing_seeds_can_be_limited_to_what_the_graph_reads_from_outside
 
     step = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser())
 
-    missing = await step.missing_seeds(s3_client, graph.external_inputs)
+    missing = await step.missing_seeds(s3_client, graph.daily_seeds)
 
     assert missing == expected
 
