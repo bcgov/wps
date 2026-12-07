@@ -261,33 +261,36 @@ class FWIGraph:
         self,
         context: SFMSRunContext,
         weather_keys: WeatherKeys,
-        reset: Sequence[SFMSStationWeather] | None = None,
+        reset_observations: Sequence[SFMSStationWeather] | None = None,
     ) -> FWIKeys | None:
         """
-        Calculate the run's step of the graph: forward from its seeds, or, given station
-        observations to ``reset`` from, interpolating the carried-forward indices from them and
-        calculating the rest. Daily runs reset FFMC, DMC and DC on April and May Mondays; hourly
-        runs reset FFMC when there's no previous hour to calculate forward from.
+        Calculate the run's step of the graph: forward from its seeds, or, given
+        ``reset_observations``, interpolating the carried-forward indices from those station
+        observations and calculating the rest. Daily runs reset FFMC, DMC and DC on April and May
+        Mondays; hourly runs reset FFMC when there's no previous hour to calculate forward from.
 
         :param context: The run calculating the step, which sets when it is, tracks each index as
             a job and records it in the run's manifest
         :param weather_keys: The step's weather rasters
-        :param reset: The step's station observations, to reset the carried-forward indices from
+        :param reset_observations: The step's station observations, to reset the carried-forward
+            indices from
         :return: Keys of the graph's index rasters, or None when seeds are missing
         """
         rasters = self._run_rasters(context)
         # reset indices are interpolated, so only the inputs from outside the graph are seeds
         seed_params = (
             self.external_inputs
-            if reset is not None
+            if reset_observations is not None
             else self.carried_forward + self.external_inputs
         )
         seeds = await self._seeds_or_skip(context, rasters, seed_params)
         if seeds is None:
             return None
         interpolated: FWIKeys = {}
-        if reset is not None:
-            interpolated = await self._interpolate_carried_forward(context, rasters, reset)
+        if reset_observations is not None:
+            interpolated = await self._interpolate_carried_forward(
+                context, rasters, reset_observations
+            )
         else:
             logger.info(
                 "Calculating %s %s FWI from existing rasters for %s",

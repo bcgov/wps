@@ -106,7 +106,7 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             await interpolate_danger_rating(ctx, sfms_actuals)
             reset = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
             fwi_keys = await DAILY_FWI_GRAPH.execute(
-                ctx, weather_keys, reset=sfms_actuals if reset else None
+                ctx, weather_keys, reset_observations=sfms_actuals if reset else None
             )
             # None when the run had no previous-day seeds to calculate FWI from
             if fwi_keys is not None:

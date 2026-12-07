@@ -234,7 +234,9 @@ async def test_fwi_interpolation_step_derives_isi_bui_and_fwi_from_the_interpola
     mocker.patch("wps_sfms.fwi_graph.FWIProcessor", return_value=fwi_processor)
     run = a_run(addresser=addresser)
 
-    fwi_keys = await DAILY_FWI_GRAPH.execute(run, WEATHER_KEYS, reset=station_weather())
+    fwi_keys = await DAILY_FWI_GRAPH.execute(
+        run, WEATHER_KEYS, reset_observations=station_weather()
+    )
 
     def today(param: FWIParameter) -> str:
         return f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif"
@@ -361,7 +363,9 @@ async def test_hourly_interpolation_resets_ffmc_from_stations_and_reads_the_dail
     mocker.patch("wps_sfms.fwi_graph.FWIProcessor", return_value=fwi_processor)
     run = a_run(hour=3, addresser=addresser, s3_client=s3_client, seed_actual_date=date(2025, 7, 4))
 
-    fwi_keys = await HOURLY_FWI_GRAPH.execute(run, WEATHER_KEYS, reset=station_weather())
+    fwi_keys = await HOURLY_FWI_GRAPH.execute(
+        run, WEATHER_KEYS, reset_observations=station_weather()
+    )
 
     def this_hour(param: FWIParameter) -> str:
         return f"sfms_ng/actual/hourly/2025/07/04/03/{param.value}_2025070403.tif"
@@ -400,7 +404,9 @@ async def test_hourly_interpolation_is_skipped_when_the_daily_bui_is_missing(
     interpolator.process = AsyncMock()
     run = a_run(hour=3, addresser=addresser, s3_client=s3_client, seed_actual_date=date(2025, 7, 4))
 
-    fwi_keys = await HOURLY_FWI_GRAPH.execute(run, WEATHER_KEYS, reset=station_weather())
+    fwi_keys = await HOURLY_FWI_GRAPH.execute(
+        run, WEATHER_KEYS, reset_observations=station_weather()
+    )
 
     assert fwi_keys is None
     interpolator.process.assert_not_awaited()

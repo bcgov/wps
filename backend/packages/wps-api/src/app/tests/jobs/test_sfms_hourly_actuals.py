@@ -208,7 +208,7 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
     assert fwi_keys == FWI_KEYS
     (graph, ctx, _), kwargs = hour_run["execute"].await_args
     assert graph is HOURLY_FWI_GRAPH
-    assert (kwargs["reset"] is not None) is reset_from_stations
+    assert (kwargs["reset_observations"] is not None) is reset_from_stations
     assert ctx.datetime_to_process == CURRENT_HOUR
     assert ctx.seed_actual_date == CURRENT_HOUR.date()
     assert ctx.manifest.key().startswith("sfms_ng/runs/actual/hourly/2025/07/04/")

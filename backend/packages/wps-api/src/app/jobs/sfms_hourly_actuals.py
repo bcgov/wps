@@ -119,7 +119,7 @@ async def run_sfms_hourly_actual(
     try:
         weather_keys = await interpolate_weather(ctx, station_hourlies, HOURLY_CADENCE)
         fwi_keys = await HOURLY_FWI_GRAPH.execute(
-            ctx, weather_keys, reset=station_hourlies if reset_from_stations else None
+            ctx, weather_keys, reset_observations=station_hourlies if reset_from_stations else None
         )
         await ctx.write_manifest()
         return fwi_keys
