@@ -184,21 +184,26 @@ class FWIGraph:
         if len(set(outputs)) != len(outputs):
             raise ValueError(f"Each index needs exactly one equation: {outputs}")
         # the nodes run in the order listed, so each input must be a daily seed, the equation's
-        # own previous value, or calculated by a node above it
-        available = set(self.daily_seeds)
-        for node in self.nodes:
+        # own previous value, or calculated by an earlier node
+        for position, node in enumerate(self.nodes):
             if node.reads_previous_value and node.reset is None:
                 raise ValueError(
                     f"{node.fwi_param.value} reads its previous value but has no station reset"
                 )
-            unavailable = set(node.equation.required_index_params) - available - {node.fwi_param}
-            if unavailable:
+            calculated_earlier = {earlier.fwi_param for earlier in self.nodes[:position]}
+            not_calculated_yet = (
+                set(node.equation.required_index_params)
+                - calculated_earlier
+                - set(self.daily_seeds)
+                - {node.fwi_param}
+            )
+            if not_calculated_yet:
                 raise ValueError(
-                    f"{node.fwi_param.value} reads {sorted(param.value for param in unavailable)} "
+                    f"{node.fwi_param.value} reads "
+                    f"{sorted(param.value for param in not_calculated_yet)} "
                     "before they're calculated: list it after the nodes that calculate them, or "
                     "declare them as daily seeds"
                 )
-            available.add(node.fwi_param)
         read = {param for node in self.nodes for param in node.equation.required_index_params}
         unread = set(self.daily_seeds) - read
         if unread:
