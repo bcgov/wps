@@ -75,7 +75,7 @@ services:
 
   # The same image prod runs (root Dockerfile), on the locally built base above.
   migrations:
-    build:
+    build: &api-build
       context: .
       dockerfile: Dockerfile
       args:
@@ -97,6 +97,7 @@ services:
         condition: service_completed_successfully
 
   api:
+    build: *api-build # same build as migrations (a cache hit), so compose never tries to pull wps-api
     image: wps-api
     container_name: api
     # start.sh re-runs alembic (a no-op after `migrations`), then gunicorn.
