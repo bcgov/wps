@@ -58,6 +58,28 @@ def test_equations_run_after_the_equations_that_feed_them(graph: FWIGraph):
                 assert position[param] < position[node.fwi_param]
 
 
+@pytest.mark.parametrize(
+    "graph,expected_order",
+    [
+        (
+            DAILY_FWI_GRAPH,
+            (
+                FWIParameter.FFMC,
+                FWIParameter.DMC,
+                FWIParameter.DC,
+                FWIParameter.ISI,
+                FWIParameter.BUI,
+                FWIParameter.FWI,
+            ),
+        ),
+        (HOURLY_FWI_GRAPH, (FWIParameter.FFMC, FWIParameter.ISI, FWIParameter.FWI)),
+    ],
+    ids=["daily", "hourly"],
+)
+def test_equations_run_in_the_order_of_the_fwi_system(graph: FWIGraph, expected_order):
+    assert tuple(node.fwi_param for node in graph.order) == expected_order
+
+
 def test_equations_are_ordered_by_their_inputs_not_by_how_they_are_listed():
     graph = FWIGraph(
         DAILY_CADENCE,
