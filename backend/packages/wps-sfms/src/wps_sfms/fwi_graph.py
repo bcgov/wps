@@ -95,7 +95,8 @@ class StepRasters:
     """
 
     graph: "FWIGraph"
-    when: datetime
+    target_datetime: datetime
+    """UTC datetime of the step."""
     run_type: RunType
     """Run type of the rasters the step writes."""
     raster_addresser: SFMSNGRasterAddresser
@@ -115,13 +116,15 @@ class StepRasters:
         :param params: Only these seeds, e.g. ``graph.external_inputs``, or all of them when None
         :return: Key of each seed raster
         """
-        previous = self.graph.cadence.previous(self.when)
+        # the hour before for hourly, the day before for daily
+        previous_step = self.graph.cadence.previous(self.target_datetime)
         sources = {
             **{
-                param: (self.graph.cadence, previous) for param in self.graph.previous_value_indices
+                param: (self.graph.cadence, previous_step)
+                for param in self.graph.previous_value_indices
             },
             **{
-                param: (cadence, cadence.step_at(self.when))
+                param: (cadence, cadence.step_at(self.target_datetime))
                 for param, cadence in self.graph.inputs_from.items()
             },
         }
@@ -152,7 +155,7 @@ class StepRasters:
         """The keys of the rasters the step writes: one per index the graph calculates."""
         return {
             node.fwi_param: self.raster_addresser.get_index_key(
-                self.when, node.fwi_param, self.run_type, self.graph.cadence
+                self.target_datetime, node.fwi_param, self.run_type, self.graph.cadence
             )
             for node in self.graph.nodes
         }
@@ -231,21 +234,22 @@ class FWIGraph:
 
     def rasters_at(
         self,
-        when: datetime,
+        target_datetime: datetime,
         run_type: RunType,
         raster_addresser: SFMSNGRasterAddresser,
         seed_run_type: RunType | None = None,
     ) -> StepRasters:
         """
-        The rasters the graph's step at ``when`` reads and writes, to check before any run starts.
+        The rasters the graph's step at ``target_datetime`` reads and writes, to check before any
+        run starts.
 
-        :param when: UTC datetime of the step
+        :param target_datetime: UTC datetime of the step
         :param run_type: Run type of the rasters the step writes
         :param raster_addresser: Addresser naming the step's keys
         :param seed_run_type: Run type of the rasters it reads, when not ``run_type``
         :return: The step's rasters
         """
-        return StepRasters(self, when, run_type, raster_addresser, seed_run_type)
+        return StepRasters(self, target_datetime, run_type, raster_addresser, seed_run_type)
 
     def _run_rasters(self, context: SFMSRunContext) -> StepRasters:
         """
@@ -253,13 +257,15 @@ class FWIGraph:
         on the run's ``seed_actual_date``, and forecasts otherwise: an actual run and the first
         forecast date start from actuals, later forecast dates from the forecast before them.
         """
-        when = context.datetime_to_process
+        target_datetime = context.datetime_to_process
         seed_run_type = (
             RunType.ACTUAL
-            if self.cadence.previous(when).date() == context.seed_actual_date
+            if self.cadence.previous(target_datetime).date() == context.seed_actual_date
             else RunType.FORECAST
         )
-        return self.rasters_at(when, context.run_type, context.raster_addresser, seed_run_type)
+        return self.rasters_at(
+            target_datetime, context.run_type, context.raster_addresser, seed_run_type
+        )
 
     async def execute(
         self,
