@@ -9,11 +9,12 @@ Usage:
     python -m app.jobs.sfms_hourly_actuals
 """
 
+import argparse
 import asyncio
 import logging
 import os
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aiohttp import ClientSession
 from wps_sfms.cadence import HOURLY_CADENCE
@@ -186,10 +187,35 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
                 reset_from_stations = False
 
 
-def main():
-    """Kick off the hourly FFMC, ISI and FWI calculations up to the current hour."""
+def parse_hour(value: str) -> datetime:
+    """Parse a YYYY-MM-DDTHH CLI hour, in UTC."""
     try:
-        current_hour = HOURLY_CADENCE.step_at(get_utc_now())
+        return datetime.strptime(value, "%Y-%m-%dT%H").replace(tzinfo=UTC)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("hour must use YYYY-MM-DDTHH, in UTC") from error
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Build CLI parser for the SFMS hourly actuals job."""
+    parser = argparse.ArgumentParser(
+        description="Calculate hourly FFMC, ISI and FWI for any missing hour in the last 48."
+    )
+    parser.add_argument(
+        "hour",
+        nargs="?",
+        type=parse_hour,
+        help="Hour to run as, in UTC; defaults to the current hour",
+    )
+    return parser
+
+
+def main():
+    """Kick off the hourly FFMC, ISI and FWI calculations."""
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    current_hour = args.hour or HOURLY_CADENCE.step_at(get_utc_now())
+
+    try:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         loop.run_until_complete(run_sfms_hourly_actuals(current_hour))

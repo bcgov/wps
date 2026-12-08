@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -333,6 +334,7 @@ async def test_a_failed_hour_records_the_failure_in_its_manifest(hour_run):
 
 
 def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):
+    mocker.patch.object(sys, "argv", ["sfms_hourly_actuals.py"])
     mocker.patch(f"{MODULE}.get_utc_now", return_value=CURRENT_HOUR.replace(minute=40, second=12))
     run = mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock)
 
@@ -343,7 +345,30 @@ def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):
     run.assert_awaited_once_with(CURRENT_HOUR)
 
 
+def test_main_runs_as_the_given_hour(mocker: MockerFixture):
+    mocker.patch.object(sys, "argv", ["sfms_hourly_actuals.py", "2025-07-04T21"])
+    run = mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock)
+
+    with pytest.raises(SystemExit) as exit_info:
+        sfms_hourly_actuals.main()
+
+    assert exit_info.value.code == 0
+    run.assert_awaited_once_with(CURRENT_HOUR)
+
+
+def test_main_rejects_an_hour_in_the_wrong_format(mocker: MockerFixture):
+    mocker.patch.object(sys, "argv", ["sfms_hourly_actuals.py", "2025-07-04"])
+    run = mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock)
+
+    with pytest.raises(SystemExit) as exit_info:
+        sfms_hourly_actuals.main()
+
+    assert exit_info.value.code == 2
+    run.assert_not_awaited()
+
+
 def test_main_reports_a_failed_run(mocker: MockerFixture):
+    mocker.patch.object(sys, "argv", ["sfms_hourly_actuals.py"])
     mocker.patch(f"{MODULE}.get_utc_now", return_value=CURRENT_HOUR)
     error = RuntimeError("Missing daily seeds for hourly FWI")
     mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock, side_effect=error)
