@@ -148,7 +148,7 @@ async def save_sfms_run(
 
 
 async def get_sfms_insights_bounds(session: AsyncSession) -> list[SFMSRunBounds]:
-    """Return target-date bounds for completed SFMS runs used by SFMS Insights."""
+    """Return SFMS Insights target date bounds using successful temperature interpolation."""
     stmt = (
         select(
             extract("YEAR", SFMSRun.target_date).label("year"),
@@ -158,7 +158,7 @@ async def get_sfms_insights_bounds(session: AsyncSession) -> list[SFMSRunBounds]
         )
         .join(SFMSRunLog, SFMSRunLog.sfms_run_id == SFMSRun.id)
         .where(
-            SFMSRunLog.job_name == SFMSRunLogJobName.FWI_CALCULATION.value,
+            SFMSRunLog.job_name == SFMSRunLogJobName.TEMPERATURE_INTERPOLATION.value,
             SFMSRunLog.status == SFMSRunLogStatus.SUCCESS.value,
         )
         .group_by(extract("YEAR", SFMSRun.target_date), SFMSRun.run_type)

@@ -6,7 +6,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.future import select
 from testcontainers.postgres import PostgresContainer
-
 from wps_shared.db.crud.sfms_run import (
     get_sfms_insights_bounds,
     save_sfms_run_log,
@@ -20,7 +19,6 @@ from wps_shared.db.models.sfms_run import (
     SFMSRunLogStatus,
 )
 from wps_shared.tests.common import TESTCONTAINERS_POSTGRES_IMAGE
-
 
 test_target_date = date(2025, 7, 15)
 test_completed_at = datetime(2025, 7, 15, 20, 45, 0, tzinfo=timezone.utc)
@@ -236,30 +234,64 @@ async def test_track_sfms_run_preserves_function_name(async_session: AsyncSessio
 
 
 @pytest.mark.anyio
-async def test_get_sfms_insights_bounds_uses_successful_fwi_runs(async_session: AsyncSession):
+async def test_get_sfms_insights_bounds_uses_successful_temperature_runs(
+    async_session: AsyncSession,
+):
     await async_session.execute(
         text(
             """INSERT INTO sfms_run (id, run_type, target_date, run_datetime, stations)
                VALUES
                (2, 'actual', '2026-04-01', '2026-04-01 20:00:00+00', ARRAY[1]),
                (3, 'actual', '2026-09-30', '2026-09-30 20:00:00+00', ARRAY[1]),
-               (4, 'actual', '2026-10-15', '2026-10-15 20:00:00+00', ARRAY[1]),
-               (5, 'forecast', '2026-04-02', '2026-04-02 20:00:00+00', ARRAY[1]);"""
+               (4, 'forecast', '2026-04-02', '2026-04-02 20:00:00+00', ARRAY[1]),
+               (5, 'actual', '2025-07-01', '2025-07-01 20:00:00+00', ARRAY[1]);"""
         )
     )
     await async_session.execute(
         text(
             """INSERT INTO sfms_run_log (job_name, status, sfms_run_id)
                VALUES
-               ('fwi_calculation', 'success', 2),
-               ('fwi_calculation', 'success', 3),
-               ('fwi_calculation', 'failed', 4),
-               ('fwi_calculation', 'success', 5);"""
+               ('temperature_interpolation', 'success', 2),
+               ('temperature_interpolation', 'success', 3),
+               ('fwi_calculation', 'failed', 3),
+               ('temperature_interpolation', 'success', 4),
+               ('temperature_interpolation', 'success', 5);"""
         )
     )
 
     rows = await get_sfms_insights_bounds(async_session)
 
-    bounds_by_run_type = {row.run_type.value: (row.minimum, row.maximum) for row in rows}
-    assert bounds_by_run_type["actual"] == (date(2026, 4, 1), date(2026, 9, 30))
-    assert bounds_by_run_type["forecast"] == (date(2026, 4, 2), date(2026, 4, 2))
+    bounds_by_year_and_run_type = {
+        (row.year, row.run_type.value): (row.minimum, row.maximum) for row in rows
+    }
+    assert bounds_by_year_and_run_type == {
+        (2025, "actual"): (date(2025, 7, 1), date(2025, 7, 1)),
+        (2026, "actual"): (date(2026, 4, 1), date(2026, 9, 30)),
+        (2026, "forecast"): (date(2026, 4, 2), date(2026, 4, 2)),
+    }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "temperature_status", [SFMSRunLogStatus.FAILED, SFMSRunLogStatus.RUNNING, None]
+)
+async def test_get_sfms_insights_bounds_requires_successful_temperature(
+    async_session: AsyncSession, temperature_status: SFMSRunLogStatus | None
+):
+    await save_sfms_run_log(
+        async_session, SFMSRunLogJobName.FWI_CALCULATION, SFMSRunLogStatus.SUCCESS, 1
+    )
+    await save_sfms_run_log(
+        async_session, SFMSRunLogJobName.RH_INTERPOLATION, SFMSRunLogStatus.SUCCESS, 1
+    )
+    if temperature_status is not None:
+        await save_sfms_run_log(
+            async_session, SFMSRunLogJobName.TEMPERATURE_INTERPOLATION, temperature_status, 1
+        )
+
+    assert await get_sfms_insights_bounds(async_session) == []
+
+
+@pytest.mark.anyio
+async def test_get_sfms_insights_bounds_without_run_logs(async_session: AsyncSession):
+    assert await get_sfms_insights_bounds(async_session) == []
