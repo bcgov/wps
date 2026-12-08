@@ -119,7 +119,14 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             await ctx.write_manifest(error, step="daily_actuals")
             raise
 
-    logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
+    if fwi_keys is None:
+        logger.info(
+            "SFMS daily actuals completed for %s. "
+            "FWI and FBP skipped because seeds are unavailable",
+            target_date.date(),
+        )
+    else:
+        logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
     return fwi_keys is not None
 
 
