@@ -116,8 +116,11 @@ class StepRasterKeys:
         :param params: Only these seeds, e.g. ``graph.daily_seeds``, or all of them when None
         :return: Key of each seed raster
         """
+        # previous hour's FFMC, or previous day's FFMC, DMC and DC
         keys = {param: self.previous_key(param) for param in self.graph.previous_value_indices}
-        keys |= {param: self.daily_key(param) for param in self.graph.daily_seeds}
+
+        # hourly FWI uses today's daily BUI from 20:00 UTC, otherwise yesterday's
+        keys.update({param: self.daily_key(param) for param in self.graph.daily_seeds})
         if params is None:
             return keys
         return {param: key for param, key in keys.items() if param in params}
