@@ -11,7 +11,7 @@ from wps_shared.db.models.observations import HourlyActual
 from wps_shared.schemas.fba import WFWXFireCentre
 from wps_shared.schemas.morecast_v2 import WF1PostForecast
 from wps_shared.schemas.observations import WeatherStationHourlyReadings
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_shared.schemas.stations import (
     DetailedWeatherStationProperties,
     GeoJsonDetailedWeatherStation,
@@ -34,6 +34,7 @@ from wps_wf1.parsers import (
     parse_noon_forecast,
     parse_station,
     sfms_daily_mapper,
+    sfms_hourly_mapper,
     station_list_mapper,
     unique_weather_stations_mapper,
     weather_indeterminate_list_mapper,
@@ -321,6 +322,16 @@ class WfwxApi:
             header, time_of_interest
         )
         return sfms_daily_mapper(raw_dailies)
+
+    async def get_sfms_hourly_weather_all_stations(
+        self, time_of_interest: datetime
+    ) -> List[SFMSHourly]:
+        header = await self._get_auth_header()
+        logger.info("Computing SFMS hourly weather")
+        raw_hourlies = await self.wfwx_client.fetch_raw_hourlies_for_all_stations(
+            header, time_of_interest
+        )
+        return sfms_hourly_mapper(raw_hourlies)
 
     async def get_hourly_actuals_all_stations(
         self, start_timestamp: datetime, end_timestamp: datetime

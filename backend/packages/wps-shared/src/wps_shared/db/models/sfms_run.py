@@ -21,15 +21,19 @@ class SFMSRunLogJobName(str, enum.Enum):
 
     # FWI
     FFMC_INTERPOLATION = "ffmc_interpolation"
+    HOURLY_FFMC_INTERPOLATION = "hourly_ffmc_interpolation"
     DMC_INTERPOLATION = "dmc_interpolation"
     DC_INTERPOLATION = "dc_interpolation"
     DANGER_RATING_INTERPOLATION = "danger_rating_interpolation"
     FFMC_CALCULATION = "ffmc_calculation"
+    HOURLY_FFMC_CALCULATION = "hourly_ffmc_calculation"
     DMC_CALCULATION = "dmc_calculation"
     DC_CALCULATION = "dc_calculation"
     ISI_CALCULATION = "isi_calculation"
+    HOURLY_ISI_CALCULATION = "hourly_isi_calculation"
     BUI_CALCULATION = "bui_calculation"
     FWI_CALCULATION = "fwi_calculation"
+    HOURLY_FWI_CALCULATION = "hourly_fwi_calculation"
 
     # FBP
     FOLIAR_MOISTURE_CONTENT = "foliar_moisture_content"

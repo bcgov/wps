@@ -20,8 +20,8 @@ class HourlyTIFs(BaseModel):
     hourlies: List[HourlyTIF]
 
 
-class SFMSDaily(BaseModel):
-    """Daily SFMS station weather and FWI values."""
+class SFMSStationWeather(BaseModel):
+    """A station's weather and FFMC at one SFMS time step, daily or hourly."""
 
     code: int
     for_datetime: datetime
@@ -36,9 +36,18 @@ class SFMSDaily(BaseModel):
     wind_speed: Optional[float] = None
     wind_direction: Optional[float] = None
     ffmc: Optional[float] = None
+
+
+class SFMSDaily(SFMSStationWeather):
+    """Daily SFMS station weather and FWI values."""
+
     dmc: Optional[float] = None
     dc: Optional[float] = None
     danger_rating: Optional[int] = None
+
+
+class SFMSHourly(SFMSStationWeather):
+    """Hourly SFMS station weather and FFMC."""
 
 
 class SFMSRunBounds(BaseModel):
