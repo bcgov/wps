@@ -107,6 +107,23 @@ class StepRasterKeys:
         if self.seed_run_type is None:
             object.__setattr__(self, "seed_run_type", self.run_type)
 
+    @classmethod
+    def for_run(cls, graph: "FWIGraph", context: SFMSRunContext) -> "StepRasterKeys":
+        """
+        The keys of the rasters a run's step of ``graph`` reads and writes. It reads actuals when
+        the previous step falls on the run's ``seed_actual_date``, and forecasts otherwise: an
+        actual run and the first forecast date start from actuals, later forecast dates from the
+        forecast before them.
+        """
+        target_datetime = context.datetime_to_process
+        previous_step = graph.cadence.previous(target_datetime)
+        seed_run_type = (
+            RunType.ACTUAL if previous_step.date() == context.seed_actual_date else RunType.FORECAST
+        )
+        return cls(
+            graph, target_datetime, context.run_type, context.raster_addresser, seed_run_type
+        )
+
     def seed_keys(self, params: Iterable[FWIParameter] | None = None) -> FWIKeys:
         """
         The keys of the rasters the step reads: each of the graph's ``previous_value_indices`` at
@@ -199,7 +216,8 @@ class FWIGraph:
     def _check_previous_step_inputs(self):
         """
         An equation can only read the previous value of the index it calculates (FFMC reads the
-        previous FFMC), and needs a station reset for when there's no previous value.
+        previous FFMC), and has a station reset exactly when it does, for when there's no
+        previous value.
         """
         for node in self.nodes:
             output_index = node.fwi_param
@@ -214,6 +232,10 @@ class FWIGraph:
             if node.reads_previous_value and node.reset is None:
                 raise ValueError(
                     f"{output_index.value} reads its previous value but has no station reset"
+                )
+            if node.reset is not None and not node.reads_previous_value:
+                raise ValueError(
+                    f"{output_index.value} has a station reset but doesn't read its previous value"
                 )
 
     def _check_order(self):
@@ -271,23 +293,6 @@ class FWIGraph:
         """
         return StepRasterKeys(self, target_datetime, run_type, raster_addresser, seed_run_type)
 
-    def _run_raster_keys(self, context: SFMSRunContext) -> StepRasterKeys:
-        """
-        The keys of the rasters the run's step reads and writes. It reads actuals when the
-        previous step falls on the run's ``seed_actual_date``, and forecasts otherwise: an actual
-        run and the first forecast date start from actuals, later forecast dates from the forecast
-        before them.
-        """
-        target_datetime = context.datetime_to_process
-        seed_run_type = (
-            RunType.ACTUAL
-            if self.cadence.previous(target_datetime).date() == context.seed_actual_date
-            else RunType.FORECAST
-        )
-        return self.raster_keys_for(
-            target_datetime, context.run_type, context.raster_addresser, seed_run_type
-        )
-
     async def execute(
         self,
         context: SFMSRunContext,
@@ -307,7 +312,7 @@ class FWIGraph:
             ``previous_value_indices`` from
         :return: Keys of the graph's index rasters, or None when seeds are missing
         """
-        step_keys = self._run_raster_keys(context)
+        step_keys = StepRasterKeys.for_run(self, context)
         reset = reset_observations is not None
         # reset values replace the previous ones, so only the daily seeds are read
         seeds = self.daily_seeds if reset else self.previous_value_indices + self.daily_seeds
@@ -360,7 +365,8 @@ class FWIGraph:
         station_weather: Sequence[SFMSStationWeather],
     ) -> FWIKeys:
         """
-        Interpolate each of ``previous_value_indices`` from station observations, as a job.
+        Interpolate this step's ``previous_value_indices`` from station observations, as a job,
+        in place of calculating them from a previous value.
 
         :return: Key of each interpolated index
         """
@@ -375,7 +381,9 @@ class FWIGraph:
         interpolated: FWIKeys = {}
         for node in self.nodes:
             if not node.reads_previous_value:
-                # only previous values are reset; the rest are calculated from them
+                # only indices that need a previous value are reset: this step's value is
+                # interpolated from stations instead of calculated, and the rest are calculated
+                # from it
                 continue
             interpolated[node.fwi_param] = await interpolate_raster(
                 context,

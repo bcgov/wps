@@ -90,20 +90,35 @@ def test_an_equation_listed_before_its_inputs_are_calculated_is_rejected():
 
 
 def test_an_index_reading_its_previous_value_needs_a_station_reset():
-    ffmc_without_reset = (FWINode(FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION),)
+    calculator, job_name = FFMCCalculator(), SFMSRunLogJobName.FFMC_CALCULATION
+
+    nodes = (FWINode(calculator, job_name),)
 
     with pytest.raises(ValueError, match="ffmc reads its previous value but has no station reset"):
-        FWIGraph(DAILY_CADENCE, ffmc_without_reset)
+        FWIGraph(DAILY_CADENCE, nodes)
+
+
+def test_only_an_index_reading_its_previous_value_has_a_station_reset():
+    calculator, job_name = ISICalculator(), SFMSRunLogJobName.ISI_CALCULATION
+
+    nodes = (FWINode(calculator, job_name, FFMC_RESET),)
+
+    with pytest.raises(
+        ValueError, match="isi has a station reset but doesn't read its previous value"
+    ):
+        FWIGraph(DAILY_CADENCE, nodes)
 
 
 def test_an_equation_can_only_read_its_own_previous_value():
     class ISIFromThePreviousFFMC(ISICalculator):
         previous_step_inputs = (FWIParameter.FFMC,)
 
-    isi = (FWINode(ISIFromThePreviousFFMC(), SFMSRunLogJobName.ISI_CALCULATION),)
+    calculator, job_name = ISIFromThePreviousFFMC(), SFMSRunLogJobName.ISI_CALCULATION
+
+    nodes = (FWINode(calculator, job_name),)
 
     with pytest.raises(ValueError, match="isi can only read its own previous value, not ffmc"):
-        FWIGraph(HOURLY_CADENCE, isi)
+        FWIGraph(HOURLY_CADENCE, nodes)
 
 
 def test_each_index_has_one_equation():
