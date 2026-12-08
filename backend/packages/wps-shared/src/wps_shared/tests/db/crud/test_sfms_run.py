@@ -316,9 +316,9 @@ async def test_save_sfms_run_records_cadence(async_session: AsyncSession, cadenc
 
 @pytest.mark.anyio
 async def test_sfms_run_rejects_invalid_cadence(async_session: AsyncSession):
+    statement = update(SFMSRun).values(cadence="weekly")
     with pytest.raises(IntegrityError):
-        async with async_session.begin_nested():
-            await async_session.execute(update(SFMSRun).values(cadence="weekly"))
+        await async_session.execute(statement)
 
 
 @pytest.mark.anyio
