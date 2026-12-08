@@ -12,6 +12,7 @@
 # Optional:
 #   CRONJOB=cronjob/sfms-daily-actuals-wps-prod  # use an explicit source CronJob
 #   CONTINUE_ON_ERROR=true                       # add --continue-on-error
+#   RESET_FWI=true                               # add --reset-fwi: start FWI from stations
 #   bash openshift/scripts/oc_generate_sfms_daily_backfill_job.sh prod
 
 set -euo pipefail
@@ -20,6 +21,7 @@ IFS=$'\n\t'
 SUFFIX="${1:-}"
 PROJ_TARGET="${PROJ_TARGET:-e1e498-dev}"
 CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-false}"
+RESET_FWI="${RESET_FWI:-false}"
 
 usage() {
     cat >&2 <<EOF
@@ -36,6 +38,8 @@ Optional environment variables:
   CRONJOB             Explicit source CronJob, e.g. cronjob/sfms-daily-actuals-wps-prod.
   JOB_NAME            Output Job name. Defaults to sfms-daily-backfill-START_DATE-to-END_DATE.
   CONTINUE_ON_ERROR   true to add --continue-on-error. Defaults to false.
+  RESET_FWI           true to add --reset-fwi, resetting FFMC, DMC and DC from station
+                      observations on START_DATE. Defaults to false.
 
 Optional positional argument:
   SUFFIX              Filter the discovered sfms-daily-actuals CronJob name.
@@ -77,6 +81,9 @@ build_command_json() {
     )
     if [[ "${CONTINUE_ON_ERROR}" == "true" ]]; then
         command_json="${command_json},\"--continue-on-error\""
+    fi
+    if [[ "${RESET_FWI}" == "true" ]]; then
+        command_json="${command_json},\"--reset-fwi\""
     fi
     printf '%s]' "${command_json}"
 }

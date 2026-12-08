@@ -463,6 +463,35 @@ class TestFWIBranches:
         ]
 
 
+class TestResetFwi:
+    """Tests for forcing the station reset, e.g. to start a backfill."""
+
+    @pytest.mark.anyio
+    async def test_reset_fwi_interpolates_the_codes_from_stations_on_any_date(
+        self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
+    ):
+        # a Thursday in July: never a scheduled reset day
+        calculated = await run_sfms_daily_actuals(
+            datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True
+        )
+
+        assert calculated is True
+        assert SFMSRunLogJobName.FFMC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.DMC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.DC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.FFMC_CALCULATION not in tracked_jobs
+
+    @pytest.mark.anyio
+    async def test_a_run_without_previous_day_seeds_reports_fwi_was_not_calculated(
+        self, mock_dependencies: MockDailySFMSDeps
+    ):
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
+
+        calculated = await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
+
+        assert calculated is False
+
+
 class TestMain:
     """Tests for main() entry point."""
 

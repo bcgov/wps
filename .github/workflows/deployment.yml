@@ -179,6 +179,7 @@ jobs:
           bash openshift/scripts/oc_provision_fire_watch_weather_cronjob.sh ${SUFFIX} >>"${BATCH_FILE}"
           bash openshift/scripts/oc_provision_hourly_prune_cronjob.sh ${SUFFIX} >>"${BATCH_FILE}"
           MEMORY_REQUEST=512Mi MEMORY_LIMIT=1Gi bash openshift/scripts/oc_provision_sfms_daily_actuals_cronjob.sh ${SUFFIX} >>"${BATCH_FILE}"
+          MEMORY_REQUEST=512Mi MEMORY_LIMIT=1Gi bash openshift/scripts/oc_provision_sfms_hourly_actuals_cronjob.sh ${SUFFIX} >>"${BATCH_FILE}"
           # 15:00 UTC (8:00 AM PDT)
           MEMORY_REQUEST=512Mi MEMORY_LIMIT=1Gi JOB_SUFFIX=8am SCHEDULE="0 15 * * *" bash openshift/scripts/oc_provision_sfms_daily_forecasts_cronjob.sh ${SUFFIX} >>"${BATCH_FILE}"
           # 00:45 UTC (5:45 PM PDT)
