@@ -2,11 +2,18 @@
 
 import enum
 
-from sqlalchemy import ARRAY, Column, Date, Enum, ForeignKey, Integer, String
+from sqlalchemy import ARRAY, CheckConstraint, Column, Date, Enum, ForeignKey, Integer, String
 
 from wps_shared.db.models import Base
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.common import TZTimeStamp
+
+
+class SFMSRunCadence(str, enum.Enum):
+    """Time steps represented by an SFMS run."""
+
+    DAILY = "daily"
+    HOURLY = "hourly"
 
 
 class SFMSRunLogJobName(str, enum.Enum):
@@ -68,10 +75,15 @@ class SFMSRun(Base):
     """A class representing actual and forecast runs of SFMS and the stations used."""
 
     __tablename__ = "sfms_run"
-    __table_args__ = {"comment": "Tracks SFMS job runs and the stations used."}
+    __table_args__ = (
+        CheckConstraint("cadence IN ('daily', 'hourly')", name="ck_sfms_run_cadence"),
+        {"comment": "Tracks SFMS job runs and the stations used."},
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     run_type = Column(Enum(RunTypeEnum), nullable=False, index=True)
     target_date = Column(Date, nullable=False, index=True)
     run_datetime = Column(TZTimeStamp, nullable=False, index=True)
     stations = Column(ARRAY(Integer), nullable=False)
+    # historical runs stay unknown unless their logs establish a cadence
+    cadence = Column(String, nullable=True)

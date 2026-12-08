@@ -27,6 +27,7 @@ from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
 from wps_shared.db.database import get_async_read_session_scope, get_async_write_session_scope
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
+from wps_shared.db.models.sfms_run import SFMSRunCadence
 from wps_shared.run_type import RunType
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import (
@@ -133,6 +134,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     datetime_to_process.date(),
                     saved_run_datetime,
                     station_codes,
+                    cadence=SFMSRunCadence.DAILY,
                 )
 
             ctx = SFMSRunContext.start(

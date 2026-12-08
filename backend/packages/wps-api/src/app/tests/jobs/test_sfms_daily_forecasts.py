@@ -10,6 +10,7 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_sfms.processors.foliar_moisture_content import FoliarMoistureContentKeys
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
+from wps_shared.db.models.sfms_run import SFMSRunCadence
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.raster_addresser import FWIParameter
 
@@ -264,6 +265,10 @@ class TestRunSfmsDailyForecasts:
         run_types = [call.args[1] for call in mock_dependencies.save_sfms_run.call_args_list]
         target_dates = [call.args[2] for call in mock_dependencies.save_sfms_run.call_args_list]
         assert run_types == [RunTypeEnum.forecast, RunTypeEnum.forecast, RunTypeEnum.forecast]
+        assert all(
+            call.kwargs["cadence"] == SFMSRunCadence.DAILY
+            for call in mock_dependencies.save_sfms_run.await_args_list
+        )
         assert [target_date.isoformat() for target_date in target_dates] == [
             "2024-07-05",
             "2024-07-06",

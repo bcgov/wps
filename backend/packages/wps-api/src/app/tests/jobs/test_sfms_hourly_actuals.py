@@ -13,6 +13,7 @@ from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH, FWIGraph
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import WEATHER_KEYS
+from wps_shared.db.models.sfms_run import SFMSRunCadence
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
@@ -243,12 +244,13 @@ def hour_run(mocker: MockerFixture, monkeypatch):
         yield MagicMock()
 
     mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
-    mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
+    save_run = mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
     mocker.patch(f"{MODULE}.interpolate_weather", new_callable=AsyncMock, return_value={})
     write_manifest = mocker.patch(
         "wps_sfms.run_context.SFMSRunContext.write_manifest", new_callable=AsyncMock
     )
     return {
+        "save_run": save_run,
         "execute": mocker.patch.object(FWIGraph, "execute", autospec=True, return_value=FWI_KEYS),
         "write_manifest": write_manifest,
     }
@@ -298,6 +300,7 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
     fwi_keys = await run_one_hour(reset_from_stations)
 
     assert fwi_keys == FWI_KEYS
+    assert hour_run["save_run"].await_args.kwargs["cadence"] == SFMSRunCadence.HOURLY
     (graph, ctx, _), kwargs = hour_run["execute"].await_args
     assert graph is HOURLY_FWI_GRAPH
     assert (kwargs["reset_observations"] is not None) is reset_from_stations
