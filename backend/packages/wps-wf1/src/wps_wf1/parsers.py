@@ -14,7 +14,7 @@ from wps_shared.schemas.morecast_v2 import (
     WeatherIndeterminate,
 )
 from wps_shared.schemas.observations import WeatherReading
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_shared.schemas.stations import (
     FireZone,
     StationFireCentre,
@@ -269,6 +269,7 @@ def weather_stations_mapper(stations) -> List[WeatherStationGroupMember]:
             fire_zone=fire_zone,
             station_code=station["stationCode"],
             station_status=station["stationStatus"]["id"],
+            elevation=station.get("elevation"),
         )
         mapped_stations.append(weather_station)
 
@@ -368,42 +369,87 @@ def is_sfms_daily(raw_daily: dict) -> bool:
     )
 
 
+def is_sfms_hourly(raw_hourly: dict) -> bool:
+    station_data = raw_hourly.get("stationData")
+    if station_data is None:
+        return False
+
+    station_status_id = station_data.get("stationStatus", {}).get("id")
+    # WF1 flags automated readings it rejects, e.g. a 99°C temperature from a faulty logger
+    return (
+        is_station_valid(station_data)
+        and station_status_id == "ACTIVE"
+        and raw_hourly.get("observationValidInd") is not False
+    )
+
+
+def _station_weather_fields(raw_record: dict) -> dict:
+    """The fields daily and hourly SFMS station weather share, from a raw WF1 daily or hourly."""
+    station_data = raw_record["stationData"]
+    temperature = raw_record.get("temperature")
+    relative_humidity = raw_record.get("relativeHumidity")
+    dewpoint = raw_record.get("dewPoint")
+    if dewpoint is None:
+        dewpoint = compute_dewpoint(temperature, relative_humidity)
+    return {
+        "code": station_data.get("stationCode"),
+        "for_datetime": parse_wf1_datetime(raw_record),
+        "run_type": parse_sfms_run_type(raw_record),
+        "lat": station_data.get("latitude"),
+        "lon": station_data.get("longitude"),
+        "elevation": station_data.get("elevation"),
+        "temperature": temperature,
+        "dewpoint": dewpoint,
+        "relative_humidity": relative_humidity,
+        "precipitation": raw_record.get("precipitation"),
+        "wind_speed": raw_record.get("windSpeed"),
+        "wind_direction": raw_record.get("windDirection"),
+        "ffmc": raw_record.get("fineFuelMoistureCode"),
+    }
+
+
 def sfms_daily_mapper(raw_dailies: List[dict]) -> List[SFMSDaily]:
     """Map eligible raw dailies of every record type to SFMS station weather objects."""
-    sfms_dailies: List[SFMSDaily] = []
-    for raw_daily in raw_dailies:
-        station_data = raw_daily.get("stationData")
-        if not is_sfms_daily(raw_daily):
-            continue
-
-        station_code = station_data.get("stationCode")
-        run_type = parse_sfms_run_type(raw_daily)
-        temperature = raw_daily.get("temperature")
-        relative_humidity = raw_daily.get("relativeHumidity")
-        dewpoint = raw_daily.get("dewPoint")
-        if dewpoint is None:
-            dewpoint = compute_dewpoint(temperature, relative_humidity)
-        sfms_dailies.append(
-            SFMSDaily(
-                code=station_code,
-                for_datetime=parse_wf1_datetime(raw_daily),
-                run_type=run_type,
-                lat=station_data.get("latitude"),
-                lon=station_data.get("longitude"),
-                elevation=station_data.get("elevation"),
-                temperature=temperature,
-                dewpoint=dewpoint,
-                relative_humidity=relative_humidity,
-                precipitation=raw_daily.get("precipitation"),
-                wind_speed=raw_daily.get("windSpeed"),
-                wind_direction=raw_daily.get("windDirection"),
-                ffmc=raw_daily.get("fineFuelMoistureCode"),
-                dmc=raw_daily.get("duffMoistureCode"),
-                dc=raw_daily.get("droughtCode"),
-                danger_rating=raw_daily.get("dangerForest"),
-            )
+    return [
+        SFMSDaily(
+            **_station_weather_fields(raw_daily),
+            dmc=raw_daily.get("duffMoistureCode"),
+            dc=raw_daily.get("droughtCode"),
+            danger_rating=raw_daily.get("dangerForest"),
         )
-    return sfms_dailies
+        for raw_daily in raw_dailies
+        if is_sfms_daily(raw_daily)
+    ]
+
+
+def latest_hourly_per_station(raw_hourlies: List[dict]) -> List[dict]:
+    """
+    Each station's latest hourly: its last reading, or the last edit of a reading when a station
+    has more than one at the same time, e.g. a MANUAL correction of an ACTUAL.
+    """
+    latest: dict[int, dict] = {}
+    for raw_hourly in raw_hourlies:
+        code = raw_hourly["stationData"]["stationCode"]
+        if code not in latest or _hourly_recency(raw_hourly) > _hourly_recency(latest[code]):
+            latest[code] = raw_hourly
+    return list(latest.values())
+
+
+def _hourly_recency(raw_hourly: dict) -> tuple[int, int]:
+    """When an hourly was read, then when it was last edited, as epoch milliseconds."""
+    return (
+        raw_hourly.get("weatherTimestamp") or 0,
+        raw_hourly.get("lastEntityUpdateTimestamp") or 0,
+    )
+
+
+def sfms_hourly_mapper(raw_hourlies: List[dict]) -> List[SFMSHourly]:
+    """Map each eligible station's latest valid hourly to SFMS station weather."""
+    eligible = [raw_hourly for raw_hourly in raw_hourlies if is_sfms_hourly(raw_hourly)]
+    return [
+        SFMSHourly(**_station_weather_fields(raw_hourly))
+        for raw_hourly in latest_hourly_per_station(eligible)
+    ]
 
 
 async def weather_indeterminate_list_mapper(raw_dailies: Generator[dict, None, None]):

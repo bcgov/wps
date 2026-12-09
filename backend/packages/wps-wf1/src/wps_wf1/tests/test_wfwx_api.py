@@ -995,3 +995,46 @@ async def test_get_sfms_daily_weather_all_stations_empty_dailies(monkeypatch, wf
 
     result = await wfwx_api.get_sfms_daily_weather_all_stations(datetime(2025, 7, 1))
     assert result == []
+
+
+def _raw_hourly(station_code, minute, temperature, valid=True):
+    """A raw WF1 rsql hourly at ``minute`` past 2025-07-15 20:00 UTC."""
+    reading_time = datetime(2025, 7, 15, 20, minute, tzinfo=timezone.utc)
+    return {
+        "stationData": {
+            "stationCode": station_code,
+            "stationStatus": {"id": "ACTIVE"},
+            "siteType": {"id": "WXSTN_TEL"},
+            "latitude": 49.0,
+            "longitude": -123.0,
+            "elevation": 100,
+        },
+        "hourlyMeasurementTypeCode": {"id": "ACTUAL"},
+        "weatherTimestamp": int(reading_time.timestamp() * 1000),
+        "temperature": temperature,
+        "relativeHumidity": 40.0,
+        "observationValidInd": valid,
+    }
+
+
+@pytest.mark.anyio
+async def test_get_sfms_hourly_weather_all_stations(wfwx_api):
+    """Each station's latest valid reading in the hour, fetched with the auth header."""
+    captured = {}
+
+    async def fake_fetch_raw_hourlies(headers, hour_of_interest):
+        captured["headers"] = headers
+        captured["hour_of_interest"] = hour_of_interest
+        return [
+            _raw_hourly(100, 0, 15.0),
+            _raw_hourly(100, 30, 16.0),
+            _raw_hourly(200, 0, 99.0, valid=False),
+        ]
+
+    wfwx_api.wfwx_client.fetch_raw_hourlies_for_all_stations = fake_fetch_raw_hourlies
+    hour = datetime(2025, 7, 15, 20, tzinfo=timezone.utc)
+
+    result = await wfwx_api.get_sfms_hourly_weather_all_stations(hour)
+
+    assert [(hourly.code, hourly.temperature) for hourly in result] == [(100, 16.0)]
+    assert captured == {"headers": {"Authorization": "Bearer token123"}, "hour_of_interest": hour}
