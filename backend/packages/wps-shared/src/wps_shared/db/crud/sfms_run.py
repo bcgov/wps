@@ -12,12 +12,12 @@ from wps_shared.db.database import get_async_write_session_scope
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.sfms_run import (
     SFMSRun,
-    SFMSRunCadence,
     SFMSRunLog,
     SFMSRunLogJobName,
     SFMSRunLogStatus,
 )
 from wps_shared.schemas.sfms import SFMSRunBounds
+from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.utils.time import get_utc_now
 
 logger = logging.getLogger(__name__)
@@ -125,7 +125,7 @@ async def save_sfms_run(
     run_datetime: datetime,
     stations: List[int],
     *,
-    cadence: SFMSRunCadence,
+    cadence: Cadence,
 ) -> int:
     """Insert an SFMSRun row and return its id.
 
@@ -144,7 +144,7 @@ async def save_sfms_run(
             target_date=target_date,
             run_datetime=run_datetime,
             stations=stations,
-            cadence=cadence.value,
+            cadence=cadence.name,
         )
         .returning(SFMSRun.id)
     )
@@ -163,7 +163,7 @@ async def get_sfms_insights_bounds(session: AsyncSession) -> list[SFMSRunBounds]
         )
         .join(SFMSRunLog, SFMSRunLog.sfms_run_id == SFMSRun.id)
         .where(
-            SFMSRun.cadence == SFMSRunCadence.DAILY.value,
+            SFMSRun.cadence == DAILY_CADENCE.name,
             SFMSRunLog.job_name == SFMSRunLogJobName.TEMPERATURE_INTERPOLATION.value,
             SFMSRunLog.status == SFMSRunLogStatus.SUCCESS.value,
         )

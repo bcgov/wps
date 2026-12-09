@@ -9,13 +9,6 @@ from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.common import TZTimeStamp
 
 
-class SFMSRunCadence(str, enum.Enum):
-    """Time steps represented by an SFMS run."""
-
-    DAILY = "daily"
-    HOURLY = "hourly"
-
-
 class SFMSRunLogJobName(str, enum.Enum):
     """Valid SFMS job names."""
 

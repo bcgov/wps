@@ -3,13 +3,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
     SFMSInterpolatedWeatherParameter,
 )
 
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 # 2024-04-15 20:00 UTC

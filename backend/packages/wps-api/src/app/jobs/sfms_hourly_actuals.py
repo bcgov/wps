@@ -17,7 +17,6 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -28,8 +27,8 @@ from wps_shared.db.crud.sfms_run import save_sfms_run
 from wps_shared.db.database import get_async_read_session_scope, get_async_write_session_scope
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.fuel_type_raster import FuelTypeRaster
-from wps_shared.db.models.sfms_run import SFMSRunCadence
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import assert_all_utc, get_utc_now
@@ -142,7 +141,7 @@ async def run_sfms_hourly_actual(
             hour.date(),
             run_datetime,
             station_codes,
-            cadence=SFMSRunCadence.HOURLY,
+            cadence=HOURLY_CADENCE,
         )
 
     ctx = SFMSRunContext.start(

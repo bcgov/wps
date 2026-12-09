@@ -5,13 +5,13 @@ from collections.abc import Sequence
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
     FWIParameter,
     S3Key,
     SFMSInterpolatedWeatherParameter,
 )
 
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_sfms.interpolation.field import (
     build_dewpoint_field,
     build_precipitation_field,

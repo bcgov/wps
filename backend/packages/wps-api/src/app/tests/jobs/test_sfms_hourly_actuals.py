@@ -9,12 +9,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.fwi_graph import HOURLY_FWI_GRAPH, FWIGraph
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import WEATHER_KEYS
-from wps_shared.db.models.sfms_run import SFMSRunCadence
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
 from app.jobs import sfms_hourly_actuals
@@ -300,7 +299,7 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
     fwi_keys = await run_one_hour(reset_from_stations)
 
     assert fwi_keys == FWI_KEYS
-    assert hour_run["save_run"].await_args.kwargs["cadence"] == SFMSRunCadence.HOURLY
+    assert hour_run["save_run"].await_args.kwargs["cadence"] == HOURLY_CADENCE
     (graph, ctx, _), kwargs = hour_run["execute"].await_args
     assert graph is HOURLY_FWI_GRAPH
     assert (kwargs["reset_observations"] is not None) is reset_from_stations

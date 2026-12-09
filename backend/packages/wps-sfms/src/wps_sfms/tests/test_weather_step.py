@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
+from wps_shared.sfms.cadence import HOURLY_CADENCE
 
-from wps_sfms.cadence import HOURLY_CADENCE
 from wps_sfms.processors.idw import RasterProcessor
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import (
