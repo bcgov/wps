@@ -311,27 +311,35 @@ async def test_save_sfms_run_records_cadence(async_session: AsyncSession, cadenc
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("cadence", ["weekly", None])
-async def test_sfms_run_rejects_invalid_cadence(async_session: AsyncSession, cadence: str | None):
-    statement = update(SFMSRun).values(cadence=cadence)
+async def test_sfms_run_rejects_invalid_cadence(async_session: AsyncSession):
+    statement = update(SFMSRun).values(cadence="weekly")
     with pytest.raises(IntegrityError):
         await async_session.execute(statement)
 
 
 @pytest.mark.anyio
-async def test_sfms_run_requires_cadence_on_insert(async_session: AsyncSession):
-    statement = insert(SFMSRun).values(
-        run_type=RunTypeEnum.actual,
-        target_date=test_target_date,
-        run_datetime=test_completed_at,
-        stations=[1],
+@pytest.mark.parametrize("cadence_values", [{}, {"cadence": None}])
+async def test_sfms_run_accepts_unknown_cadence(
+    async_session: AsyncSession, cadence_values: dict[str, None]
+):
+    statement = (
+        insert(SFMSRun)
+        .values(
+            run_type=RunTypeEnum.actual,
+            target_date=test_target_date,
+            run_datetime=test_completed_at,
+            stations=[1],
+            **cadence_values,
+        )
+        .returning(SFMSRun.id)
     )
-    with pytest.raises(IntegrityError):
-        await async_session.execute(statement)
+    result = await async_session.execute(statement)
+    run = await async_session.get(SFMSRun, result.scalar_one())
+    assert run.cadence is None
 
 
 @pytest.mark.anyio
-async def test_hourly_runs_do_not_extend_daily_bounds(async_session: AsyncSession):
+async def test_hourly_and_unknown_runs_do_not_extend_daily_bounds(async_session: AsyncSession):
     for cadence, target_date in [
         (SFMSRunCadence.DAILY, date(2026, 2, 1)),
         (SFMSRunCadence.HOURLY, date(2026, 2, 1)),
@@ -346,6 +354,12 @@ async def test_hourly_runs_do_not_extend_daily_bounds(async_session: AsyncSessio
             SFMSRunLogStatus.SUCCESS,
             run_id,
         )
+    await async_session.execute(
+        update(SFMSRun).where(SFMSRun.id == 1).values(cadence=None, target_date=date(2026, 2, 3))
+    )
+    await save_sfms_run_log(
+        async_session, SFMSRunLogJobName.TEMPERATURE_INTERPOLATION, SFMSRunLogStatus.SUCCESS, 1
+    )
     rows = await get_sfms_insights_bounds(async_session)
     assert len(rows) == 1
     assert rows[0].minimum == rows[0].maximum == date(2026, 2, 1)

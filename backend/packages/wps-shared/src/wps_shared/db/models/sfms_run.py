@@ -21,10 +21,15 @@ class SFMSRunLogJobName(str, enum.Enum):
 
     # weather
     TEMPERATURE_INTERPOLATION = "temperature_interpolation"
+    HOURLY_TEMPERATURE_INTERPOLATION = "hourly_temperature_interpolation"
     PRECIPITATION_INTERPOLATION = "precipitation_interpolation"
+    HOURLY_PRECIPITATION_INTERPOLATION = "hourly_precipitation_interpolation"
     RH_INTERPOLATION = "rh_interpolation"
+    HOURLY_RH_INTERPOLATION = "hourly_rh_interpolation"
     WIND_SPEED_INTERPOLATION = "wind_speed_interpolation"
+    HOURLY_WIND_SPEED_INTERPOLATION = "hourly_wind_speed_interpolation"
     WIND_DIRECTION_INTERPOLATION = "wind_direction_interpolation"
+    HOURLY_WIND_DIRECTION_INTERPOLATION = "hourly_wind_direction_interpolation"
 
     # FWI
     FFMC_INTERPOLATION = "ffmc_interpolation"
@@ -85,4 +90,5 @@ class SFMSRun(Base):
     target_date = Column(Date, nullable=False, index=True)
     run_datetime = Column(TZTimeStamp, nullable=False, index=True)
     stations = Column(ARRAY(Integer), nullable=False)
-    cadence = Column(String, nullable=False)
+    # historical weather-only runs may lack logs that identify their cadence
+    cadence = Column(String, nullable=True)
