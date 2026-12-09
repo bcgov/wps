@@ -1,3 +1,4 @@
+import { RASTER_CONFIG, type RasterType } from './rasterConfig'
 import {
   findRasterLayer,
   getDataAtPixel,
@@ -8,6 +9,35 @@ import {
 import { NODATA_THRESHOLD } from './sfmsFeatureStylers'
 
 describe('getRasterTooltipData', () => {
+  it.each((Object.keys(RASTER_CONFIG) as RasterType[]).filter(type => RASTER_CONFIG[type].group === 'fbp'))(
+    'should preserve valid zero and NoData in %s',
+    rasterType => {
+      // Zero is valid over combustible fuel; CFB formats it as a percentage.
+      expect(getRasterTooltipData(new Float32Array([0, 2, 255]), rasterType).value).toBe(
+        rasterType === 'cfb' ? '0%' : 0
+      )
+      // OpenLayers can return zero for a masked pixel; alpha 0 distinguishes it from valid zero.
+      expect(getRasterTooltipData(new Float32Array([0, 2, 0]), rasterType).value).toBeNull()
+      // Check the source NoData value independently of the alpha mask.
+      expect(getRasterTooltipData(new Float32Array([-3.4028235e38, 2, 255]), rasterType).value).toBeNull()
+    }
+  )
+
+  it.each([
+    [99, 'Non-fuel'],
+    [102, 'Water']
+  ])('should label BC fuel %s only when the pixel is visible', (fuel, label) => {
+    for (const rasterType of (Object.keys(RASTER_CONFIG) as RasterType[]).filter(
+      type => RASTER_CONFIG[type].group === 'fbp'
+    )) {
+      expect(getRasterTooltipData(new Float32Array([-3.4028235e38, fuel, 255]), rasterType)).toEqual({
+        value: label,
+        label: ''
+      })
+      expect(getRasterTooltipData(new Float32Array([120, fuel, 0]), rasterType).value).toBeNull()
+    }
+  })
+
   describe('should return null value for invalid data', () => {
     it.each([
       ['null data', null, undefined, 'FWI'],
@@ -67,6 +97,7 @@ describe('getRasterTooltipData', () => {
       ['tfc', 'tfc' as const, 'TFC'],
       ['cfb', 'cfb' as const, 'CFB'],
       ['hfi', 'hfi' as const, 'HFI'],
+      ['fire_area_30min', 'fire_area_30min' as const, 'Fire Size, 30 minutes'],
       ['fmc', 'fmc' as const, 'FMC'],
       ['undefined defaults to FWI', undefined, 'FWI']
     ])('%s -> %s', (_description, rasterType, expectedLabel) => {
@@ -98,9 +129,10 @@ describe('getRasterTooltipData', () => {
     expect(getRasterTooltipData(new Float32Array([input]), 'cfb')).toEqual({ value: expected, label: 'CFB' })
   })
 
-  it('should show TFC with one decimal and HFI as a whole number', () => {
+  it('should show TFC/Fire Size, 30 minutes with one decimal and HFI as a whole number', () => {
     expect(getRasterTooltipData(new Float32Array([7.64]), 'tfc').value).toBe(7.6)
     expect(getRasterTooltipData(new Float32Array([1234.6]), 'hfi').value).toBe(1235)
+    expect(getRasterTooltipData(new Float32Array([12.34]), 'fire_area_30min').value).toBe(12.3)
   })
 
   it.each([
@@ -127,19 +159,31 @@ describe('getRasterTooltipData', () => {
       const result = getRasterTooltipData(new Uint8Array([2]), 'fuel')
 
       expect(result.value).toBe('C-2')
-      expect(result.label).toBe('Fuel')
+      expect(result.label).toBe('')
+    })
+
+    it.each([
+      [99, 'Non-fuel'],
+      [102, 'Water']
+    ] as const)('should label fuel value %s as %s', (value, label) => {
+      expect(getRasterTooltipData(new Float32Array([value, 255]), 'fuel')).toEqual({
+        value: label,
+        label: ''
+      })
+    })
+
+    it('should hide unknown fuel codes without a label', () => {
+      expect(getRasterTooltipData(new Uint8Array([101]), 'fuel')).toEqual({ value: null, label: '' })
     })
 
     it.each([
       ['outside grid', new Uint8Array([255])],
-      ['non-fuel area', new Uint8Array([99])],
-      ['water or non-vegetated', new Uint8Array([102])],
       ['primary nodata', new Float32Array([-10000])]
     ])('should hide %s fuel values', (_description, data) => {
       const result = getRasterTooltipData(data, 'fuel')
 
       expect(result.value).toBeNull()
-      expect(result.label).toBe('Fuel')
+      expect(result.label).toBe('')
     })
   })
 })

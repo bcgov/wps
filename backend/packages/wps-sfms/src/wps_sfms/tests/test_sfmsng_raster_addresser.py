@@ -2,13 +2,14 @@ from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
-
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
     SFMSInterpolatedWeatherParameter,
 )
+
+from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 # 2024-04-15 20:00 UTC
@@ -39,6 +40,12 @@ class TestTemporalFuelKeys:
         assert (
             addresser.get_julian_archive_key("green_up_on", "abc123")
             == "sfms_ng/static/julian/archive/green_up_on/abc123.tif"
+        )
+
+    def test_grass_curing_archive_key_is_addressed_by_hash(self, addresser: SFMSNGRasterAddresser):
+        assert (
+            addresser.get_grass_curing_archive_key("abc123")
+            == "sfms_ng/static/archive/percent_grass_curing/abc123.tif"
         )
 
     def test_temporal_fuel_keys_are_dated_and_versioned(self, addresser: SFMSNGRasterAddresser):
@@ -80,6 +87,7 @@ class TestGetFoliarMoistureContentInputs:
             ("get_latitude_key", "sfms_ng/static/latitude.tif"),
             ("get_longitude_key", "sfms_ng/static/longitude.tif"),
             ("get_elevation_key", "sfms_ng/static/bc_elevation.tif"),
+            ("get_grass_curing_key", "sfms_ng/static/percent_grass_curing.tif"),
         ],
     )
     def test_static_lookup_helpers(
@@ -199,6 +207,52 @@ class TestGetActualIndexKey:
             addresser.get_actual_index_key(NON_UTC, FWIParameter.FFMC)
 
 
+class TestHourlyKeys:
+    def test_weather_key_is_in_its_hours_folder(self, addresser: SFMSNGRasterAddresser):
+        key = addresser.get_weather_key(
+            TEST_DATETIME, SFMSInterpolatedWeatherParameter.TEMP, RunType.ACTUAL, HOURLY_CADENCE
+        )
+
+        assert key == "sfms_ng/actual/hourly/2024/04/15/20/temperature_2024041520.tif"
+
+    def test_index_key_is_in_its_hours_folder(self, addresser: SFMSNGRasterAddresser):
+        key = addresser.get_index_key(
+            TEST_DATETIME, FWIParameter.FFMC, RunType.ACTUAL, HOURLY_CADENCE
+        )
+
+        assert key == "sfms_ng/actual/hourly/2024/04/15/20/ffmc_2024041520.tif"
+
+    def test_zero_pads_the_hour(self, addresser: SFMSNGRasterAddresser):
+        dt = datetime(2024, 3, 5, 7, 40, tzinfo=timezone.utc)
+
+        key = addresser.get_index_key(dt, FWIParameter.ISI, RunType.FORECAST, HOURLY_CADENCE)
+
+        assert key == "sfms_ng/forecast/hourly/2024/03/05/07/isi_2024030507.tif"
+
+    def test_non_utc_raises(self, addresser: SFMSNGRasterAddresser):
+        with pytest.raises(AssertionError, match="is not in UTC"):
+            addresser.get_index_key(NON_UTC, FWIParameter.FFMC, RunType.ACTUAL, HOURLY_CADENCE)
+
+
+class TestHourlyRunManifestKey:
+    def test_hourly_manifests_are_kept_apart_from_daily_ones(
+        self, addresser: SFMSNGRasterAddresser
+    ):
+        run_datetime = datetime(2024, 4, 15, 20, 40, 1, 123456, tzinfo=timezone.utc)
+
+        key = addresser.get_run_manifest_key(
+            RunType.ACTUAL, date(2024, 4, 15), run_datetime, HOURLY_CADENCE
+        )
+
+        assert key == (
+            "sfms_ng/runs/actual/hourly/2024/04/15/"
+            "target-2024-04-15_run-2024-04-15T20-40-01.123456Z.json"
+        )
+        assert not key.startswith(
+            addresser.get_run_manifest_prefix(RunType.ACTUAL, date(2024, 4, 15))
+        )
+
+
 class TestGetFwiInputs:
     WEATHER = {
         param: f"sfms_ng/actual/2024/04/15/{param.value}_20240415.tif"
@@ -238,6 +292,30 @@ class TestGetFwiInputs:
         assert result.output_key == "sfms_ng/forecast/2024/04/15/bui_20240415.tif"
         assert result.run_type == RunType.FORECAST
 
+    @pytest.mark.parametrize(
+        "cadence,prefix",
+        [
+            (DAILY_CADENCE, "sfms_ng/actual/2024/04/15/"),
+            (HOURLY_CADENCE, "sfms_ng/actual/hourly/2024/04/15/"),
+        ],
+        ids=["daily", "hourly"],
+    )
+    def test_raster_prefix_holds_every_raster_of_the_day(
+        self, addresser: SFMSNGRasterAddresser, cadence, prefix
+    ):
+        late_in_the_day = TEST_DATETIME.replace(hour=23)
+
+        assert addresser.get_raster_prefix(TEST_DATETIME.date(), RunType.ACTUAL, cadence) == prefix
+        key = addresser.get_index_key(late_in_the_day, FWIParameter.FFMC, RunType.ACTUAL, cadence)
+        assert key.startswith(prefix)
+
+    def test_hourly_output_key(self, addresser: SFMSNGRasterAddresser):
+        result = addresser.get_fwi_inputs(
+            TEST_DATETIME, FWIParameter.ISI, RunType.ACTUAL, self.WEATHER, {}, HOURLY_CADENCE
+        )
+
+        assert result.output_key == "sfms_ng/actual/hourly/2024/04/15/20/isi_2024041520.tif"
+
     def test_non_utc_raises(self, addresser: SFMSNGRasterAddresser):
         weather, index_keys = self.WEATHER, self.INDEX_KEYS
 
@@ -258,7 +336,7 @@ class TestPrimaryFireBehaviourInputs:
         assert addresser.get_percent_dead_conifer_key(2024) == "sfms/static/m34_2024.tif"
 
     @pytest.mark.parametrize("run_type", [RunType.ACTUAL, RunType.FORECAST])
-    def test_builds_same_day_inputs_and_five_output_keys(
+    def test_builds_same_day_inputs_and_six_output_keys(
         self, addresser: SFMSNGRasterAddresser, run_type: RunType
     ):
         fuel_key = addresser.gdal_path(addresser.get_fuel_raster_key(TEST_DATETIME, 3))
@@ -286,19 +364,21 @@ class TestPrimaryFireBehaviourInputs:
         )
         slope_key = addresser.gdal_path(addresser.get_slope_key())
         aspect_key = addresser.gdal_path(addresser.get_aspect_key())
+        grass_curing_key = addresser.gdal_path(addresser.get_grass_curing_key())
 
         result = addresser.get_primary_fire_behaviour_inputs(
             TEST_DATETIME,
             run_type,
-            fuel_key,
-            percent_conifer_key,
-            ffmc_key,
-            bui_key,
-            wind_speed_key,
-            wind_direction_key,
-            fmc_key,
-            slope_key,
-            aspect_key,
+            fuel_key=fuel_key,
+            percent_conifer_key=percent_conifer_key,
+            grass_curing_key=grass_curing_key,
+            ffmc_key=ffmc_key,
+            bui_key=bui_key,
+            wind_speed_key=wind_speed_key,
+            wind_direction_key=wind_direction_key,
+            fmc_key=fmc_key,
+            slope_key=slope_key,
+            aspect_key=aspect_key,
         )
 
         assert result.fuel_key == fuel_key
@@ -309,6 +389,7 @@ class TestPrimaryFireBehaviourInputs:
         assert result.slope_key == slope_key
         assert result.aspect_key == aspect_key
         assert result.percent_conifer_key == percent_conifer_key
+        assert result.grass_curing_key == grass_curing_key
         assert result.fmc_key == fmc_key
         assert result.output_keys == {
             FBPParameter.SFC: f"sfms_ng/{run_type.value}/2024/04/15/sfc_20240415.tif",
@@ -316,6 +397,7 @@ class TestPrimaryFireBehaviourInputs:
             FBPParameter.HFI: f"sfms_ng/{run_type.value}/2024/04/15/hfi_20240415.tif",
             FBPParameter.TFC: f"sfms_ng/{run_type.value}/2024/04/15/tfc_20240415.tif",
             FBPParameter.CFB: f"sfms_ng/{run_type.value}/2024/04/15/cfb_20240415.tif",
+            FBPParameter.FIRE_AREA_30MIN: f"sfms_ng/{run_type.value}/2024/04/15/fire_area_30min_20240415.tif",
         }
         assert result.run_type == run_type
 
@@ -327,15 +409,16 @@ class TestPrimaryFireBehaviourInputs:
             addresser.get_primary_fire_behaviour_inputs(
                 NON_UTC,
                 RunType.ACTUAL,
-                fuel_key,
-                percent_conifer_key,
-                "ffmc",
-                "bui",
-                "wind-speed",
-                "wind-direction",
-                "fmc",
-                "slope",
-                "aspect",
+                fuel_key=fuel_key,
+                percent_conifer_key=percent_conifer_key,
+                grass_curing_key="grass-curing",
+                ffmc_key="ffmc",
+                bui_key="bui",
+                wind_speed_key="wind-speed",
+                wind_direction_key="wind-direction",
+                fmc_key="fmc",
+                slope_key="slope",
+                aspect_key="aspect",
             )
 
 

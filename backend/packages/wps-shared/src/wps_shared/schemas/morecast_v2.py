@@ -1,15 +1,17 @@
 """This module contains pydantic models for Morecast v2"""
 
-from enum import Enum
-from typing import List, Optional
-from pydantic import BaseModel
 from datetime import datetime
+from enum import Enum
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, Field
 
 
 class ModelChoice(str, Enum):
     """Enumerator for all valid forecasted value types"""
 
     GDPS = "GDPS"
+    ECMWF = "ECMWF"
     GFS = "GFS"
     HRDPS = "HRDPS"
     NAM = "NAM"
@@ -32,6 +34,7 @@ class WeatherDeterminate(str, Enum):
     RDPS_BIAS = "RDPS_BIAS"
     GRASS_CURING_CWFIS = "Grass_Curing_CWFIS"
     ECMWF = "ECMWF"
+    ECMWF_BIAS = "ECMWF_BIAS"
 
     # non prediction models
     FORECAST = "Forecast"
@@ -111,6 +114,18 @@ class MorecastForecastResponse(BaseModel):
     forecasts: List[MoreCastForecastOutput]
 
 
+class WF1SkippedForecast(BaseModel):
+    station_code: int
+    station_name: str | None
+    for_date: int
+    reason: Literal["actual_exists", "station_unavailable"]
+
+
+class MorecastForecastSubmitResponse(MorecastForecastResponse):
+    wf1_published_count: int
+    wf1_skipped: List[WF1SkippedForecast]
+
+
 class ObservedDailiesForStations(BaseModel):
     """Request for observed dailies for stations"""
 
@@ -162,6 +177,10 @@ class WeatherIndeterminate(BaseModel):
     grass_curing: Optional[float] = None
     update_date: Optional[datetime] = None
     prediction_run_timestamp: Optional[datetime] = None
+    model_elevation: Optional[float] = Field(
+        default=None,
+        description="Model surface elevation at the station in metres for raw predictions.",
+    )
 
 
 class IndeterminateDailiesResponse(BaseModel):

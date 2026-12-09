@@ -27,6 +27,8 @@ export enum ModelChoice {
   GDPS_BIAS = 'GDPS_BIAS',
   GFS = 'GFS',
   GFS_BIAS = 'GFS_BIAS',
+  ECMWF = 'ECMWF',
+  ECMWF_BIAS = 'ECMWF_BIAS',
   HRDPS = 'HRDPS',
   HRDPS_BIAS = 'HRDPS_BIAS',
   MANUAL = 'MANUAL',
@@ -48,6 +50,8 @@ export type ModelType =
   | 'GDPS_BIAS'
   | 'GFS'
   | 'GFS_BIAS'
+  | 'ECMWF'
+  | 'ECMWF_BIAS'
   | 'HRDPS'
   | 'HRDPS_BIAS'
   | 'MANUAL'
@@ -72,7 +76,9 @@ export const ModelChoices: ModelType[] = [
   ModelChoice.NAM_BIAS,
   ModelChoice.NULL,
   ModelChoice.RDPS,
-  ModelChoice.RDPS_BIAS
+  ModelChoice.RDPS_BIAS,
+  ModelChoice.ECMWF,
+  ModelChoice.ECMWF_BIAS
 ]
 
 export const WeatherModelChoices: ModelType[] = [
@@ -85,7 +91,9 @@ export const WeatherModelChoices: ModelType[] = [
   ModelChoice.NAM,
   ModelChoice.NAM_BIAS,
   ModelChoice.RDPS,
-  ModelChoice.RDPS_BIAS
+  ModelChoice.RDPS_BIAS,
+  ModelChoice.ECMWF,
+  ModelChoice.ECMWF_BIAS
 ]
 
 export enum WeatherDeterminate {
@@ -95,6 +103,8 @@ export enum WeatherDeterminate {
   GDPS_BIAS = 'GDPS_BIAS',
   GFS = 'GFS',
   GFS_BIAS = 'GFS_BIAS',
+  ECMWF = 'ECMWF',
+  ECMWF_BIAS = 'ECMWF_BIAS',
   HRDPS = 'HRDPS',
   HRDPS_BIAS = 'HRDPS_BIAS',
   NAM = 'NAM',
@@ -113,6 +123,8 @@ export type WeatherDeterminateType =
   | 'GDPS_BIAS'
   | 'GFS'
   | 'GFS_BIAS'
+  | 'ECMWF'
+  | 'ECMWF_BIAS'
   | 'HRDPS'
   | 'HRDPS_BIAS'
   | 'NAM'
@@ -136,7 +148,9 @@ export const WeatherDeterminateChoices = [
   WeatherDeterminate.NAM_BIAS,
   WeatherDeterminate.NULL,
   WeatherDeterminate.RDPS,
-  WeatherDeterminate.RDPS_BIAS
+  WeatherDeterminate.RDPS_BIAS,
+  WeatherDeterminate.ECMWF,
+  WeatherDeterminate.ECMWF_BIAS
 ]
 
 export const weatherModelsWithTooltips = [
@@ -144,7 +158,8 @@ export const weatherModelsWithTooltips = [
   WeatherDeterminate.RDPS,
   WeatherDeterminate.GDPS,
   WeatherDeterminate.NAM,
-  WeatherDeterminate.GFS
+  WeatherDeterminate.GFS,
+  WeatherDeterminate.ECMWF
 ]
 
 export interface WeatherIndeterminate {
@@ -169,6 +184,7 @@ export interface WeatherIndeterminate {
   danger_rating: number | null
   grass_curing: number | null
   prediction_run_timestamp: string | null
+  model_elevation?: number | null
 }
 
 export interface WeatherIndeterminatePayload {
@@ -204,6 +220,23 @@ export interface MoreCastForecastRequest {
   forecasts: MoreCast2ForecastRecord[]
 }
 
+export interface WF1SkippedForecast {
+  station_code: number
+  station_name: string | null
+  for_date: number
+  reason: 'actual_exists' | 'station_unavailable'
+}
+
+export interface MoreCastForecastSubmitResponse {
+  forecasts: MoreCast2ForecastRecord[]
+  wf1_published_count: number
+  wf1_skipped: WF1SkippedForecast[]
+}
+
+export type MoreCastForecastSubmitResult =
+  | { success: true; wf1PublishedCount: number; wf1Skipped: WF1SkippedForecast[] }
+  | { success: false; errorMessage?: string }
+
 export const marshalMoreCast2ForecastRecords = (forecasts: MoreCast2ForecastRow[]): MoreCast2ForecastRecord[] => {
   const forecastRecords: MoreCast2ForecastRecord[] = forecasts.map(forecast => {
     return {
@@ -222,23 +255,26 @@ export const marshalMoreCast2ForecastRecords = (forecasts: MoreCast2ForecastRow[
 
 /**
  * POSTs a batch of forecasts.
- * @param token The WF1 token.
  * @param forecasts The raw forecast model data.
- * @returns True if the response is a 201, otherwise false.
  */
 export async function submitMoreCastForecastRecords(
   forecasts: MoreCast2ForecastRow[]
-): Promise<{ success: boolean; errorMessage?: string }> {
+): Promise<MoreCastForecastSubmitResult> {
   const forecastRecords = marshalMoreCast2ForecastRecords(forecasts)
   const url = `/morecast-v2/forecast`
   try {
-    const { status } = await axios.post<MoreCastForecastRequest>(url, {
+    const { status, data } = await axios.post<MoreCastForecastSubmitResponse>(url, {
       forecasts: forecastRecords
     })
-    return { success: status === 201 }
+    if (status !== 201) return { success: false }
+    return {
+      success: true,
+      wf1PublishedCount: data.wf1_published_count,
+      wf1Skipped: data.wf1_skipped
+    }
   } catch (error: any) {
-    console.error(error.response.data.detail || error)
-    return { success: false, errorMessage: error.response.data.detail }
+    console.error(error.response?.data?.detail || error)
+    return { success: false, errorMessage: error.response?.data?.detail }
   }
 }
 

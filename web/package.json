@@ -22,8 +22,9 @@
     "clean": "turbo clean"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
+    "@biomejs/biome": "2.6.7",
     "@vitest/coverage-v8": "^5.0.0",
+    "corepack": "0.36.0",
     "turbo": "^2.0.0",
     "typescript": "^7.0.0",
     "vitest": "^5.0.0"

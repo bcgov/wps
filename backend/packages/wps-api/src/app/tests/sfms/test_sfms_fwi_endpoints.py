@@ -1,7 +1,7 @@
 """Tests for SFMS daily FWI raster endpoints.
 
 These endpoints are served by the standalone SFMS FWI service
-(app.sfms_fwi_main), which is not publicly exposed. Authentication is
+(app.sfms_main), which is not publicly exposed. Authentication is
 enforced by the APS Kong gateway (key-auth plugin). Tests verify routing,
 S3 key construction, and error handling.
 """
@@ -9,20 +9,33 @@ S3 key construction, and error handling.
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
-import app.sfms_fwi_main
+import app.sfms_main
 import pytest
 from app.routers.sfms_fwi import _find_uploaded_hffmc_key
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
+from wps_shared.utils.s3_client import S3Client, get_s3_client
 
 BASE_URL = "/api/sfms/daily-fwi"
 
 
+@pytest.fixture(autouse=True)
+def shared_s3_client():
+    """Stand in for the client the app lifespan opens. It's a real (unopened) S3Client
+    so class-level patches like S3Client.read_object still apply to it."""
+    s3_client = S3Client(server="test", user_id="test", secret_key="test", bucket="some_bucket")
+    s3_client.client = AsyncMock()
+    overrides = app.sfms_main.api.dependency_overrides
+    overrides[get_s3_client] = lambda: s3_client
+    yield s3_client
+    overrides.pop(get_s3_client, None)
+
+
 @pytest.fixture()
 def mock_stream_object(monkeypatch):
-    """Mock S3Client.stream_object for streaming raster download tests."""
+    """Mock S3Client.stream for streaming raster download tests."""
 
-    async def _mock(key: str, byte_range: str = None, chunk_size: int = 65536):
+    async def _mock(self, key: str, byte_range: str = None, chunk_size: int = 65536):
         if "missing" in key:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
 
@@ -31,29 +44,18 @@ def mock_stream_object(monkeypatch):
 
         return gen(), {"ContentType": "image/tiff", "ContentLength": 16}
 
-    monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream_object", _mock)
+    monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream", _mock)
 
 
 @pytest.fixture()
-def mock_list_hffmc_uploads(monkeypatch):
-    """Mock S3Client's list_objects_v2 for the hffmc upload-listing lookup."""
+def mock_list_hffmc_uploads(shared_s3_client):
+    """Mock the shared client's list_objects_v2 for the hffmc upload-listing lookup."""
 
     def _install(keys):
-        mock_s3 = AsyncMock()
-        mock_s3.list_objects_v2 = AsyncMock(return_value={"Contents": [{"Key": k} for k in keys]})
-
-        async def _aenter(self):
-            self.client = mock_s3
-            self.bucket = "some_bucket"
-            return self
-
-        async def _aexit(self, *args):
-            return None
-
-        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.__aenter__", _aenter)
-        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.__aexit__", _aexit)
-
-        return mock_s3.list_objects_v2
+        shared_s3_client.client.list_objects_v2 = AsyncMock(
+            return_value={"Contents": [{"Key": k} for k in keys]}
+        )
+        return shared_s3_client.client.list_objects_v2
 
     return _install
 
@@ -71,7 +73,7 @@ def _make_mock_dataset(extract_value=None):
 class TestFindUploadedHffmcKey:
     """Tests for the _find_uploaded_hffmc_key helper."""
 
-    async def test_returns_matching_key(self, mock_list_hffmc_uploads):
+    async def test_returns_matching_key(self, shared_s3_client, mock_list_hffmc_uploads):
         mock_list_hffmc_uploads(
             [
                 "sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110204.tif",
@@ -79,26 +81,32 @@ class TestFindUploadedHffmcKey:
                 "sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110216.tif",
             ]
         )
-        result = await _find_uploaded_hffmc_key(date(2025, 11, 2), 12)
+        result = await _find_uploaded_hffmc_key(shared_s3_client, date(2025, 11, 2), 12)
         assert result == "sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110212.tif"
 
-    async def test_returns_none_when_hour_not_uploaded(self, mock_list_hffmc_uploads):
+    async def test_returns_none_when_hour_not_uploaded(
+        self, shared_s3_client, mock_list_hffmc_uploads
+    ):
         mock_list_hffmc_uploads(
             ["sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110204.tif"]
         )
-        result = await _find_uploaded_hffmc_key(date(2025, 11, 2), 12)
+        result = await _find_uploaded_hffmc_key(shared_s3_client, date(2025, 11, 2), 12)
         assert result is None
 
-    async def test_returns_none_when_no_uploads_for_date(self, mock_list_hffmc_uploads):
+    async def test_returns_none_when_no_uploads_for_date(
+        self, shared_s3_client, mock_list_hffmc_uploads
+    ):
         mock_list_hffmc_uploads([])
-        result = await _find_uploaded_hffmc_key(date(2025, 11, 2), 12)
+        result = await _find_uploaded_hffmc_key(shared_s3_client, date(2025, 11, 2), 12)
         assert result is None
 
-    async def test_queries_for_date_directly_with_no_conversion(self, mock_list_hffmc_uploads):
+    async def test_queries_for_date_directly_with_no_conversion(
+        self, shared_s3_client, mock_list_hffmc_uploads
+    ):
         mock_list_objects_v2 = mock_list_hffmc_uploads(
             ["sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110204.tif"]
         )
-        result = await _find_uploaded_hffmc_key(date(2025, 11, 2), 4)
+        result = await _find_uploaded_hffmc_key(shared_s3_client, date(2025, 11, 2), 4)
         assert result == "sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110204.tif"
         _, kwargs = mock_list_objects_v2.call_args
         assert kwargs["Prefix"] == "sfms/uploads/hourlies/2025-11-02"
@@ -109,30 +117,30 @@ class TestDailyFWIRasterDownload:
 
     @pytest.mark.usefixtures("mock_stream_object")
     def test_downloads_fwi_raster(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi")
         assert response.status_code == 200
         assert response.content == b"fake-tif-content"
 
     @pytest.mark.usefixtures("mock_stream_object")
     def test_downloads_each_parameter(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         for param in ("dc", "dmc", "bui", "ffmc", "isi", "fwi"):
             response = client.get(f"{BASE_URL}/2025-11-02/{param}")
             assert response.status_code == 200, f"Expected 200 for parameter {param!r}"
 
     def test_returns_404_for_missing_raster(self, monkeypatch):
-        async def _raise_not_found(key, byte_range=None, chunk_size=65536):
+        async def _raise_not_found(self, key, byte_range=None, chunk_size=65536):
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
 
-        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream_object", _raise_not_found)
-        client = TestClient(app.sfms_fwi_main.app)
+        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream", _raise_not_found)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi")
         assert response.status_code == 404
 
     @pytest.mark.usefixtures("mock_stream_object")
     def test_invalid_parameter_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/invalid_param")
         assert response.status_code == 422
 
@@ -140,7 +148,7 @@ class TestDailyFWIRasterDownload:
     def test_uses_actual_run_type_in_s3_key(self, monkeypatch):
         captured_keys = []
 
-        async def _capture_key(key, byte_range=None, chunk_size=65536):
+        async def _capture_key(self, key, byte_range=None, chunk_size=65536):
             captured_keys.append(key)
 
             async def gen():
@@ -148,8 +156,8 @@ class TestDailyFWIRasterDownload:
 
             return gen(), {"ContentType": "image/tiff", "ContentLength": 4}
 
-        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream_object", _capture_key)
-        client = TestClient(app.sfms_fwi_main.app)
+        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream", _capture_key)
+        client = TestClient(app.sfms_main.app)
         client.get(f"{BASE_URL}/2025-11-02/ffmc")
         assert len(captured_keys) == 1
         assert "sfms/uploads" in captured_keys[0]
@@ -165,24 +173,24 @@ class TestHourlyFFMCRasterDownload:
         mock_list_hffmc_uploads(
             ["sfms/uploads/hourlies/2025-11-02/fine_fuel_moisture_code2025110212.tif"]
         )
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc?hour=12")
         assert response.status_code == 200
         assert response.content == b"fake-tif-content"
 
     def test_returns_404_when_no_upload_for_hour(self, mock_list_hffmc_uploads):
         mock_list_hffmc_uploads([])
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc?hour=12")
         assert response.status_code == 404
 
     def test_missing_hour_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc")
         assert response.status_code == 422
 
     def test_invalid_hour_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc?hour=25")
         assert response.status_code == 422
 
@@ -192,7 +200,7 @@ class TestHourlyFFMCRasterDownload:
         )
         captured_keys = []
 
-        async def _capture_key(key, byte_range=None, chunk_size=65536):
+        async def _capture_key(self, key, byte_range=None, chunk_size=65536):
             captured_keys.append(key)
 
             async def gen():
@@ -200,8 +208,8 @@ class TestHourlyFFMCRasterDownload:
 
             return gen(), {"ContentType": "image/tiff", "ContentLength": 4}
 
-        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream_object", _capture_key)
-        client = TestClient(app.sfms_fwi_main.app)
+        monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.stream", _capture_key)
+        client = TestClient(app.sfms_main.app)
         client.get(f"{BASE_URL}/2025-11-02/hffmc?hour=12")
         assert len(captured_keys) == 1
         assert "sfms/uploads/hourlies" in captured_keys[0]
@@ -219,7 +227,7 @@ class TestDailyFWIValueAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(42.5)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi/value?lat=49.0&lon=-123.0")
         assert response.status_code == 200
         data = response.json()
@@ -236,7 +244,7 @@ class TestDailyFWIValueAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(None)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi/value?lat=0.0&lon=0.0")
         assert response.status_code == 200
         assert response.json()["value"] is None
@@ -246,7 +254,7 @@ class TestDailyFWIValueAtPoint:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
 
         monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.read_object", _raise_not_found)
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi/value?lat=49.0&lon=-123.0")
         assert response.status_code == 404
 
@@ -255,18 +263,18 @@ class TestDailyFWIValueAtPoint:
             raise ClientError({"Error": {"Code": "InternalError"}}, "GetObject")
 
         monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.read_object", _raise_s3_error)
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi/value?lat=49.0&lon=-123.0")
         assert response.status_code == 502
         assert "InternalError" in response.json()["detail"]
 
     def test_missing_lat_lon_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/fwi/value")
         assert response.status_code == 422
 
     def test_invalid_parameter_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/notaparam/value?lat=49.0&lon=-123.0")
         assert response.status_code == 422
 
@@ -282,7 +290,7 @@ class TestDailyFWIValueAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(42.5)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         client.get(f"{BASE_URL}/2025-11-02/ffmc/value?lat=49.0&lon=-123.0")
         assert len(captured_keys) == 1
         assert "sfms/uploads" in captured_keys[0]
@@ -301,7 +309,7 @@ class TestDailyFWIValuesAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(42.5)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/values?lat=49.0&lon=-123.0")
         assert response.status_code == 200
         data = response.json()
@@ -319,7 +327,7 @@ class TestDailyFWIValuesAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(None)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/values?lat=0.0&lon=0.0")
         assert response.status_code == 200
         data = response.json()
@@ -331,7 +339,7 @@ class TestDailyFWIValuesAtPoint:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
 
         monkeypatch.setattr("wps_shared.utils.s3_client.S3Client.read_object", _raise_not_found)
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/values?lat=49.0&lon=-123.0")
         assert response.status_code == 404
 
@@ -350,12 +358,12 @@ class TestDailyFWIValuesAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(42.5)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/values?lat=49.0&lon=-123.0")
         assert response.status_code == 404
 
     def test_missing_lat_lon_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/values")
         assert response.status_code == 422
 
@@ -371,7 +379,7 @@ class TestDailyFWIValuesAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(1.0)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         client.get(f"{BASE_URL}/2025-11-02/values?lat=49.0&lon=-123.0")
         assert len(captured_keys) == 6
         assert all("sfms/uploads" in key and "actual" in key for key in captured_keys)
@@ -393,7 +401,7 @@ class TestHourlyFFMCValueAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(85.3)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc/value?hour=12&lat=49.0&lon=-123.0")
         assert response.status_code == 200
         data = response.json()
@@ -403,13 +411,13 @@ class TestHourlyFFMCValueAtPoint:
         assert data["longitude"] == pytest.approx(-123.0)
 
     def test_missing_hour_returns_422(self):
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc/value?lat=49.0&lon=-123.0")
         assert response.status_code == 422
 
     def test_returns_404_when_no_upload_for_hour(self, mock_list_hffmc_uploads):
         mock_list_hffmc_uploads([])
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         response = client.get(f"{BASE_URL}/2025-11-02/hffmc/value?hour=12&lat=49.0&lon=-123.0")
         assert response.status_code == 404
 
@@ -428,11 +436,51 @@ class TestHourlyFFMCValueAtPoint:
             "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(85.3)
         )
 
-        client = TestClient(app.sfms_fwi_main.app)
+        client = TestClient(app.sfms_main.app)
         client.get(f"{BASE_URL}/2025-11-02/hffmc/value?hour=12&lat=49.0&lon=-123.0")
         assert len(captured_keys) == 1
         assert "sfms/uploads/hourlies" in captured_keys[0]
         assert "fine_fuel_moisture_code2025110212.tif" in captured_keys[0]
+
+
+class TestSharedS3ClientLifespan:
+    """Without the test override, requests get the one client the app lifespan opened."""
+
+    def test_requests_reuse_the_lifespan_client(self, monkeypatch):
+        app.sfms_main.api.dependency_overrides.pop(get_s3_client)
+        entered, exited, used = [], [], []
+
+        async def _aenter(self):
+            entered.append(self)
+            return self
+
+        async def _aexit(self, *args):
+            exited.append(self)
+
+        async def _read_object(self, key):
+            used.append(self)
+            return b"fake-bytes"
+
+        monkeypatch.setattr(S3Client, "__aenter__", _aenter)
+        monkeypatch.setattr(S3Client, "__aexit__", _aexit)
+        monkeypatch.setattr(S3Client, "read_object", _read_object)
+        monkeypatch.setattr(
+            "app.routers.sfms_fwi.WPSDataset.from_bytes", lambda b: _make_mock_dataset(1.0)
+        )
+
+        with TestClient(app.sfms_main.app) as client:
+            assert (
+                client.get(f"{BASE_URL}/2025-11-02/values?lat=49.0&lon=-123.0").status_code == 200
+            )
+            assert (
+                client.get(f"{BASE_URL}/2025-11-02/fwi/value?lat=49.0&lon=-123.0").status_code
+                == 200
+            )
+
+        assert len(entered) == 1
+        assert exited == entered
+        assert len(used) == 7
+        assert all(c is entered[0] for c in used)
 
 
 class TestMainAPIDoesNotServeDailyFWI:

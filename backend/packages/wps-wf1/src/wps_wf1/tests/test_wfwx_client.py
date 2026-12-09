@@ -1,11 +1,12 @@
 """Unit tests for wfwx_client.py"""
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import urlencode
 
 import pytest
+from aiohttp import ClientPayloadError, ClientResponse, ClientResponseError
 from wps_wf1.query_builders import BuildQuery
 from wps_wf1.wfwx_client import WfwxClient, _cache_key
 
@@ -405,6 +406,39 @@ class TestWfwxClientFetchRawDailies:
         assert result == [{"id": 1}, {"id": 2}, {"id": 3}]
 
 
+class TestWfwxClientFetchRawHourlies:
+    """Test cases for the fetch_raw_hourlies_for_all_stations method"""
+
+    @pytest.fixture
+    def wfwx_client(self, mock_session, mock_settings):
+        return WfwxClient(mock_session, mock_settings)
+
+    @pytest.mark.anyio
+    async def test_fetches_every_page_of_the_hours_readings(self, wfwx_client):
+        headers = {"Authorization": "Bearer token"}
+        hour = datetime(2026, 12, 1, 1, tzinfo=timezone.utc)
+        start = int(hour.timestamp() * 1000)
+        end = int(datetime(2026, 12, 1, 1, 59, tzinfo=timezone.utc).timestamp() * 1000)
+        wfwx_client.session.get.side_effect = [
+            MockAsyncContextManager(
+                {"page": {"totalPages": 2}, "_embedded": {"hourlies": [{"id": 1}]}}
+            ),
+            MockAsyncContextManager(
+                {"page": {"totalPages": 2}, "_embedded": {"hourlies": [{"id": 2}]}}
+            ),
+        ]
+
+        result = await wfwx_client.fetch_raw_hourlies_for_all_stations(headers, hour)
+
+        assert result == [{"id": 1}, {"id": 2}]
+        first_call = wfwx_client.session.get.call_args_list[0]
+        assert first_call.args[0].endswith("/v1/hourlies/rsql")
+        # the readings from the top of the hour up to its last minute
+        assert first_call.kwargs["params"]["query"] == (
+            f"weatherTimestamp >={start};weatherTimestamp <{end}"
+        )
+
+
 class TestWfwxClientFetchHourlies:
     """Test cases for hourlies-related methods"""
 
@@ -482,3 +516,83 @@ class TestWfwxClientFetchStations:
         # Verify the correct URL was used
         expected_url = f"{wfwx_client.settings.base_url}/v1/stationGroups/{group_id}/members"
         wfwx_client.session.get.assert_called_once_with(expected_url, headers=headers)
+
+
+class TestWfwxClientPostForecasts:
+    @pytest.fixture
+    def posting(self, mock_session, mock_settings):
+        response = MagicMock(spec=ClientResponse)
+        mock_session.post.return_value.__aenter__.return_value = response
+        return WfwxClient(mock_session, mock_settings), response
+
+    @pytest.mark.anyio
+    async def test_success_does_not_read_body(self, posting):
+        client, response = posting
+        forecasts = [{"stationId": "1"}]
+        headers = {"Authorization": "Bearer token"}
+
+        await client.post_forecasts(headers, forecasts)
+
+        client.session.post.assert_called_once_with(
+            f"{client.settings.base_url}/v1/dailies/daily-bulk", json=forecasts, headers=headers
+        )
+        response.text.assert_not_awaited()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "status, body",
+        [
+            (400, '{"errors": null, "message": "ORA-00001: unique constraint violated"}'),
+            (503, "WF1 is unavailable"),
+            (400, ""),
+        ],
+    )
+    async def test_error_preserves_status_and_includes_body(self, posting, status, body, caplog):
+        client, response = posting
+        error = ClientResponseError(
+            MagicMock(real_url="https://wf1/test"), (), status=status, message="WF1 error"
+        )
+        response.raise_for_status.side_effect = error
+        response.text.return_value = body
+
+        with pytest.raises(ClientResponseError) as raised:
+            await client.post_forecasts({}, [])
+
+        assert raised.value is error
+        assert error.status == status
+        assert error.message == (f"WF1 error: {body}" if body else "WF1 error")
+        assert not caplog.records
+
+    @pytest.mark.anyio
+    async def test_long_error_body_is_truncated(self, posting):
+        client, response = posting
+        error = ClientResponseError(
+            MagicMock(real_url="https://wf1/test"), (), status=400, message="Bad Request"
+        )
+        response.raise_for_status.side_effect = error
+        response.text.return_value = "ORA-00001: " + "x" * 2000
+
+        with pytest.raises(ClientResponseError) as raised:
+            await client.post_forecasts({}, [])
+
+        assert raised.value is error
+        body = error.message.removeprefix("Bad Request: ")
+        assert len(body) <= 1000
+        assert body.startswith("ORA-00001: ")
+        assert body.endswith("[truncated]")
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("body_error", [ClientPayloadError("incomplete body"), TimeoutError()])
+    async def test_body_read_failure_preserves_http_error(self, posting, body_error):
+        client, response = posting
+        error = ClientResponseError(
+            MagicMock(real_url="https://wf1/test"), (), status=400, message="Bad Request"
+        )
+        response.raise_for_status.side_effect = error
+        response.text.side_effect = body_error
+
+        with pytest.raises(ClientResponseError) as raised:
+            await client.post_forecasts({}, [])
+
+        assert raised.value is error
+        assert error.message == "Bad Request"

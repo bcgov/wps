@@ -6,7 +6,6 @@ authors = [{ name = "Darren Boss", email = "darren.boss@gov.bc.ca" }]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "wps-shared",
-    "scipy>=1.15.2,<2",
     "scikit-learn>=1.6.1,<2",
     "sqlalchemy>=2.0.38,<3",
     "redis>=8,<9",
@@ -15,7 +14,7 @@ dependencies = [
     "affine>=3,<4",
     "numpy==2.3.*",
     "xarray>=2026.7,<2027",
-    "herbie-data>=2026.3,<2027",
+    "herbie-data>=2026.10.0,<2027",
     "gdal==3.13.3",
     "wps-wf1",
     "aiofiles>=25.0.0,<26",

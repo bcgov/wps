@@ -18,7 +18,7 @@ jobs:
   deploy_to_production:
     name: Deploy to production
     runs-on:
-      group: Larger Runners - OpenShift Static-IP
+      group: bcgov-azure-lz-live-github-managed-runners
     permissions:
       contents: read
       pull-requests: read
@@ -46,7 +46,7 @@ jobs:
           oc-token: ${{ secrets.OC4_PROD_TOKEN }}
           oc-namespace: e1e498-prod
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -68,20 +68,20 @@ jobs:
           suffix: prod
           host: api.gov.bc.ca
 
-      - name: Render and publish SFMS FWI APS gateway config
+      - name: Render and publish SFMS APS gateway config
         uses: ./.github/actions/aps-publish
         with:
-          config-name: sfms-fwi
-          render-script: openshift/scripts/render_sfms_fwi_gateway_config.sh
+          config-name: sfms
+          render-script: openshift/scripts/render_sfms_gateway_config.sh
           gateway-id: ${{ env.APS_GATEWAY_ID }}
           client-id: ${{ secrets.GWA_ACCT_ID }}
           client-secret: ${{ secrets.GWA_ACCT_SECRET }}
           suffix: prod
-          qualifier-prefix: fwi-
+          qualifier-prefix: sfms-
           host: api.gov.bc.ca
 
-      - name: Publish SFMS FWI dataset and product to API Directory
-        uses: ./.github/actions/sfms-fwi-aps-apply
+      - name: Publish SFMS dataset and product to API Directory
+        uses: ./.github/actions/sfms-aps-apply
         with:
           gateway-id: ${{ env.APS_GATEWAY_ID }}
           client-id: ${{ secrets.GWA_ACCT_ID }}

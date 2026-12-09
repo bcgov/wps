@@ -1,7 +1,11 @@
 name: Deploy WPS Weather
 
+# jobs explicitly request the token permissions they need
+permissions: {}
+
 on:
   pull_request:
+    types: [opened, reopened, synchronize, labeled]
     branches:
       - main
     paths:
@@ -11,8 +15,15 @@ env:
   SUFFIX: pr-${{ github.event.number }}
 
 jobs:
+  deploy-requested:
+    name: Dev deployment requested
+    uses: ./.github/workflows/deploy_requested.yml
+
   build-image:
     name: Build Image
+    if: >-
+      github.event.pull_request.state == 'open' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'deploy-dev')
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -24,18 +35,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Build and push WPS Weather image
-        uses: bcgov/actions/builder@79aefe3a7abb2d0d00b1b3ea4cfbf12727a10638 # v0.9.0
+        uses: bcgov/actions/builder@01c3fa1c94c8ccea526ce718b40d8a93bb0a2279 # v0.16.0
         with:
           package: wps-weather
-          build_context: .
-          build_file: backend/packages/wps-weather/Dockerfile
+          context: .
+          file: backend/packages/wps-weather/Dockerfile
           tags: ${{ env.SUFFIX }}
 
   deployments:
     name: Deployments
-    needs: [build-image]
+    needs: [build-image, deploy-requested]
     runs-on:
-      group: Larger Runners - OpenShift Static-IP
+      group: bcgov-azure-lz-live-github-managed-runners
     permissions:
       contents: read
     steps:
@@ -58,4 +69,4 @@ jobs:
       - name: Deploy ECCC Consumer
         shell: bash
         run: |
-          bash openshift/scripts/oc_provision_eccc_grib_consumer.sh ${SUFFIX} apply
+          DEPLOY_VERSION="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" bash openshift/scripts/oc_provision_eccc_grib_consumer.sh ${SUFFIX} apply

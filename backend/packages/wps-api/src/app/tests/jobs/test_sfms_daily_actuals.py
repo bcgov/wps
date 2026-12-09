@@ -87,7 +87,7 @@ class TestRunSfmsDailyActuals:
         mock_dependencies.find_temporal_fuel.assert_awaited_once()
         assert mock_dependencies.find_temporal_fuel.call_args.args[1] == date(2024, 7, 4)
         fbp_call = mock_dependencies.addresser.get_primary_fire_behaviour_inputs.call_args
-        assert fbp_call.args[2] == "/vsis3/test-bucket/temporal/2024-07-04.tif"
+        assert fbp_call.kwargs["fuel_key"] == "/vsis3/test-bucket/temporal/2024-07-04.tif"
 
     @pytest.mark.anyio
     async def test_processes_shared_fmc_for_target_date(self, mock_dependencies: MockDailySFMSDeps):
@@ -334,6 +334,7 @@ class TestRunSfmsDailyActuals:
             "mask": "sfms/static/bc_mask.tif",
             "slope": "sfms_ng/static/bc_slope.tif",
             "aspect": "sfms_ng/static/bc_aspect.tif",
+            "grass_curing": "sfms_ng/static/archive/percent_grass_curing/abc123.tif",
             "elevation": "sfms_ng/static/bc_elevation.tif",
             "latitude": "sfms_ng/static/latitude.tif",
             "longitude": "sfms_ng/static/longitude.tif",
@@ -460,6 +461,35 @@ class TestFWIBranches:
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
         ]
+
+
+class TestResetFwi:
+    """Tests for forcing the station reset, e.g. to start a backfill."""
+
+    @pytest.mark.anyio
+    async def test_reset_fwi_interpolates_the_codes_from_stations_on_any_date(
+        self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
+    ):
+        # a Thursday in July: never a scheduled reset day
+        calculated = await run_sfms_daily_actuals(
+            datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True
+        )
+
+        assert calculated is True
+        assert SFMSRunLogJobName.FFMC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.DMC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.DC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.FFMC_CALCULATION not in tracked_jobs
+
+    @pytest.mark.anyio
+    async def test_a_run_without_previous_day_seeds_reports_fwi_was_not_calculated(
+        self, mock_dependencies: MockDailySFMSDeps
+    ):
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
+
+        calculated = await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
+
+        assert calculated is False
 
 
 class TestMain:

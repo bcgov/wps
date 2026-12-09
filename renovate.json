@@ -1,9 +1,9 @@
 {
   "extends": [
-    "github>bcgov/renovate-config#2026.9.26"
+    "github>bcgov/renovate-config#2026.10.29"
   ],
   "ignorePaths": [
-    "openshift/s3-backup/docker/poetry.lock"
+    "openshift/s3-backup/docker/uv.lock"
   ],
   "ignoreDeps": [
     "@psu/cffdrs_ts",
@@ -15,6 +15,28 @@
         "@sentry/react"
       ],
       "allowedVersions": "10.69.0"
+    },
+    {
+      "matchPackageNames": [
+        "node",
+        "library/node",
+        "docker.io/library/node",
+        "@types/node",
+        "corepack"
+      ],
+      "groupName": "Node.js",
+      "groupSlug": "nodejs",
+      "separateMajorMinor": false
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/astral-sh/uv",
+        "astral-sh/uv"
+      ],
+      "groupName": "uv",
+      "groupSlug": "uv",
+      "separateMajorMinor": false,
+      "separateMinorPatch": false
     }
   ]
 }

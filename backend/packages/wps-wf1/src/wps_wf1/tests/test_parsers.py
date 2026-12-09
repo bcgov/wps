@@ -1,38 +1,31 @@
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from pytest import approx
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.observations import HourlyActual
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSDaily, SFMSHourly
 from wps_wf1.parsers import (
     parse_hourly_actual,
     sfms_daily_mapper,
+    sfms_hourly_mapper,
 )
 
 TEST_FOR_DATETIME = datetime(2025, 7, 15, 20, tzinfo=timezone.utc)
 
 
-def _make_raw_daily(
+def _make_raw_record(
     station_code,
-    record_type="ACTUAL",
+    when: datetime = TEST_FOR_DATETIME,
     status="ACTIVE",
     lat=49.0,
     lon=-123.0,
     elevation=100,
     site_type="WXSTN_TEL",
-    **weather_fields,
+    **fields,
 ):
-    defaults = {
-        "weatherTimestamp": int(TEST_FOR_DATETIME.timestamp() * 1000),
-        "temperature": None,
-        "relativeHumidity": None,
-        "precipitation": None,
-        "windSpeed": None,
-        "windDirection": None,
-    }
-    defaults.update(weather_fields)
+    """A raw WF1 daily or hourly; ``fields`` set or override its top-level fields, by WF1 name."""
     return {
         "stationData": {
             "stationCode": station_code,
@@ -42,9 +35,26 @@ def _make_raw_daily(
             "longitude": lon,
             "elevation": elevation,
         },
-        "recordType": {"id": record_type},
-        **defaults,
+        "weatherTimestamp": int(when.timestamp() * 1000),
+        "temperature": None,
+        "relativeHumidity": None,
+        "precipitation": None,
+        "windSpeed": None,
+        "windDirection": None,
+        **fields,
     }
+
+
+def _make_raw_daily(station_code, record_type="ACTUAL", **kwargs):
+    """A raw WF1 daily of a record type, e.g. ACTUAL, MANUAL or FORECAST."""
+    return _make_raw_record(station_code, recordType={"id": record_type}, **kwargs)
+
+
+def _make_raw_hourly(station_code, hour_of_interest: datetime = TEST_FOR_DATETIME, **kwargs):
+    """A raw WF1 hourly actual."""
+    return _make_raw_record(
+        station_code, hour_of_interest, hourlyMeasurementTypeCode={"id": "ACTUAL"}, **kwargs
+    )
 
 
 class TestParseHourlyActual:
@@ -212,21 +222,36 @@ class TestSfmsDailyMapper:
 
         assert sfms_daily_mapper([raw]) == []
 
-    def test_filters_invalid_site_type(self):
+    def test_maps_unknown_site_type(self):
         raw = _make_raw_daily(100, site_type="UNKNOWN_TYPE", temperature=20.0)
 
-        assert sfms_daily_mapper([raw]) == []
+        result = sfms_daily_mapper([raw])
+
+        assert len(result) == 1
+        assert result[0].code == 100
 
     def test_filters_unknown_record_type(self):
         raw = _make_raw_daily(100, record_type="UNKNOWN", temperature=20.0)
 
         assert sfms_daily_mapper([raw]) == []
 
-    def test_filters_missing_site_type(self):
+    def test_maps_missing_site_type(self):
         raw = _make_raw_daily(100, temperature=20.0)
         del raw["stationData"]["siteType"]
 
-        assert sfms_daily_mapper([raw]) == []
+        result = sfms_daily_mapper([raw])
+
+        assert len(result) == 1
+        assert result[0].code == 100
+
+    def test_maps_null_site_type(self):
+        raw = _make_raw_daily(100, temperature=20.0)
+        raw["stationData"]["siteType"] = None
+
+        result = sfms_daily_mapper([raw])
+
+        assert len(result) == 1
+        assert result[0].code == 100
 
     def test_filters_station_with_null_coordinates(self):
         raw = _make_raw_daily(100, lat=None, lon=None, temperature=20.0)
@@ -367,3 +392,72 @@ class TestSfmsDailyMapper:
         assert result[0].lat == pytest.approx(49.0)
         assert result[0].lon == pytest.approx(-123.0)
         assert result[0].elevation == 150
+
+
+class TestSfmsHourlyMapper:
+    @pytest.mark.parametrize(
+        "observation_valid, expected_codes",
+        [(True, [100, 200]), (None, [100, 200]), (False, [200])],
+    )
+    def test_skips_hourlies_wf1_marks_invalid(self, observation_valid, expected_codes):
+        flagged = {**_make_raw_hourly(100), "observationValidInd": observation_valid}
+        if observation_valid is None:
+            del flagged["observationValidInd"]
+
+        result = sfms_hourly_mapper([flagged, _make_raw_hourly(200)])
+
+        assert [hourly.code for hourly in result] == expected_codes
+
+    def test_skips_hourlies_without_station_data(self):
+        without_station = {**_make_raw_hourly(100), "stationData": None}
+
+        result = sfms_hourly_mapper([without_station, _make_raw_hourly(200)])
+
+        assert [hourly.code for hourly in result] == [200]
+
+    def test_keeps_each_stations_latest_reading(self):
+        later = TEST_FOR_DATETIME + timedelta(minutes=30)
+        raw_hourlies = [
+            _make_raw_hourly(100, hour_of_interest=later, temperature=2.0),
+            _make_raw_hourly(100, temperature=1.0),
+            _make_raw_hourly(200, temperature=3.0),
+        ]
+
+        result = sfms_hourly_mapper(raw_hourlies)
+
+        assert [(hourly.code, hourly.temperature) for hourly in result] == [(100, 2.0), (200, 3.0)]
+
+    def test_keeps_the_last_edit_of_a_reading(self):
+        raw_hourlies = [
+            _make_raw_hourly(100, lastEntityUpdateTimestamp=2, temperature=2.0),
+            _make_raw_hourly(100, lastEntityUpdateTimestamp=1, temperature=1.0),
+        ]
+
+        result = sfms_hourly_mapper(raw_hourlies)
+
+        assert [hourly.temperature for hourly in result] == [2.0]
+
+    def test_keeps_the_latest_valid_reading_when_a_later_one_is_invalid(self):
+        later = TEST_FOR_DATETIME + timedelta(minutes=30)
+        raw_hourlies = [
+            _make_raw_hourly(100, temperature=1.0),
+            _make_raw_hourly(
+                100, hour_of_interest=later, temperature=99.0, observationValidInd=False
+            ),
+        ]
+
+        result = sfms_hourly_mapper(raw_hourlies)
+
+        assert [hourly.temperature for hourly in result] == [1.0]
+
+    def test_maps_actual_with_all_weather_fields(self):
+        raw = _make_raw_hourly(
+            100,
+            hour_of_interest=TEST_FOR_DATETIME,
+        )
+
+        result = sfms_hourly_mapper([raw])
+
+        assert len(result) == 1
+        assert isinstance(result[0], SFMSHourly)
+        assert result[0].for_datetime == TEST_FOR_DATETIME

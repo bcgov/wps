@@ -6,7 +6,8 @@ import {
   type MoreCast2ForecastRow,
   marshalMoreCast2ForecastRecords,
   submitMoreCastForecastRecords,
-  WeatherDeterminate
+  WeatherDeterminate,
+  type WF1SkippedForecast
 } from './moreCast2API'
 
 describe('moreCast2API', () => {
@@ -52,12 +53,37 @@ describe('moreCast2API', () => {
     expect(res[1].grass_curing).toEqual(0)
   })
   it('should call submit endpoint for forecast submission', async () => {
-    axios.post = vi.fn().mockResolvedValue({ status: 201 })
+    axios.post = vi.fn().mockResolvedValue({
+      status: 201,
+      data: { forecasts: [], wf1_published_count: 2, wf1_skipped: [] }
+    })
     const res = await submitMoreCastForecastRecords([
       buildMorecast2Forecast('1', 1, 'one', DateTime.fromObject({ year: 2021, month: 1, day: 1 })),
       buildMorecast2Forecast('2', 2, 'two', DateTime.fromObject({ year: 2021, month: 1, day: 1 }))
     ])
-    expect(res).toEqual({ success: true })
+    expect(res).toEqual({ success: true, wf1PublishedCount: 2, wf1Skipped: [] })
+  })
+  it('returns skipped forecasts when no rows publish to WF1', async () => {
+    const skipped: WF1SkippedForecast[] = [
+      { station_code: 1, station_name: 'one', for_date: 1720123200000, reason: 'actual_exists' },
+      { station_code: 2, station_name: null, for_date: 1720123200000, reason: 'station_unavailable' }
+    ]
+    axios.post = vi.fn().mockResolvedValue({
+      status: 201,
+      data: { forecasts: [], wf1_published_count: 0, wf1_skipped: skipped }
+    })
+    const res = await submitMoreCastForecastRecords([])
+    expect(res).toEqual({ success: true, wf1PublishedCount: 0, wf1Skipped: skipped })
+  })
+  it('returns the publish error when WF1 submission fails', async () => {
+    const error = { response: { data: { detail: 'WF1 unavailable' } } }
+    axios.post = vi.fn().mockRejectedValue(error)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await submitMoreCastForecastRecords([])).toEqual({ success: false, errorMessage: 'WF1 unavailable' })
+    } finally {
+      log.mockRestore()
+    }
   })
   it('should fetch weather indeterminates with no stations requested', async () => {
     const res = await fetchWeatherIndeterminates(
@@ -65,10 +91,10 @@ describe('moreCast2API', () => {
       DateTime.fromObject({ year: 2021, month: 1, day: 1 }),
       DateTime.fromObject({ year: 2021, month: 1, day: 2 })
     )
-    expect(JSON.stringify(res)).toBe(JSON.stringify({ actuals: [], forecasts: [], grassCuring: [], predictions: [] }))
+    expect(res).toEqual({ actuals: [], forecasts: [], grassCuring: [], predictions: [] })
   })
 
-  it('should fetch weather indeterminates with stations requested', async () => {
+  it.each([1234.57, 0, null])('preserves model elevation %s on weather predictions', async modelElevation => {
     const response = {
       data: {
         actuals: [
@@ -105,6 +131,7 @@ describe('moreCast2API', () => {
             station_code: 3,
             station_name: 'three',
             determinate: WeatherDeterminate.GDPS,
+            model_elevation: modelElevation,
             utc_timestamp: DateTime.fromObject({ year: 1970, month: 1, day: 1 }).toMillis(),
             precipitation: 3,
             relative_humidity: 3,
@@ -141,5 +168,6 @@ describe('moreCast2API', () => {
       predictions: response.data.predictions
     }
     expect(JSON.stringify(res)).toBe(JSON.stringify(expected))
+    expect(res.predictions[0].model_elevation).toBe(modelElevation)
   })
 })
