@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config;
  * without requiring full Capacitor BridgeActivity initialization
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 23)
+@Config(sdk = 24)
 public class MainActivityTest {
     private static final String AUTH_REDIRECT_SCHEME = BuildConfig.APP_AUTH_REDIRECT_SCHEME;
 
