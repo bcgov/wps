@@ -52,12 +52,13 @@ def upgrade():
     )
     op.execute(
         """
-        -- earlier SFMS runs only produced daily weather data
-        -- remaining unclassified runs executed before December 1, 2026 UTC are therefore daily
+        -- hourly processing was deployed to production on December 8, 2026
+        -- introduced by https://github.com/bcgov/wps/pull/6106
+        -- remaining unclassified runs executed before December 8, 2026 UTC are therefore daily
         UPDATE sfms_run
         SET cadence = 'daily'
         WHERE cadence IS NULL
-          AND run_datetime < TIMESTAMPTZ '2026-12-01 00:00:00+00'
+          AND run_datetime < TIMESTAMPTZ '2026-12-08 00:00:00+00'
         """
     )
     # winter hourly runs may have only shared weather logs, so leave unresolved cadence NULL
