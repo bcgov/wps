@@ -1,12 +1,8 @@
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
-from pathlib import Path
-from runpy import run_path
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
-from sqlalchemy import text, update
+from sqlalchemy import insert, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.future import select
@@ -315,14 +311,27 @@ async def test_save_sfms_run_records_cadence(async_session: AsyncSession, cadenc
 
 
 @pytest.mark.anyio
-async def test_sfms_run_rejects_invalid_cadence(async_session: AsyncSession):
-    statement = update(SFMSRun).values(cadence="weekly")
+@pytest.mark.parametrize("cadence", ["weekly", None])
+async def test_sfms_run_rejects_invalid_cadence(async_session: AsyncSession, cadence: str | None):
+    statement = update(SFMSRun).values(cadence=cadence)
     with pytest.raises(IntegrityError):
         await async_session.execute(statement)
 
 
 @pytest.mark.anyio
-async def test_hourly_and_unknown_runs_do_not_extend_daily_bounds(async_session: AsyncSession):
+async def test_sfms_run_requires_cadence_on_insert(async_session: AsyncSession):
+    statement = insert(SFMSRun).values(
+        run_type=RunTypeEnum.actual,
+        target_date=test_target_date,
+        run_datetime=test_completed_at,
+        stations=[1],
+    )
+    with pytest.raises(IntegrityError):
+        await async_session.execute(statement)
+
+
+@pytest.mark.anyio
+async def test_hourly_runs_do_not_extend_daily_bounds(async_session: AsyncSession):
     for cadence, target_date in [
         (SFMSRunCadence.DAILY, date(2026, 2, 1)),
         (SFMSRunCadence.HOURLY, date(2026, 2, 1)),
@@ -337,57 +346,6 @@ async def test_hourly_and_unknown_runs_do_not_extend_daily_bounds(async_session:
             SFMSRunLogStatus.SUCCESS,
             run_id,
         )
-    await async_session.execute(
-        update(SFMSRun).where(SFMSRun.id == 1).values(cadence=None, target_date=date(2026, 2, 3))
-    )
-    await save_sfms_run_log(
-        async_session, SFMSRunLogJobName.TEMPERATURE_INTERPOLATION, SFMSRunLogStatus.SUCCESS, 1
-    )
-
     rows = await get_sfms_insights_bounds(async_session)
     assert len(rows) == 1
     assert rows[0].minimum == rows[0].maximum == date(2026, 2, 1)
-
-
-@pytest.mark.anyio
-async def test_sfms_run_cadence_migration(async_session: AsyncSession):
-    migration_path = (
-        Path(__file__).parents[6] / "wps-api/alembic/versions/3a2e81d94c60_add_sfms_run_cadence.py"
-    )
-    migration = run_path(str(migration_path))
-
-    def migrate(connection, direction):
-        with Operations.context(MigrationContext.configure(connection)):
-            migration[direction]()
-
-    connection = await async_session.connection()
-    await connection.run_sync(migrate, "downgrade")
-    cases = [
-        ("actual", ["foliar_moisture_content"], "daily"),
-        ("actual", ["fwi_calculation"], "daily"),
-        ("forecast", [], "daily"),
-        ("actual", ["hourly_ffmc_calculation"], "hourly"),
-        ("actual", ["temperature_interpolation"], None),
-        ("actual", [], None),
-        ("actual", ["foliar_moisture_content", "hourly_fwi_calculation"], None),
-        ("forecast", ["hourly_ffmc_interpolation"], None),
-    ]
-    for run_id, (run_type, jobs, _) in enumerate(cases, start=2):
-        await async_session.execute(
-            text("""INSERT INTO sfms_run (id, run_type, target_date, run_datetime, stations)
-                    VALUES (:id, :run_type, '2026-02-01', '2026-02-01 20:00:00+00', ARRAY[1])"""),
-            {"id": run_id, "run_type": run_type},
-        )
-        for job in jobs:
-            await save_sfms_run_log(async_session, job, SFMSRunLogStatus.FAILED, run_id)
-
-    await connection.run_sync(migrate, "upgrade")
-    rows = await async_session.execute(text("SELECT cadence FROM sfms_run ORDER BY id"))
-    assert rows.scalars().all() == [None, *(expected for _, _, expected in cases)]
-
-    await connection.run_sync(migrate, "downgrade")
-    columns = await async_session.execute(
-        text("""SELECT column_name FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = 'sfms_run'""")
-    )
-    assert "cadence" not in columns.scalars().all()

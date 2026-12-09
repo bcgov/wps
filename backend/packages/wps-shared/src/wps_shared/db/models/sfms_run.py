@@ -85,5 +85,4 @@ class SFMSRun(Base):
     target_date = Column(Date, nullable=False, index=True)
     run_datetime = Column(TZTimeStamp, nullable=False, index=True)
     stations = Column(ARRAY(Integer), nullable=False)
-    # historical runs stay unknown unless their logs establish a cadence
-    cadence = Column(String, nullable=True)
+    cadence = Column(String, nullable=False)
