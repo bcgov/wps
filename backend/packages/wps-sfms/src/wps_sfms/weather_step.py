@@ -28,15 +28,6 @@ from wps_sfms.run_context import SFMSRunContext, WeatherKeys
 logger = logging.getLogger(__name__)
 
 
-HOURLY_WEATHER_JOB_NAMES = {
-    SFMSRunLogJobName.TEMPERATURE_INTERPOLATION: SFMSRunLogJobName.HOURLY_TEMPERATURE_INTERPOLATION,
-    SFMSRunLogJobName.RH_INTERPOLATION: SFMSRunLogJobName.HOURLY_RH_INTERPOLATION,
-    SFMSRunLogJobName.WIND_SPEED_INTERPOLATION: SFMSRunLogJobName.HOURLY_WIND_SPEED_INTERPOLATION,
-    SFMSRunLogJobName.WIND_DIRECTION_INTERPOLATION: SFMSRunLogJobName.HOURLY_WIND_DIRECTION_INTERPOLATION,
-    SFMSRunLogJobName.PRECIPITATION_INTERPOLATION: SFMSRunLogJobName.HOURLY_PRECIPITATION_INTERPOLATION,
-}
-
-
 async def interpolate_raster(
     context: SFMSRunContext,
     job_name: SFMSRunLogJobName,
@@ -89,8 +80,10 @@ async def interpolate_weather(
             context.datetime_to_process, param, context.run_type, cadence
         )
 
-    def weather_job_name(job_name: SFMSRunLogJobName) -> SFMSRunLogJobName:
-        return HOURLY_WEATHER_JOB_NAMES[job_name] if cadence == HOURLY_CADENCE else job_name
+    def weather_job_name(daily_name: SFMSRunLogJobName) -> SFMSRunLogJobName:
+        if cadence == HOURLY_CADENCE:
+            return SFMSRunLogJobName(f"hourly_{daily_name.value}")
+        return daily_name
 
     temp_key = await interpolate_raster(
         context,
