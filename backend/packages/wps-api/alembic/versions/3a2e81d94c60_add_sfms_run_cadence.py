@@ -60,16 +60,7 @@ def upgrade():
           AND run_datetime < TIMESTAMPTZ '2026-12-01 00:00:00+00'
         """
     )
-    unresolved_count = (
-        op.get_bind()
-        .execute(sa.text("SELECT COUNT(*) FROM sfms_run WHERE cadence IS NULL"))
-        .scalar_one()
-    )
-    if unresolved_count:
-        raise RuntimeError(
-            f"Cannot require SFMS cadence: {unresolved_count} runs remain unclassified"
-        )
-    op.alter_column("sfms_run", "cadence", existing_type=sa.String(), nullable=False)
+    # winter hourly runs may have only shared weather logs, so leave unresolved cadence NULL
 
 
 def downgrade():
