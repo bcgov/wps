@@ -7,9 +7,9 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_sfms.fwi_graph import DAILY_FWI_GRAPH, HOURLY_FWI_GRAPH, FWIGraph, FWINode, StationReset
 from wps_sfms.interpolation.field import build_ffmc_field
 from wps_sfms.processors.fwi_calculators import (

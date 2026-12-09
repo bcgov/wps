@@ -17,6 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
@@ -26,7 +27,6 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.raster_inputs import FoliarMoistureContentInputs
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 

@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 from pytest_mock import MockerFixture
 from sqlalchemy.ext.asyncio import AsyncSession
-from wps_sfms.cadence import DAILY_CADENCE
 from wps_sfms.processors.danger_rating import DangerRatingInterpolator
 from wps_sfms.processors.foliar_moisture_content import (
     FoliarMoistureContentKeys,
@@ -20,6 +19,7 @@ from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
+from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FBPParameter
 
 from app.tests.conftest import create_mock_sfms_actuals
