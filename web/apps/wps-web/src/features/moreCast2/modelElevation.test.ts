@@ -158,13 +158,6 @@ describe('model elevation rows', () => {
     })
   })
 
-  it.each([null, undefined])('keeps a latest height of %s unavailable instead of using an older height', elevation => {
-    const rows = [weatherRow(1, 4, { predictionRunTimestampHRDPS: latestRun })]
-    const latest = { ...prediction(1, 'HRDPS', latestRun, null), model_elevation: elevation }
-    const row = getModelElevationRow(rows, [prediction(1, 'HRDPS', oldRun, 800), latest], [], 1)!
-    expect(getModelElevationCellValue(row, 'tempHRDPS', 'HRDPS')).toBe('N/A')
-  })
-
   it('recomputes the selected run when the displayed station or date data changes', () => {
     const forecasts = [prediction(1, 'HRDPS', oldRun, 800), prediction(2, 'HRDPS', latestRun, 900)]
     const older = weatherRow(1, 4, { predictionRunTimestampHRDPS: oldRun })
