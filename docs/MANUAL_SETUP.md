@@ -7,19 +7,8 @@ Most of this is automated by [`setup/mac.sh`](../setup/mac.sh) on macOS and
 
 #### Local machine, in docker
 
-> **Note:** Docker Compose and the VS Code dev container are **currently
-> unsupported** and may be out of date — native setup (below) is the recommended
-> and supported path. The docker steps are kept here for reference.
-
-For local development with docker compose, copy the repo-root `.env.example` to the
-two files compose reads (see `docker-compose.yml`'s `env_file` entries):
-
-- API: `backend/packages/wps-api/src/app/.env.docker`
-- Web: `web/.env` (sample at `web/apps/wps-web/.env.example`)
-
-```bash
-docker compose build
-```
+Docker Compose needs no env file: see "Running the application locally with Compose" in the
+[README](../README.md). The VS Code dev container is currently unsupported.
 
 #### Local machine, running MacOS
 
