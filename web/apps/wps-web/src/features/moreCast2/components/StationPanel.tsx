@@ -40,6 +40,8 @@ const Root = styled('div')(({ theme }) => ({
   [`& .${classes.header}`]: {
     display: 'flex',
     justifyContent: 'center',
+    boxSizing: 'border-box',
+    paddingInline: theme.spacing(6),
     width: '100%'
   },
 
