@@ -73,3 +73,7 @@ async def test_a_failure_is_sent_to_chatops_and_leaves_the_run_successful(
     assert run.manifest.failed_step is None
     assert run.manifest.output.fbp == {}
     chatops.assert_called_once()
+    message, error = chatops.call_args.args
+    assert message == "Could not generate SFMS ignition probability raster for actual 2025-07-04"
+    assert str(error) == "ignition probability failed"
+    assert chatops.call_args.kwargs == {"severity": "warning"}

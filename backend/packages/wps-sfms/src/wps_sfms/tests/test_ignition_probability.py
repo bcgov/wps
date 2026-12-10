@@ -18,7 +18,23 @@ from wps_sfms.processors.ignition_probability import (
     calculate_ignition_probability_values,
 )
 from wps_sfms.raster_inputs import IgnitionProbabilityInputs
-from wps_sfms.tests.raster_test_utils import create_test_wps_dataset
+from wps_sfms.tests.raster_test_utils import TEST_INPUT_NODATA, create_test_wps_dataset
+
+
+def as_dataset(name: str, values: np.ndarray):
+    """An in-memory raster of ``values``, with NaN written as the raster's nodata."""
+    values = np.asarray(values, dtype=np.float32)
+    return create_test_wps_dataset(
+        f"{name}.tif", np.where(np.isnan(values), TEST_INPUT_NODATA, values)
+    )
+
+
+def calculate(fuel: np.ndarray, indices: dict[FWIParameter, np.ndarray]) -> np.ndarray:
+    """Calculate ignition probability from arrays, as rasters."""
+    return calculate_ignition_probability_values(
+        as_dataset("fuel", fuel),
+        {parameter: as_dataset(parameter.value, array) for parameter, array in indices.items()},
+    )
 
 
 # The expected E of every combustible national fuel grid value, written out from the legacy SFMS
@@ -52,7 +68,7 @@ def test_bc_equations_for_every_temporal_fuel(fuel_values, expression):
     }
     # The tolerance allows for E being summed from float32 index rasters
     np.testing.assert_allclose(
-        calculate_ignition_probability_values(fuel, indices),
+        calculate(fuel, indices),
         100 / (1 + math.exp(expression)),
         rtol=1e-5,
     )
@@ -65,7 +81,7 @@ def test_nodata_only_affects_equations_that_need_the_missing_index():
     indices[FWIParameter.DC][:] = np.nan
     indices[FWIParameter.FFMC][:] = np.nan
 
-    result = calculate_ignition_probability_values(fuel, indices)
+    result = calculate(fuel, indices)
 
     # C1 reads ISI alone
     assert result[0, 0] == pytest.approx(100 / (1 + math.exp(1.965 - 0.704 * 5.5)))
@@ -77,8 +93,10 @@ def test_nodata_only_affects_equations_that_need_the_missing_index():
 
 
 def test_fuel_without_an_equation_is_rejected():
-    fuel = np.array([[999]])
-    indices = {parameter: np.ones(fuel.shape) for parameter in FWIParameter}
+    fuel = as_dataset("fuel", np.array([[999]]))
+    indices = {
+        parameter: as_dataset(parameter.value, np.ones((1, 1))) for parameter in FWIParameter
+    }
     with pytest.raises(ValueError, match="without an ignition probability equation"):
         calculate_ignition_probability_values(fuel, indices)
 

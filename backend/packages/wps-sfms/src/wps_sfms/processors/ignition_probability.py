@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
+from wps_shared.geospatial.wps_dataset import WPSDataset
 from wps_shared.sfms.raster_addresser import FWIParameter
 from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
@@ -66,27 +67,31 @@ BC_IGNITION_PROBABILITY_EQUATIONS = (
 
 
 def calculate_ignition_probability_values(
-    fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]
+    fuel: WPSDataset, indices: Mapping[FWIParameter, WPSDataset]
 ) -> np.ndarray:
     """Calculate ignition probability percentages on a national temporal fuel grid from its FWI
     index grids.
 
-    ``fuel`` and every array of ``indices`` share one shape and use NaN for nodata. Non-fuel and
-    water pixels produce zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is
-    missing, or when an index its equation reads is missing (an index the equation does not read
-    has no effect).
+    ``fuel`` and every dataset of ``indices`` share one grid. Non-fuel and water pixels produce
+    zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is nodata, or when an index
+    its equation reads is nodata (an index the equation does not read has no effect).
 
     A ``ValueError`` is raised for a fuel classification that is neither non-fuel nor has an
     equation, rather than publishing it as nodata.
     """
-    output = np.full(fuel.shape, SFMS_NO_DATA, dtype=np.float32)
-    classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel)
+    fuel_values, _ = fuel.replace_nodata_with(np.nan)
+    index_values = {
+        parameter: dataset.replace_nodata_with(np.nan)[0] for parameter, dataset in indices.items()
+    }
+
+    output = np.full(fuel_values.shape, SFMS_NO_DATA, dtype=np.float32)
+    classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel_values)
     output[classified] = 0
 
     for equation in BC_IGNITION_PROBABILITY_EQUATIONS:
-        has_fuel_type = np.isin(fuel, NATIONAL_FUEL_TYPES.grid_values(*equation.fuel_types))
+        has_fuel_type = np.isin(fuel_values, NATIONAL_FUEL_TYPES.grid_values(*equation.fuel_types))
         expression = equation.intercept + sum(
-            coefficient * indices[parameter]
+            coefficient * index_values[parameter]
             for parameter, coefficient in equation.coefficients.items()
         )
         # A missing index makes the expression NaN, which leaves the pixel as nodata
@@ -95,9 +100,9 @@ def calculate_ignition_probability_values(
         output[valid] = 100 / (1 + np.exp(expression[valid]))
         classified |= has_fuel_type
 
-    unclassified = np.isfinite(fuel) & ~classified
+    unclassified = np.isfinite(fuel_values) & ~classified
     if np.any(unclassified):
-        values = sorted(np.unique(fuel[unclassified]).tolist())
+        values = sorted(np.unique(fuel_values[unclassified]).tolist())
         raise ValueError(
             "Fuel raster contains classifications without an ignition probability equation: "
             f"{values}"
@@ -138,12 +143,7 @@ class IgnitionProbabilityProcessor:
                     fuel_dataset,
                     {parameter.value: dataset for parameter, dataset in index_datasets.items()},
                 )
-                fuel, _ = fuel_dataset.replace_nodata_with(np.nan)
-                indices = {
-                    parameter: dataset.replace_nodata_with(np.nan)[0]
-                    for parameter, dataset in index_datasets.items()
-                }
-                values = calculate_ignition_probability_values(fuel, indices)
+                values = calculate_ignition_probability_values(fuel_dataset, index_datasets)
                 await publish_masked_rasters(
                     s3_client,
                     fuel_dataset,

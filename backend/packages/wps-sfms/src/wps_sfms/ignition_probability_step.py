@@ -8,6 +8,7 @@ from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.raster_addresser import FBPParameter, GDALPath
 
 from wps_sfms.processors.ignition_probability import IgnitionProbabilityProcessor
+from wps_sfms.raster_inputs import IgnitionProbabilityInputs
 from wps_sfms.run_context import FWIKeys, SFMSRunContext
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ async def calculate_ignition_probability(
     :param fwi_keys: The run's index rasters, of which it reads every index but FWI
     """
 
-    async def _calculate() -> None:
+    async def _calculate() -> IgnitionProbabilityInputs:
         inputs = context.raster_addresser.get_ignition_probability_inputs(
             context.datetime_to_process,
             context.run_type,
@@ -40,17 +41,19 @@ async def calculate_ignition_probability(
         await IgnitionProbabilityProcessor().process(
             context.s3_client, multi_wps_dataset_context, inputs
         )
-        context.manifest.record_raster_output(FBPParameter.IGNITION_PROBABILITY, inputs.output_key)
+        return inputs
 
     try:
-        await context.track(
+        inputs = await context.track(
             SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION, _calculate, fails_run=False
         )
     except Exception as error:
         # the tracked job has already logged the error with its traceback
         message = (
-            "Encountered error publishing SFMS ignition probability for "
-            f"{context.datetime_to_process.date()}"
+            "Could not generate SFMS ignition probability raster for "
+            f"{context.run_type.value} {context.datetime_to_process.date()}"
         )
         logger.warning("%s; the run continues without it", message)
-        send_chatops_notification(message, error)
+        send_chatops_notification(message, error, severity="warning")
+        return
+    context.manifest.record_raster_output(FBPParameter.IGNITION_PROBABILITY, inputs.output_key)
