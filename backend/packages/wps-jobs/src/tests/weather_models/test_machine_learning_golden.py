@@ -157,7 +157,10 @@ def test_predictions_match_golden(monkeypatch, seed, step):
 
     assert len(actual) == len(expected)
     for expected_row, actual_row in zip(expected, actual):
-        assert actual_row == pytest.approx(expected_row, rel=1e-9, abs=1e-9)
+        assert len(actual_row) == len(expected_row)
+        for e, a in zip(expected_row, actual_row):
+            # pytest.approx rejects None, and None-input rows predict None
+            assert a == (e if e is None else pytest.approx(e, rel=1e-9, abs=1e-9))
 
 
 if __name__ == "__main__":

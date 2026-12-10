@@ -3788,6 +3788,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl", hash = "sha256:36e0fa81c6913ea27d3d7785a9ee93e3d136563cb70b24b87286de3cd37cf12c", size = 2077325, upload-time = "2026-12-04T22:30:00.48Z" },
 ]
 
+[package.optional-dependencies]
+asyncio = [
+    { name = "greenlet" },
+]
+
 [[package]]
 name = "sspilib"
 version = "0.6.0"
@@ -4381,7 +4386,7 @@ dependencies = [
     { name = "requests" },
     { name = "sentry-sdk" },
     { name = "shapely" },
-    { name = "sqlalchemy" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "wps-wf1" },
 ]
 
@@ -4409,7 +4414,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2,<3" },
     { name = "sentry-sdk", specifier = ">=2.22.0,<3" },
     { name = "shapely", specifier = ">=2.0.5,<3" },
-    { name = "sqlalchemy", specifier = ">=2,<3" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2,<3" },
     { name = "testcontainers", extras = ["postgres"], marker = "extra == 'dev'", specifier = ">=4.10.0,<5" },
     { name = "wps-wf1", editable = "packages/wps-wf1" },
 ]
@@ -4461,7 +4466,7 @@ dependencies = [
     { name = "pyproj" },
     { name = "scipy" },
     { name = "shapely" },
-    { name = "sqlalchemy" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "wps-shared" },
     { name = "xarray" },
 ]
@@ -4487,7 +4492,7 @@ requires-dist = [
     { name = "pyproj", specifier = ">=3.5.0,<4" },
     { name = "scipy", specifier = ">=1.15.2,<2" },
     { name = "shapely", specifier = ">=2.0.5,<3" },
-    { name = "sqlalchemy", specifier = ">=2,<3" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2,<3" },
     { name = "wps-shared", editable = "packages/wps-shared" },
     { name = "xarray", specifier = ">=2026.7,<2027" },
 ]
