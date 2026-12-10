@@ -14,6 +14,7 @@ from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
+from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
 from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -41,7 +42,7 @@ async def calculate_primary_fbp(
     aspect_key = raster_addresser.get_aspect_key()
     context.manifest.record_static_rasters({"slope": slope_key, "aspect": aspect_key})
 
-    async def _calculate() -> None:
+    async def _calculate() -> PrimaryFireBehaviourInputs:
         percent_conifer_path = await _resolve_percent_conifer_path(
             context.fuel_type_raster.year, raster_addresser, context.s3_client
         )
@@ -69,10 +70,11 @@ async def calculate_primary_fbp(
         await PrimaryFireBehaviourProcessor(context.datetime_to_process).process(
             context.s3_client, multi_wps_dataset_context, inputs
         )
-        for parameter, output_key in inputs.output_keys.items():
-            context.manifest.record_raster_output(parameter, output_key)
+        return inputs
 
-    await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
+    inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
+    for parameter, output_key in inputs.output_keys.items():
+        context.manifest.record_raster_output(parameter, output_key)
 
 
 async def _resolve_percent_conifer_path(
