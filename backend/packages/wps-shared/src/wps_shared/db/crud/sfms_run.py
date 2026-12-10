@@ -17,6 +17,7 @@ from wps_shared.db.models.sfms_run import (
     SFMSRunLogStatus,
 )
 from wps_shared.schemas.sfms import SFMSRunBounds
+from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.utils.time import get_utc_now
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,8 @@ async def save_sfms_run(
     target_date: date,
     run_datetime: datetime,
     stations: List[int],
+    *,
+    cadence: Cadence,
 ) -> int:
     """Insert an SFMSRun row and return its id.
 
@@ -131,6 +134,7 @@ async def save_sfms_run(
     :param target_date: The target date of the sfms run.
     :param run_date: The actual run date and time of the sfms run.
     :param stations: The list of stations used for the sfms run.
+    :param cadence: Whether the run produces daily or hourly rasters.
     :return: The id of the newly inserted row.
     """
     stmt = (
@@ -140,6 +144,7 @@ async def save_sfms_run(
             target_date=target_date,
             run_datetime=run_datetime,
             stations=stations,
+            cadence=cadence.name,
         )
         .returning(SFMSRun.id)
     )
@@ -148,7 +153,7 @@ async def save_sfms_run(
 
 
 async def get_sfms_insights_bounds(session: AsyncSession) -> list[SFMSRunBounds]:
-    """Return target-date bounds for completed SFMS runs used by SFMS Insights."""
+    """Return daily SFMS Insights bounds using successful temperature interpolation."""
     stmt = (
         select(
             extract("YEAR", SFMSRun.target_date).label("year"),
@@ -158,7 +163,8 @@ async def get_sfms_insights_bounds(session: AsyncSession) -> list[SFMSRunBounds]
         )
         .join(SFMSRunLog, SFMSRunLog.sfms_run_id == SFMSRun.id)
         .where(
-            SFMSRunLog.job_name == SFMSRunLogJobName.FWI_CALCULATION.value,
+            SFMSRun.cadence == DAILY_CADENCE.name,
+            SFMSRunLog.job_name == SFMSRunLogJobName.TEMPERATURE_INTERPOLATION.value,
             SFMSRunLog.status == SFMSRunLogStatus.SUCCESS.value,
         )
         .group_by(extract("YEAR", SFMSRun.target_date), SFMSRun.run_type)
