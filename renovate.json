@@ -11,10 +11,27 @@
   ],
   "packageRules": [
     {
+      "description": "Update Capacitor and Sentry Capacitor in asa-go together",
+      "matchFileNames": [
+        "mobile/asa-go/**"
+      ],
+      "matchPackageNames": [
+        "@capacitor/**",
+        "@sentry/capacitor",
+        "@sentry/react"
+      ],
+      "groupName": "asa-go Capacitor",
+      "groupSlug": "asa-go-capacitor"
+    },
+    {
+      "description": "@sentry/capacitor requires this exact @sentry/react version (its peerDependency). When a @sentry/capacitor update fails install, bump this pin and @sentry/react in package.json to the version the error prints.",
+      "matchFileNames": [
+        "mobile/asa-go/**"
+      ],
       "matchPackageNames": [
         "@sentry/react"
       ],
-      "allowedVersions": "10.69.0"
+      "allowedVersions": "10.76.2"
     },
     {
       "matchPackageNames": [
