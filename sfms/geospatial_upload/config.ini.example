@@ -1,0 +1,4 @@
+[sfms]
+api_url = https://psu.api.gov.bc.ca
+api_key = replace_with_your_api_key
+sde_feature_class_prefix = C:\path\to\connection.sde\schema.SFMS_
