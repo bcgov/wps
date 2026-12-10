@@ -1,4 +1,4 @@
-"""daily raster downloads and point sampling for SFMS NG."""
+"""daily and hourly raster downloads and point sampling for SFMS NG."""
 
 import asyncio
 import logging
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.geospatial.wps_dataset import WPSDataset
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 daily_router = APIRouter(prefix="/daily", tags=["SFMS Daily rasters"])
+hourly_router = APIRouter(prefix="/hourly", tags=["SFMS Hourly rasters"])
 _addresser = SFMSNGRasterAddresser()
 
 
@@ -149,13 +151,83 @@ class DailyFBPValuesResponse(DailyPointResponse):
     fmc: float | None
 
 
-class DailyWeatherValuesResponse(DailyPointResponse):
+class WeatherValues(BaseModel):
     temperature: float | None
     relative_humidity: float | None
     wind_speed: float | None
     wind_direction: float | None
     precipitation: float | None
+
+
+class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
     grass_curing: float | None
+
+
+class HourlyFWIParameter(StrEnum):
+    FFMC = "ffmc"
+    ISI = "isi"
+    FWI = "fwi"
+
+
+HourlyParameter = HourlyFWIParameter | SFMSInterpolatedWeatherParameter
+Hour = Annotated[int, Path(ge=0, le=23, description="Target hour in UTC", examples=[20])]
+HourlyRunType = Annotated[
+    Literal["actual"], Query(description="Hourly output supports actuals only")
+]
+
+
+def _validate_hourly_run_type(run_type: HourlyRunType = "actual") -> RunType:
+    return RunType(run_type)
+
+
+class HourlyPointResponse(BaseModel):
+    date: Date = Field(description="UTC date of the sampled rasters")
+    hour: int = Field(description="UTC hour of the sampled rasters", ge=0, le=23)
+    run_type: Literal[RunType.ACTUAL]
+    latitude: float
+    longitude: float
+
+
+class HourlyValueResponse(HourlyPointResponse):
+    parameter: str
+    value: float | None
+
+
+class HourlyFWIValuesResponse(HourlyPointResponse):
+    ffmc: float | None
+    isi: float | None
+    fwi: float | None
+
+
+class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
+    pass
+
+
+_HOURLY_SOURCE_DESCRIPTION = """
+Source system: modernized SFMS hourly actuals. The date and hour identify the target
+UTC hour. Only run_type=actual is supported. Weather may be available before FWI,
+which requires daily BUI. Rasters can be overwritten by later runs and requests do
+not provide an atomic snapshot or require a successful run manifest.
+"""
+_HOURLY_VALUE_DESCRIPTION = (
+    _HOURLY_SOURCE_DESCRIPTION
+    + """
+Sample at a WGS84 coordinate supplied through lat and lon. Nodata, nonfinite values,
+and points outside the extent return null. Missing rasters return 404.
+"""
+)
+_HOURLY_VALUES_DESCRIPTION = (
+    _HOURLY_VALUE_DESCRIPTION
+    + """
+Sample all parameters in the family. Any missing raster returns 404 for the entire request.
+"""
+)
+_HOURLY_DOWNLOAD_DESCRIPTION = (
+    _HOURLY_SOURCE_DESCRIPTION
+    + """
+Download the original GeoTIFF. Supports HTTP range requests with a 206 response.
+"""
+)
 
 
 class _ManifestInputs(BaseModel):
@@ -240,14 +312,13 @@ async def _sample_value(
     lon: float,
 ) -> float | None:
     key = await _raster_key(s3_client, for_date, parameter, run_type)
-    logger.info(
-        "Sampling %s %s raster at (%s, %s) from %s",
-        run_type.value,
-        parameter.value,
-        lat,
-        lon,
-        key,
-    )
+    return await _sample_raster_value(s3_client, key, lat, lon)
+
+
+async def _sample_raster_value(
+    s3_client: S3Client, key: str, lat: float, lon: float
+) -> float | None:
+    logger.info("Sampling raster at (%s, %s) from %s", lat, lon, key)
     raster_bytes = await _read_object(s3_client, key)
     with WPSDataset.from_bytes(raster_bytes) as dataset:
         value = dataset.extract_value_at_point(lat, lon)
@@ -441,4 +512,154 @@ async def get_daily_weather_raster(
     return await _download_raster(request, s3_client, for_date, parameter, run_type)
 
 
+def _hourly_raster_key(for_date: Date, hour: int, parameter: HourlyParameter) -> str:
+    target = datetime.combine(for_date, time(hour=hour), tzinfo=timezone.utc)
+    if isinstance(parameter, HourlyFWIParameter):
+        return _addresser.get_index_key(
+            target, FWIParameter(parameter.value), RunType.ACTUAL, HOURLY_CADENCE
+        )
+    return _addresser.get_weather_key(target, parameter, RunType.ACTUAL, HOURLY_CADENCE)
+
+
+async def _hourly_values_response(s3_client, for_date, hour, parameters, lat, lon):
+    values = await asyncio.gather(
+        *(
+            _sample_raster_value(s3_client, _hourly_raster_key(for_date, hour, p), lat, lon)
+            for p in parameters
+        )
+    )
+    return {
+        "date": for_date,
+        "hour": hour,
+        "run_type": RunType.ACTUAL,
+        "latitude": lat,
+        "longitude": lon,
+        **{p.value: value for p, value in zip(parameters, values)},
+    }
+
+
+async def _hourly_value_response(s3_client, for_date, hour, parameter, lat, lon):
+    value = await _sample_raster_value(
+        s3_client, _hourly_raster_key(for_date, hour, parameter), lat, lon
+    )
+    return HourlyValueResponse(
+        date=for_date,
+        hour=hour,
+        run_type=RunType.ACTUAL,
+        latitude=lat,
+        longitude=lon,
+        parameter=parameter.value,
+        value=value,
+    )
+
+
+@hourly_router.get(
+    "/fwi/{for_date}/{hour}/values",
+    response_model=HourlyFWIValuesResponse,
+    responses=_ERROR_RESPONSES,
+    summary="Get hourly FWI values",
+    description=_HOURLY_VALUES_DESCRIPTION,
+)
+async def get_hourly_fwi_values(
+    for_date: ForDate,
+    hour: Hour,
+    lat: Latitude,
+    lon: Longitude,
+    s3_client: SharedS3Client,
+):
+    return await _hourly_values_response(s3_client, for_date, hour, HourlyFWIParameter, lat, lon)
+
+
+@hourly_router.get(
+    "/fwi/{for_date}/{hour}/{parameter}/value",
+    response_model=HourlyValueResponse,
+    responses=_ERROR_RESPONSES,
+    summary="Get hourly FWI value",
+    description=_HOURLY_VALUE_DESCRIPTION,
+)
+async def get_hourly_fwi_value(
+    for_date: ForDate,
+    hour: Hour,
+    parameter: HourlyFWIParameter,
+    lat: Latitude,
+    lon: Longitude,
+    s3_client: SharedS3Client,
+):
+    return await _hourly_value_response(s3_client, for_date, hour, parameter, lat, lon)
+
+
+@hourly_router.get(
+    "/fwi/{for_date}/{hour}/{parameter}",
+    response_class=Response,
+    responses=_RASTER_RESPONSES,
+    summary="Download an hourly FWI raster",
+    description=_HOURLY_DOWNLOAD_DESCRIPTION,
+)
+async def get_hourly_fwi_raster(
+    request: Request,
+    for_date: ForDate,
+    hour: Hour,
+    parameter: HourlyFWIParameter,
+    s3_client: SharedS3Client,
+):
+    key = _hourly_raster_key(for_date, hour, parameter)
+    return await _proxy(key, request.headers.get("range"), s3_client.stream)
+
+
+@hourly_router.get(
+    "/weather/{for_date}/{hour}/values",
+    response_model=HourlyWeatherValuesResponse,
+    responses=_ERROR_RESPONSES,
+    summary="Get hourly weather values",
+    description=_HOURLY_VALUES_DESCRIPTION,
+)
+async def get_hourly_weather_values(
+    for_date: ForDate,
+    hour: Hour,
+    lat: Latitude,
+    lon: Longitude,
+    s3_client: SharedS3Client,
+):
+    return await _hourly_values_response(
+        s3_client, for_date, hour, SFMSInterpolatedWeatherParameter, lat, lon
+    )
+
+
+@hourly_router.get(
+    "/weather/{for_date}/{hour}/{parameter}/value",
+    response_model=HourlyValueResponse,
+    responses=_ERROR_RESPONSES,
+    summary="Get hourly weather value",
+    description=_HOURLY_VALUE_DESCRIPTION,
+)
+async def get_hourly_weather_value(
+    for_date: ForDate,
+    hour: Hour,
+    parameter: SFMSInterpolatedWeatherParameter,
+    lat: Latitude,
+    lon: Longitude,
+    s3_client: SharedS3Client,
+):
+    return await _hourly_value_response(s3_client, for_date, hour, parameter, lat, lon)
+
+
+@hourly_router.get(
+    "/weather/{for_date}/{hour}/{parameter}",
+    response_class=Response,
+    responses=_RASTER_RESPONSES,
+    summary="Download an hourly weather raster",
+    description=_HOURLY_DOWNLOAD_DESCRIPTION,
+)
+async def get_hourly_weather_raster(
+    request: Request,
+    for_date: ForDate,
+    hour: Hour,
+    parameter: SFMSInterpolatedWeatherParameter,
+    s3_client: SharedS3Client,
+):
+    key = _hourly_raster_key(for_date, hour, parameter)
+    return await _proxy(key, request.headers.get("range"), s3_client.stream)
+
+
 router.include_router(daily_router)
+router.include_router(hourly_router, dependencies=[Depends(_validate_hourly_run_type)])
