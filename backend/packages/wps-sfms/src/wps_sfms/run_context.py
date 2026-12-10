@@ -17,6 +17,7 @@ from wps_shared.db.crud.sfms_run import track_sfms_run
 from wps_shared.db.models.fuel_type_raster import FuelTypeRaster
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
     FWIParameter,
     GDALPath,
@@ -72,6 +73,7 @@ class SFMSRunContext:
         fuel_type_raster: FuelTypeRaster,
         seed_actual_date: date,
         station_codes: Iterable[int],
+        cadence: Cadence = DAILY_CADENCE,
     ) -> "SFMSRunContext":
         """
         Start a run, creating the manifest its inputs and outputs will be traced in.
@@ -85,14 +87,16 @@ class SFMSRunContext:
         :param raster_addresser: Addresser naming the run's raster keys
         :param fuel_type_raster: Base fuel grid selected for the run's year, which every step
             grids its rasters to
-        :param seed_actual_date: Latest actual date the run's FWI chain is calculated forward
+        :param seed_actual_date: Latest actual date the run's FWI graph is calculated forward
             from: the previous day for an actual run, and the actual date a forecast batch seeds
             from
         :param station_codes: Stations the run interpolates from, as its ``sfms_run`` row records
+        :param cadence: Whether the run is daily or hourly, which sets where its manifest is kept
         :return: The run's context
         """
         manifest = SFMSRunManifest(
             raster_addresser,
+            cadence,
             sfms_run_id=sfms_run_id,
             run_type=run_type,
             for_date=datetime_to_process.date(),
