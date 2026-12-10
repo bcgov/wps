@@ -232,7 +232,7 @@ const TabbedDataGrid = ({
     (editedRows: MoreCast2Row[]) => {
       // Create a copy of editedRows which will be stored as a draft
       let draftRows = cloneDeep(editedRows)
-      const rowsForSimulation = filterAllVisibleRowsForSimulation(editedRows) ?? []
+      const rowsForSimulation = filterAllVisibleRowsForSimulation(draftRows) ?? []
 
       if (rowsForSimulation.length > 0) {
         const filteredRowsWithIndices = simulateFireWeatherIndices(rowsForSimulation)
@@ -254,7 +254,7 @@ const TabbedDataGrid = ({
         // include observations and subsequent days so indices keep their starting values
         const changedRows = new Map(result.rows.map(row => [row.id, row]))
         const stationRows = visibleRows.filter(row => row.stationCode === stationCode)
-        updateColumnHelper(cloneDeep(stationRows.map(row => changedRows.get(row.id) ?? row)))
+        updateColumnHelper(stationRows.map(row => changedRows.get(row.id) ?? row))
       }
 
       return result.message

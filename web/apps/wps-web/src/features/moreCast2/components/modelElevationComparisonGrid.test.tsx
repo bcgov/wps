@@ -16,7 +16,7 @@ import { describe, vi } from 'vitest'
 import { MorecastDraftForecast } from '../forecastDraft'
 import * as modelElevation from '../modelElevation'
 import MoreCast2Page from '../pages/MoreCast2Page'
-import { getWeatherIndeterminatesSuccess } from '../slices/dataSlice'
+import { getWeatherIndeterminatesSuccess, selectAllMoreCast2Rows } from '../slices/dataSlice'
 import { selectedStationsChanged } from '../slices/selectedStationsSlice'
 import * as morecastUtil from '../util'
 import { rowIDHasher } from '../util'
@@ -128,7 +128,35 @@ describe('station elevation comparison sidebar', { timeout: 15000 }, () => {
   })
 
   it('fills a station draft from the selected chart model', async () => {
-    await renderPage()
+    const { store } = await renderPage()
+    const weather = store.getState().weatherIndeterminates
+    const existingForecast = {
+      ...weather.forecasts[0],
+      id: rowIDHasher(1, forecastDate.plus({ days: 1 })),
+      utc_timestamp: forecastDate.plus({ days: 1 }).toISO()!,
+      temperature: 25
+    }
+    act(() => {
+      store.dispatch(
+        getWeatherIndeterminatesSuccess({
+          actuals: [
+            {
+              ...predictions[0],
+              id: rowIDHasher(1, forecastDate.minus({ days: 1 })),
+              determinate: WeatherDeterminate.ACTUAL,
+              utc_timestamp: forecastDate.minus({ days: 1 }).toISO()!,
+              fine_fuel_moisture_code: 85,
+              duff_moisture_code: 20,
+              drought_code: 100
+            }
+          ],
+          predictions: weather.predictions,
+          forecasts: [...weather.forecasts, existingForecast],
+          grassCuring: weather.grassCuring
+        })
+      )
+    })
+    const originalForecast = selectAllMoreCast2Rows(store.getState()).find(row => row.id === existingForecast.id)!
     await userEvent.click(screen.getByRole('button', { name: 'Compare model elevations for Alpha station' }))
     await userEvent.click(within(panel()).getByRole('button', { name: 'HRDPS' }))
     await userEvent.clear(screen.getByRole('spinbutton', { name: 'Lapse rate (°C/km)' }))
@@ -143,6 +171,14 @@ describe('station elevation comparison sidebar', { timeout: 15000 }, () => {
         ?.rows.find(row => row.stationCode === 1 && row.forDate.toISODate() === forecastDate.toISODate())?.tempForecast
         ?.value
     ).toBe(19.5)
+    const savedForecast = new MorecastDraftForecast(localStorage)
+      .getStoredDraftForecasts()
+      ?.rows.find(
+        row => row.stationCode === 1 && row.forDate.toISODate() === forecastDate.plus({ days: 1 }).toISODate()
+      )
+    expect(savedForecast?.tempForecast?.value).toBe(25)
+    expect(Number.isFinite(savedForecast?.ffmcCalcForecast?.value)).toBe(true)
+    expect(originalForecast.ffmcCalcForecast?.value).toBeNaN()
   })
 
   it('opens in the sidebar without changing drafts, columns, or requests', async () => {

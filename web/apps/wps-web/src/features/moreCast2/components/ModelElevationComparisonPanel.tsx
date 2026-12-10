@@ -56,8 +56,8 @@ const ModelElevationComparisonPanel = ({
           selectedModel,
           DateTime.now().setZone('America/Vancouver').minus({ days: 1 })
         )
-      : { rate: null, explanation: 'Select a model to estimate a lapse rate.' }
-  const effectiveInput = manualInput ?? { field: 'rate', value: estimate.rate?.toFixed(1) ?? '' }
+      : null
+  const effectiveInput = manualInput ?? { field: 'rate', value: estimate?.toFixed(1) ?? '' }
 
   const modelElevation = station?.modelElevations[selectedModel as keyof typeof station.modelElevations]
   const hasElevations =
