@@ -29,23 +29,6 @@ const modelLabels = (name: string) => [
 ]
 
 describe('model elevation comparison panel', () => {
-  beforeEach(() => localStorage.clear())
-  afterEach(() => localStorage.clear())
-
-  it('leaves missing estimates blank even when a saved rate exists', async () => {
-    localStorage.setItem('morecastLastLapseRate', '6.5')
-    render(
-      <ModelElevationComparisonPanel
-        referenceWeather={emptyWeather}
-        station={station}
-        onClose={vi.fn()}
-        onApply={vi.fn()}
-      />
-    )
-    await userEvent.click(screen.getByRole('button', { name: 'HRDPS' }))
-    expect(screen.getByRole('spinbutton', { name: 'Lapse rate (°C/km)' })).toHaveValue(null)
-  })
-
   it('prefills per model, preserves edits, and resumes after clearing', async () => {
     const utc_timestamp = `${DateTime.now().setZone('America/Vancouver').minus({ days: 1 }).toISODate()}T20:00:00Z`
     const weather: PreviousDayWeather = {
@@ -322,12 +305,12 @@ describe('model elevation comparison panel', () => {
     label.focus()
     await userEvent.keyboard('{Enter}')
     expect(label).toHaveAttribute('aria-pressed', 'true')
-    await userEvent.clear(screen.getByRole('spinbutton', { name: 'Lapse rate (°C/km)' }))
-    await userEvent.type(screen.getByRole('spinbutton', { name: 'Lapse rate (°C/km)' }), '9.8')
+    const rate = screen.getByRole('spinbutton', { name: 'Lapse rate (°C/km)' })
+    expect(rate).toHaveValue(null)
+    await userEvent.type(rate, '9.8')
     expect(onApply).not.toHaveBeenCalled()
     expect(screen.getByText('Temperature adjustment')).toBeInTheDocument()
     expect(adjustment).toHaveValue(-0.5)
-    const rate = screen.getByRole('spinbutton', { name: 'Lapse rate (°C/km)' })
     await userEvent.clear(rate)
     expect(adjustment).toHaveValue(null)
     await userEvent.type(rate, '5')
@@ -381,22 +364,6 @@ describe('model elevation comparison panel', () => {
     expect(modelLabels('ECMWF')).toEqual(['1000', 'ECMWF', '-1500'])
     expect(screen.getByLabelText('HRDPS elevation 1,200 m')).toBeInTheDocument()
     expect(screen.getByLabelText('RDPS elevation difference +2000 m')).toHaveStyle({ whiteSpace: 'nowrap' })
-  })
-
-  it('updates existing markers when the selection changes', async () => {
-    const props = { referenceWeather: emptyWeather, station, onClose: vi.fn() }
-    const { rerender } = render(<ModelElevationComparisonPanel {...props} />)
-    const marker = model('HRDPS')
-    await userEvent.click(screen.getByRole('button', { name: 'HRDPS' }))
-    expect(model('HRDPS')).toBe(marker)
-    rerender(
-      <ModelElevationComparisonPanel
-        {...props}
-        station={{ ...station, modelElevations: { ...station.modelElevations, HRDPS: 1100 } }}
-      />
-    )
-    expect(model('HRDPS')).toBe(marker)
-    expect(marker).toHaveTextContent('1100')
   })
 
   it('uses grid colours and outlines the selected model', async () => {

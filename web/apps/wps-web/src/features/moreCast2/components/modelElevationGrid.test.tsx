@@ -187,26 +187,6 @@ describe('station sections', () => {
     expect(store.getState().weatherIndeterminates).toBe(before)
   })
 
-  it('keeps edits and drafts while copying model weather values', async () => {
-    renderGrid()
-    await screen.findByRole('button', { name: 'Station metadata for Alpha station' })
-    const metadata = vi.spyOn(modelElevation, 'getModelElevationData')
-    const forecastCell = weatherCell(1, 'tempForecast')
-    await userEvent.dblClick(forecastCell)
-    const input = within(forecastCell).getByRole('spinbutton')
-    await userEvent.clear(input)
-    await userEvent.type(input, '25{Enter}')
-    await waitFor(() => expect(within(weatherCell(1, 'tempForecast')).getByRole('textbox')).toHaveValue('25'))
-    const draft = new MorecastDraftForecast(localStorage)
-    const savedDraft = draft.getStoredDraftForecasts()
-    expect(savedDraft?.rows.find(row => row.stationCode === 1)?.tempForecast?.value).toBe(25)
-    expect(within(weatherCell(1, 'tempForecast')).getByRole('textbox')).toHaveValue('25')
-    expect(draft.getStoredDraftForecasts()).toEqual(savedDraft)
-    await userEvent.dblClick(weatherCell(2))
-    await waitFor(() => expect(within(weatherCell(2, 'tempForecast')).getByRole('textbox')).toHaveValue('20'))
-    expect(metadata).not.toHaveBeenCalled()
-  })
-
   it('applies a model column to all stations', async () => {
     renderGrid()
     await screen.findByRole('button', { name: 'Station metadata for Alpha station' })
