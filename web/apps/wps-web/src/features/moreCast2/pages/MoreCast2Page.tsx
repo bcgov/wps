@@ -2,7 +2,7 @@ import { fetchStationGroupsMembers } from 'commonSlices/selectedStationGroupMemb
 import { fetchStationGroups } from 'commonSlices/stationGroupsSlice'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import { Box, ButtonBase, Tooltip } from '@mui/material'
+import { Box, ButtonBase } from '@mui/material'
 import { styled } from '@mui/material/styles'
 import type { StationGroup } from '@wps/api/stationAPI'
 import type { DateRange } from '@wps/ui/dateRangePicker/types'
@@ -29,15 +29,17 @@ export const Root = styled('div')({
   overflow: 'hidden'
 })
 
-export const SidePanel = styled('div')({
+export const SidePanel = styled('div')(({ theme }) => ({
   position: 'relative',
   display: 'flex',
   flexDirection: 'column',
+  boxSizing: 'border-box',
+  borderRight: `1px solid ${theme.palette.divider}`,
   minWidth: '347px',
   overflowX: 'hidden',
   overflowY: 'hidden',
   width: '347px'
-})
+}))
 
 export const Content = styled('div')({
   borderTop: '1px solid black',
@@ -176,7 +178,8 @@ const MoreCast2Page = () => {
             onClose={handleCloseComparison}
           />
         </SidePanel>
-        <Tooltip title={sidePanelToggleLabel} placement="right">
+        {/* keep one button mounted so keyboard focus survives collapsing the panel */}
+        <Box sx={{ position: 'relative', width: sidePanelCollapsed ? 32 : 0, flexShrink: 0 }}>
           <ButtonBase
             aria-label={sidePanelToggleLabel}
             aria-expanded={!sidePanelCollapsed}
@@ -184,20 +187,29 @@ const MoreCast2Page = () => {
             onClick={handleToggleSidePanel}
             disableRipple
             sx={{
-              width: 28,
+              position: 'absolute',
+              top: 8,
+              left: sidePanelCollapsed ? 0 : -40,
+              zIndex: 1,
+              width: 32,
+              height: sidePanelCollapsed ? 40 : 32,
               boxSizing: 'border-box',
-              flexShrink: 0,
-              alignSelf: 'stretch',
-              borderRight: 1,
-              borderColor: 'divider',
-              bgcolor: 'background.paper',
-              '&:hover': { bgcolor: 'action.hover' },
-              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 }
+              border: 1,
+              borderRadius: sidePanelCollapsed ? '0 6px 6px 0' : '6px',
+              borderColor: sidePanelCollapsed ? 'primary.main' : 'divider',
+              bgcolor: sidePanelCollapsed ? 'primary.main' : 'common.white',
+              color: sidePanelCollapsed ? 'primary.contrastText' : 'primary.main',
+              '&:hover': { bgcolor: sidePanelCollapsed ? 'primary.dark' : 'action.hover' },
+              '&.Mui-focusVisible': {
+                outline: '2px solid',
+                outlineColor: sidePanelCollapsed ? 'primary.contrastText' : 'primary.main',
+                outlineOffset: -4
+              }
             }}
           >
             {sidePanelCollapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
           </ButtonBase>
-        </Tooltip>
+        </Box>
         <Observations>
           <TabbedDataGrid
             ref={gridRef}

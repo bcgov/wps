@@ -141,6 +141,7 @@ const ModelElevationComparisonPanel = ({
           alignItems: 'center',
           gap: 1,
           p: 1,
+          pr: 6,
           flexShrink: 0,
           bgcolor: 'grey.100',
           borderBottom: 1,
