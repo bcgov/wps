@@ -1,4 +1,4 @@
-import { type AlertColor, GlobalStyles, List, Stack, Typography } from '@mui/material'
+import { type AlertColor, List, Stack, Typography } from '@mui/material'
 import { styled, type Theme, ThemeProvider, useTheme } from '@mui/material/styles'
 import type {
   GridCellParams,
@@ -113,12 +113,6 @@ const getVisibleColumnsByWeatherParam = (
   return updatedColumnVisibilityModel
 }
 
-// supply the autofill keyframes once because grid inputs skip their own style injection
-const inputGlobalStyles = {
-  '@keyframes mui-auto-fill': { from: { animationName: 'mui-auto-fill' } },
-  '@keyframes mui-auto-fill-cancel': { from: { animationName: 'mui-auto-fill-cancel' } }
-}
-
 const getGridTheme = (theme: Theme): Theme => ({
   ...theme,
   components: {
@@ -128,7 +122,6 @@ const getGridTheme = (theme: Theme): Theme => ({
       defaultProps: {
         ...theme.components?.MuiInputBase?.defaultProps,
         // reinserting global styles for each cell during scrolling caused lag
-        // the shared GlobalStyles instance provides the keyframes instead
         disableInjectingGlobalStyles: true
       }
     }
@@ -718,9 +711,7 @@ const TabbedDataGrid = ({
           <AboutDataPopover content={MorecastAboutDataContent} maxWidth={600} testId={'morecast-about-data-popover'} />
         </Stack>
       </Stack>
-      {/* keep these styles mounted when switching grids so tab changes do not reinsert them */}
       <ThemeProvider theme={gridTheme}>
-        <GlobalStyles styles={inputGlobalStyles} />
         {forecastSummaryVisible ? (
           <ForecastSummaryDataGrid
             onForecastStationChange={onForecastStationChange}
