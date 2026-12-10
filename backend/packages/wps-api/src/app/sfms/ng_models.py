@@ -1,0 +1,115 @@
+"""parameter types and response models for the SFMS NG raster API."""
+
+from datetime import date as Date
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from wps_shared.run_type import RunType
+from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
+
+
+class DailyFWIParameter(StrEnum):
+    FFMC = "ffmc"
+    DMC = "dmc"
+    DC = "dc"
+    ISI = "isi"
+    BUI = "bui"
+    FWI = "fwi"
+    DANGER_RATING = "danger_rating"
+
+
+class DailyFBPParameter(StrEnum):
+    SFC = "sfc"
+    ROS = "ros"
+    HFI = "hfi"
+    TFC = "tfc"
+    CFB = "cfb"
+    FIRE_AREA_30MIN = "fire_area_30min"
+    FMC = "fmc"
+
+
+class DailyWeatherParameter(StrEnum):
+    TEMPERATURE = "temperature"
+    RELATIVE_HUMIDITY = "relative_humidity"
+    WIND_SPEED = "wind_speed"
+    WIND_DIRECTION = "wind_direction"
+    PRECIPITATION = "precipitation"
+    GRASS_CURING = "grass_curing"
+
+
+class HourlyFWIParameter(StrEnum):
+    FFMC = "ffmc"
+    ISI = "isi"
+    FWI = "fwi"
+
+
+DailyParameter = DailyFWIParameter | DailyFBPParameter | DailyWeatherParameter
+HourlyParameter = HourlyFWIParameter | SFMSInterpolatedWeatherParameter
+
+
+class WeatherValues(BaseModel):
+    temperature: float | None
+    relative_humidity: float | None
+    wind_speed: float | None
+    wind_direction: float | None
+    precipitation: float | None
+
+
+class DailyPointResponse(BaseModel):
+    date: Date = Field(description="Target date of the sampled rasters")
+    run_type: RunType = Field(description="Requested modernized SFMS run type")
+    latitude: float = Field(description="Latitude supplied in the request")
+    longitude: float = Field(description="Longitude supplied in the request")
+
+
+class DailyValueResponse(DailyPointResponse):
+    parameter: str = Field(description="Sampled parameter")
+    value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
+
+
+class DailyFWIValuesResponse(DailyPointResponse):
+    ffmc: float | None
+    dmc: float | None
+    dc: float | None
+    isi: float | None
+    bui: float | None
+    fwi: float | None
+    danger_rating: float | None
+
+
+class DailyFBPValuesResponse(DailyPointResponse):
+    sfc: float | None
+    ros: float | None
+    hfi: float | None
+    tfc: float | None
+    cfb: float | None
+    fire_area_30min: float | None
+    fmc: float | None
+
+
+class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
+    grass_curing: float | None
+
+
+class HourlyPointResponse(BaseModel):
+    date: Date = Field(description="UTC date of the sampled rasters")
+    hour: int = Field(description="UTC hour of the sampled rasters", ge=0, le=23)
+    run_type: Literal[RunType.ACTUAL]
+    latitude: float
+    longitude: float
+
+
+class HourlyValueResponse(HourlyPointResponse):
+    parameter: str
+    value: float | None
+
+
+class HourlyFWIValuesResponse(HourlyPointResponse):
+    ffmc: float | None
+    isi: float | None
+    fwi: float | None
+
+
+class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
+    """Hourly weather samples with UTC hour and point metadata."""
