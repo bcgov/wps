@@ -49,6 +49,7 @@ class MockDailySFMSDeps(NamedTuple):
     danger_rating_processor: MagicMock
     fwi_processor: MagicMock
     primary_fbp_processor: MagicMock
+    ignition_probability_processor: MagicMock
     find_temporal_fuel: AsyncMock
     fmc_processor: MagicMock
     fmc_processor_class: MagicMock
@@ -195,7 +196,7 @@ def make_mock_daily_sfms_dependencies(
     ignition_probability_processor = MagicMock(spec=IgnitionProbabilityProcessor)
     ignition_probability_processor.process = AsyncMock(return_value=None)
     mocker.patch(
-        "wps_sfms.fbp_step.IgnitionProbabilityProcessor",
+        "wps_sfms.ignition_probability_step.IgnitionProbabilityProcessor",
         return_value=ignition_probability_processor,
     )
     mocker.patch(
@@ -258,6 +259,7 @@ def make_mock_daily_sfms_dependencies(
         danger_rating_processor=danger_rating_processor,
         fwi_processor=fwi_processor,
         primary_fbp_processor=primary_fbp_processor,
+        ignition_probability_processor=ignition_probability_processor,
         find_temporal_fuel=find_temporal_fuel,
         fmc_processor=fmc_processor,
         fmc_processor_class=fmc_processor_class,

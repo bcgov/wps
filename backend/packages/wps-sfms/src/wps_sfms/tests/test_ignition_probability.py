@@ -15,7 +15,7 @@ from wps_sfms.interpolation.common import SFMS_NO_DATA
 from wps_sfms.processors.ignition_probability import (
     IGNITION_PROBABILITY_INDEX_PARAMETERS,
     IgnitionProbabilityProcessor,
-    calculate_ignition_probability,
+    calculate_ignition_probability_values,
 )
 from wps_sfms.raster_inputs import IgnitionProbabilityInputs
 from wps_sfms.tests.raster_test_utils import create_test_wps_dataset
@@ -52,7 +52,9 @@ def test_bc_equations_for_every_temporal_fuel(fuel_values, expression):
     }
     # The tolerance allows for E being summed from float32 index rasters
     np.testing.assert_allclose(
-        calculate_ignition_probability(fuel, indices), 100 / (1 + math.exp(expression)), rtol=1e-5
+        calculate_ignition_probability_values(fuel, indices),
+        100 / (1 + math.exp(expression)),
+        rtol=1e-5,
     )
 
 
@@ -63,7 +65,7 @@ def test_nodata_only_affects_equations_that_need_the_missing_index():
     indices[FWIParameter.DC][:] = np.nan
     indices[FWIParameter.FFMC][:] = np.nan
 
-    result = calculate_ignition_probability(fuel, indices)
+    result = calculate_ignition_probability_values(fuel, indices)
 
     # C1 reads ISI alone
     assert result[0, 0] == pytest.approx(100 / (1 + math.exp(1.965 - 0.704 * 5.5)))
@@ -78,7 +80,7 @@ def test_fuel_without_an_equation_is_rejected():
     fuel = np.array([[999]])
     indices = {parameter: np.ones(fuel.shape) for parameter in FWIParameter}
     with pytest.raises(ValueError, match="without an ignition probability equation"):
-        calculate_ignition_probability(fuel, indices)
+        calculate_ignition_probability_values(fuel, indices)
 
 
 @pytest.mark.anyio

@@ -361,6 +361,24 @@
       "console": "integratedTerminal"
     },
     {
+      // An April/May Monday: FFMC, DMC and DC are interpolated from stations, so the run
+      // needs no previous-day FWI rasters and always reaches FBP and ignition probability
+      "name": "SFMS Daily Actuals (FWI reset day)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_daily_actuals",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      // the main checkout's venv: its editable installs point at the main checkout, so
+      // PYTHONPATH puts this worktree's packages first
+      "python": "/Users/cbrady/projects/wps/backend/.venv/bin/python",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/backend/packages/wps-api/src:${workspaceFolder}/backend/packages/wps-sfms/src:${workspaceFolder}/backend/packages/wps-shared/src:${workspaceFolder}/backend/packages/wps-wf1/src:${workspaceFolder}/backend/packages/cffdrs-vec/src"
+      },
+      "args": ["2026-05-25"],
+      "console": "integratedTerminal"
+    },
+    {
       "name": "Weather - ECCC Grib Consumer",
       "type": "debugpy",
       "request": "launch",

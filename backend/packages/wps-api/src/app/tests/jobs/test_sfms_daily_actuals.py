@@ -433,8 +433,8 @@ class TestFWIBranches:
             SFMSRunLogJobName.BUI_CALCULATION,
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
-            SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
             SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
+            SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
         ]
 
     @pytest.mark.anyio
@@ -460,8 +460,8 @@ class TestFWIBranches:
             SFMSRunLogJobName.BUI_CALCULATION,
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
-            SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
             SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
+            SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
         ]
 
 
@@ -548,3 +548,19 @@ class TestMain:
         chatops_spy.assert_called_once_with(
             "Encountered error running SFMS daily actuals", exception
         )
+
+
+class TestIgnitionProbability:
+    """Tests for where ignition probability runs in the job."""
+
+    @pytest.mark.anyio
+    async def test_a_primary_fbp_failure_does_not_skip_ignition_probability(
+        self, mock_dependencies: MockDailySFMSDeps
+    ):
+        mock_dependencies.primary_fbp_processor.process.side_effect = RuntimeError("fbp failed")
+
+        with pytest.raises(RuntimeError, match="fbp failed"):
+            await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
+
+        # ignition probability reads none of primary FBP's other inputs, so it still publishes
+        mock_dependencies.ignition_probability_processor.process.assert_awaited_once()

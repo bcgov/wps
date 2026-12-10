@@ -65,7 +65,7 @@ BC_IGNITION_PROBABILITY_EQUATIONS = (
 )
 
 
-def calculate_ignition_probability(
+def calculate_ignition_probability_values(
     fuel: np.ndarray, indices: Mapping[FWIParameter, np.ndarray]
 ) -> np.ndarray:
     """Calculate ignition probability percentages on a national temporal fuel grid from its FWI
@@ -143,7 +143,7 @@ class IgnitionProbabilityProcessor:
                     parameter: dataset.replace_nodata_with(np.nan)[0]
                     for parameter, dataset in index_datasets.items()
                 }
-                values = calculate_ignition_probability(fuel, indices)
+                values = calculate_ignition_probability_values(fuel, indices)
                 await publish_masked_rasters(
                     s3_client,
                     fuel_dataset,
