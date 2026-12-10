@@ -4482,7 +4482,7 @@ dev = [
 requires-dist = [
     { name = "aio-pika", specifier = ">=9.5.8" },
     { name = "aiofiles", specifier = ">=25.1.0" },
-    { name = "cartopy", specifier = ">=0.22.0,<1" },
+    { name = "cartopy", specifier = ">=0.26.0,<1" },
     { name = "cfgrib", specifier = ">=0.9.15.1" },
     { name = "eccodes", specifier = ">=2.45.0" },
     { name = "fiona", specifier = ">=1.9.0,<2" },
