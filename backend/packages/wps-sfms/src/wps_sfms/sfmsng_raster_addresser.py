@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
     PRIMARY_FBP_PARAMETERS,
     BaseRasterAddresser,
@@ -21,7 +22,6 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.time import assert_all_utc
 
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_sfms.raster_inputs import (
     FoliarMoistureContentInputs,
     FWIInputs,

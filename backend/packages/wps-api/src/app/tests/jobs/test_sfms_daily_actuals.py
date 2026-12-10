@@ -10,6 +10,7 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName, SFMSRunLogStatus
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
+from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from app.jobs.sfms_daily_actuals import (
@@ -302,6 +303,8 @@ class TestRunSfmsDailyActuals:
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
 
         await run_sfms_daily_actuals(target_date)
+
+        assert mock_dependencies.save_sfms_run.await_args.kwargs["cadence"] == DAILY_CADENCE
 
         # the manifest is the only object the job writes once every processor is mocked
         mock_dependencies.s3_client.put_object.assert_awaited_once()

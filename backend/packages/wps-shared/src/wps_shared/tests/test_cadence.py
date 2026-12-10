@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from wps_sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 
 
 def utc(day: int, hour: int, minute: int = 0) -> datetime:

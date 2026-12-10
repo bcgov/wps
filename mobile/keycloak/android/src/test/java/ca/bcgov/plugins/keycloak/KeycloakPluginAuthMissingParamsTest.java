@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config;
  * Using manual iteration instead of JUnit Parameterized runner to work with Robolectric
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 23)
+@Config(sdk = 24)
 public class KeycloakPluginAuthMissingParamsTest {
 
     @Mock

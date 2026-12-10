@@ -17,6 +17,7 @@ from wps_shared.db.crud.sfms_run import track_sfms_run
 from wps_shared.db.models.fuel_type_raster import FuelTypeRaster
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
     FWIParameter,
     GDALPath,
@@ -25,7 +26,6 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.cadence import DAILY_CADENCE, Cadence
 from wps_sfms.run_manifest import SFMSRunManifest
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 

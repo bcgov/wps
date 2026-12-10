@@ -13,7 +13,6 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.cadence import DAILY_CADENCE
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
 from wps_sfms.ignition_probability_step import calculate_ignition_probability
@@ -29,6 +28,7 @@ from wps_shared.db.crud.sfms_run import save_sfms_run
 from wps_shared.db.database import get_async_read_session_scope, get_async_write_session_scope
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import (
     assert_all_utc,
@@ -134,6 +134,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     datetime_to_process.date(),
                     saved_run_datetime,
                     station_codes,
+                    cadence=DAILY_CADENCE,
                 )
 
             ctx = SFMSRunContext.start(

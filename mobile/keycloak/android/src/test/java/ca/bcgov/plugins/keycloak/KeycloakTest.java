@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config;
  * Unit tests for Keycloak class
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 23, manifest = Config.NONE)
+@Config(sdk = 24, manifest = Config.NONE)
 public class KeycloakTest {
 
     private Context context;
