@@ -4,6 +4,7 @@ line-length = 100
 exclude = ["api/app/tests/fba_calc/test_fba_error_redapp.py"]
 
 [lint]
+select = ["E4", "E7", "E9", "F"]
 ignore = ["E712", "F401"]
 per-file-ignores = { "api/alembic/versions/00df3c7b5cba_rethink_classification.py" = [
     "E501",
