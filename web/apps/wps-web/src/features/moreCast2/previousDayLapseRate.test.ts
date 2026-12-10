@@ -27,7 +27,7 @@ describe('previous day lapse rate', () => {
     [1501, -9.8],
     [0, 2.1]
   ])('calculates using station elevation %s', (elevation, rate) => {
-    expect(estimatePreviousDayLapseRate(data, 1, elevation, 'HRDPS', date).rate).toBe(rate)
+    expect(estimatePreviousDayLapseRate(data, 1, elevation, 'HRDPS', date)).toBe(rate)
   })
   it.each([
     [6.5, 6.5],
@@ -40,10 +40,10 @@ describe('previous day lapse rate', () => {
     [-9.74, -9.7]
   ])('caps and rounds the automatic rate %s', (rawRate, expected) => {
     const sample = { ...data, actuals: [{ ...data.actuals[0], temperature: prediction.temperature! + rawRate * 0.5 }] }
-    expect(estimatePreviousDayLapseRate(sample, 1, 900, 'HRDPS', date).rate).toBe(expected)
+    expect(estimatePreviousDayLapseRate(sample, 1, 900, 'HRDPS', date)).toBe(expected)
   })
   it.each([1340, 1460, 1300.01, 1499.99])('does not prefill below 100 m at elevation %s', elevation => {
-    expect(estimatePreviousDayLapseRate(data, 1, elevation, 'HRDPS', date).rate).toBeNull()
+    expect(estimatePreviousDayLapseRate(data, 1, elevation, 'HRDPS', date)).toBeNull()
   })
   it('preserves zero temperatures and zero rates', () => {
     const zeros = {
@@ -51,14 +51,14 @@ describe('previous day lapse rate', () => {
       predictions: [{ ...prediction, temperature: 0 }],
       actuals: [{ ...data.actuals[0], temperature: 0 }]
     }
-    expect(estimatePreviousDayLapseRate(zeros, 1, 900, 'HRDPS', date).rate).toBe(0)
+    expect(estimatePreviousDayLapseRate(zeros, 1, 900, 'HRDPS', date)).toBe(0)
   })
   it.each([null, Number.NaN, Number.POSITIVE_INFINITY, 1400])('rejects missing or equal elevations %s', elevation => {
-    expect(estimatePreviousDayLapseRate(data, 1, elevation, 'HRDPS', date).rate).toBeNull()
+    expect(estimatePreviousDayLapseRate(data, 1, elevation, 'HRDPS', date)).toBeNull()
   })
   it('requires matching station, raw model, and time', () => {
-    expect(estimatePreviousDayLapseRate(data, 2, 900, 'HRDPS', date).rate).toBeNull()
-    expect(estimatePreviousDayLapseRate(data, 1, 900, 'HRDPS_BIAS', date).rate).toBeNull()
-    expect(estimatePreviousDayLapseRate(data, 1, 900, 'HRDPS', date.plus({ days: 1 })).rate).toBeNull()
+    expect(estimatePreviousDayLapseRate(data, 2, 900, 'HRDPS', date)).toBeNull()
+    expect(estimatePreviousDayLapseRate(data, 1, 900, 'HRDPS_BIAS', date)).toBeNull()
+    expect(estimatePreviousDayLapseRate(data, 1, 900, 'HRDPS', date.plus({ days: 1 }))).toBeNull()
   })
 })
