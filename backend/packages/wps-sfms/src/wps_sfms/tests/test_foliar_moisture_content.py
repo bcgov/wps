@@ -131,7 +131,7 @@ async def test_processor_loads_static_inputs_once_and_publishes_each_date_with_m
         yield output_mask
 
     open_mask = mocker.patch(
-        "wps_sfms.processors.foliar_moisture_content.open_bc_mask_dataset",
+        "wps_sfms.raster_output.open_bc_mask_dataset",
         side_effect=mask_context,
     )
 
@@ -150,7 +150,7 @@ async def test_processor_loads_static_inputs_once_and_publishes_each_date_with_m
 
     s3_client = SimpleNamespace(all_objects_exist=AsyncMock(side_effect=[False, False, True]))
     publish = mocker.patch(
-        "wps_sfms.processors.foliar_moisture_content.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         side_effect=capture_publish,
     )
 
@@ -193,7 +193,7 @@ async def test_processor_applies_bc_mask_to_published_output(
 
     s3_client = SimpleNamespace(all_objects_exist=AsyncMock(side_effect=[False, True]))
     mocker.patch(
-        "wps_sfms.processors.foliar_moisture_content.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         side_effect=capture_publish,
     )
 
@@ -230,7 +230,7 @@ async def test_processor_rejects_static_grid_that_mismatches_fuel(
         side_effect=match_results,
     )
     publish = mocker.patch(
-        "wps_sfms.processors.foliar_moisture_content.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         new=AsyncMock(),
     )
     processor = FoliarMoistureContentProcessor(addresser)
@@ -274,7 +274,7 @@ async def test_processor_publish_failure_propagates_and_clears_cache(
     context_calls = []
     s3_client = SimpleNamespace(all_objects_exist=AsyncMock(side_effect=[False, True]))
     mocker.patch(
-        "wps_sfms.processors.foliar_moisture_content.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         new=AsyncMock(side_effect=RuntimeError("COG generation failed")),
     )
     clear_cache = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
@@ -306,7 +306,7 @@ async def test_processor_skips_complete_dates_and_processes_missing_dates(
     datasets = make_datasets(np.array([[100.0]], dtype=np.float32))
     context_calls = []
     publish = mocker.patch(
-        f"{MODULE_PATH}.publish_dataset",
+        "wps_sfms.raster_output.publish_dataset",
         new=AsyncMock(
             return_value=SimpleNamespace(
                 output_key=inputs.output_keys[missing_date],
@@ -359,7 +359,7 @@ async def test_processor_does_not_load_static_inputs_when_all_outputs_match(
     fuel = create_test_wps_dataset("fuel.tif", np.ones((1, 1), dtype=np.float32))
     existing_fmc = create_test_wps_dataset("fmc.tif", np.ones((1, 1), dtype=np.float32))
     mocker.patch(f"{MODULE_PATH}.WPSDataset", side_effect=[fuel, existing_fmc])
-    publish = mocker.patch(f"{MODULE_PATH}.publish_dataset", new=AsyncMock())
+    publish = mocker.patch("wps_sfms.raster_output.publish_dataset", new=AsyncMock())
     input_context = MagicMock()
 
     fmc_keys = await FoliarMoistureContentProcessor(addresser).process(
@@ -386,7 +386,7 @@ async def test_processor_rejects_existing_output_that_mismatches_fuel(
     fuel = create_test_wps_dataset("fuel.tif", np.ones((1, 1), dtype=np.float32))
     existing_fmc = create_test_wps_dataset("fmc.tif", np.ones((2, 1), dtype=np.float32))
     mocker.patch(f"{MODULE_PATH}.WPSDataset", side_effect=[fuel, existing_fmc])
-    publish = mocker.patch(f"{MODULE_PATH}.publish_dataset", new=AsyncMock())
+    publish = mocker.patch("wps_sfms.raster_output.publish_dataset", new=AsyncMock())
     input_context = MagicMock()
     action = FoliarMoistureContentProcessor(addresser).process(
         s3_client,

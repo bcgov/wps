@@ -44,6 +44,7 @@ class SFMSRunLogJobName(str, enum.Enum):
     FOLIAR_MOISTURE_CONTENT = "foliar_moisture_content"
     TEMPORAL_FUEL = "temporal_fuel"
     PRIMARY_FBP_CALCULATION = "primary_fbp_calculation"
+    IGNITION_PROBABILITY_CALCULATION = "ignition_probability_calculation"
 
 
 class SFMSRunLogStatus(str, enum.Enum):

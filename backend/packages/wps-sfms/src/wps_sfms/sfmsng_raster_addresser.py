@@ -12,6 +12,7 @@ from datetime import date, datetime
 from wps_shared.run_type import RunType
 from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
+    PRIMARY_FBP_PARAMETERS,
     BaseRasterAddresser,
     FBPParameter,
     FWIParameter,
@@ -24,6 +25,7 @@ from wps_shared.utils.time import assert_all_utc
 from wps_sfms.raster_inputs import (
     FoliarMoistureContentInputs,
     FWIInputs,
+    IgnitionProbabilityInputs,
     PrimaryFireBehaviourInputs,
 )
 
@@ -301,15 +303,27 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
             fmc_key=fmc_key,
             output_keys={
                 parameter: self.get_fbp_key(datetime_to_process, parameter, run_type)
-                for parameter in (
-                    FBPParameter.SFC,
-                    FBPParameter.ROS,
-                    FBPParameter.HFI,
-                    FBPParameter.TFC,
-                    FBPParameter.CFB,
-                    FBPParameter.FIRE_AREA_30MIN,
-                )
+                for parameter in PRIMARY_FBP_PARAMETERS
             },
+            run_type=run_type,
+        )
+
+    def get_ignition_probability_inputs(
+        self,
+        datetime_to_process: datetime,
+        run_type: RunType,
+        *,
+        fuel_key: GDALPath,
+        index_keys: Mapping[FWIParameter, S3Key],
+    ) -> IgnitionProbabilityInputs:
+        """Build the raster dependencies for the same-day ignition probability calculation."""
+        assert_all_utc(datetime_to_process)
+        return IgnitionProbabilityInputs(
+            fuel_key=fuel_key,
+            index_keys={parameter: self.gdal_path(key) for parameter, key in index_keys.items()},
+            output_key=self.get_fbp_key(
+                datetime_to_process, FBPParameter.IGNITION_PROBABILITY, run_type
+            ),
             run_type=run_type,
         )
 

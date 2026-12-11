@@ -8,7 +8,7 @@ from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import (
-    FBPParameter,
+    PRIMARY_FBP_PARAMETERS,
 )
 
 from wps_sfms.fbp_step import (
@@ -73,7 +73,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     s3_client = MagicMock()
     fbp_output_keys = {
         parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
-        for parameter in FBPParameter
+        for parameter in PRIMARY_FBP_PARAMETERS
     }
     primary_inputs = MagicMock()
     primary_inputs.output_keys = fbp_output_keys
