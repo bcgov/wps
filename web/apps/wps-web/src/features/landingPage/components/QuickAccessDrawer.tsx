@@ -6,6 +6,7 @@ import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
+import { PUBLIC_TOOL_ICON_COLOUR } from '@wps/ui/theme'
 import type { ToolInfo } from 'features/landingPage/toolInfo'
 import QuickAccessList from './QuickAccessList'
 import SupportSection from './SupportSection'
@@ -89,7 +90,7 @@ const QuickAccessDrawer = ({
             <Divider />
             <QuickAccessList
               favouriteRoutes={favouriteRoutes}
-              headingColor="#A64000"
+              headingColor={PUBLIC_TOOL_ICON_COLOUR}
               onNavigate={onClose}
               onToggleFavourite={onToggleFavourite}
               title="Public Access"

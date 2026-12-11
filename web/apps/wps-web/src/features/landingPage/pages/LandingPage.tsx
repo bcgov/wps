@@ -9,7 +9,7 @@ import Stack from '@mui/material/Stack'
 import { API_ACCESS_COLOUR, PUBLIC_TOOL_ICON_COLOUR } from '@wps/ui/theme'
 import { LANDING_PAGE_DOC_TITLE } from '@wps/utils/constants'
 import Footer from 'features/landingPage/components/Footer'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { readFavouriteRoutes, storeFavouriteRoutes } from '@/features/landingPage/favouritesStorage'
 import LandingPageHeader from '../components/LandingPageHeader'
 import QuickAccessDrawer from '../components/QuickAccessDrawer'
@@ -82,10 +82,7 @@ const LandingPage = () => {
           }
         }}
       >
-        <LandingPageHeader
-          publicSectionId={visiblePublicTools.length ? PUBLIC_SECTION_ID : undefined}
-          onOpenQuickAccess={() => setIsDrawerOpen(true)}
-        />
+        <LandingPageHeader onOpenQuickAccess={() => setIsDrawerOpen(true)} />
 
         <Stack spacing={5}>
           {favouriteTools.length > 0 && (

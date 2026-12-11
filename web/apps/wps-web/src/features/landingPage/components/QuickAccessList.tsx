@@ -28,10 +28,7 @@ const QuickAccessList = ({
   tools
 }: QuickAccessListProps) => (
   <Box>
-    <Typography
-      component="h3"
-      sx={{ color: headingColor, fontSize: '0.875rem', fontWeight: 700, px: 2, pb: 0.5, pt: 1.5 }}
-    >
+    <Typography sx={{ color: headingColor, fontSize: '0.875rem', fontWeight: 700, px: 2, pb: 0.5, pt: 1.5 }}>
       {title.toUpperCase()}
     </Typography>
     <List disablePadding>
