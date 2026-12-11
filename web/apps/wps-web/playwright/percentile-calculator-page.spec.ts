@@ -26,6 +26,19 @@ async function selectStation(page: Page, code: number | string) {
 }
 
 test.describe('Percentile Calculator Page', () => {
+  test('requires explicit acceptance of the named warranty dialog', async ({ page }) => {
+    await page.goto(PERCENTILE_CALC_ROUTE)
+    const dialog = page.getByRole('dialog', { name: 'Warranty Disclaimer' })
+    await expect(dialog).toHaveAccessibleDescription(/provided as a public service/)
+    await expect(dialog).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    await page.mouse.click(2, 2)
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Accept' }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+
   test.describe('Weather station dropdown', () => {
     test('Renders error message when fetching stations failed', async ({ page }) => {
       await page.route(
