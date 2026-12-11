@@ -72,7 +72,14 @@ for raster downloads and point sampling from the modernized SFMS. Use `run_type=
 `run_type=forecast`, with actual as the default. Each family provides
 `/{for_date}/{parameter}`, `/{for_date}/{parameter}/value`, and `/{for_date}/values`.
 The legacy `/api/sfms/daily-fwi` routes remain available for daily FWI and hourly FFMC.
-New hourly SFMS NG routes are not available yet.
+Hourly actuals are available under `/api/sfms/v1/hourly/{fwi,weather}` with
+`/{for_date}/{hour}/{parameter}`, `/{for_date}/{hour}/{parameter}/value`, and
+`/{for_date}/{hour}/values`. Dates and hours use UTC; hours range from 0 to 23.
+Only `run_type=actual` is supported and it is the default. Hourly FWI includes FFMC,
+ISI, and FWI. Weather includes temperature, relative humidity, wind speed, wind
+direction, and precipitation. Weather may exist before FWI because FWI requires daily BUI.
+Hourly rasters may be overwritten by later runs. Requests read available rasters without
+requiring a successful manifest; any missing raster in a family request returns 404.
 
 FMC is shared by date across actual and forecast runs. Grass curing uses the archived
 input from the latest successful manifest for the requested date and run type.

@@ -23,7 +23,8 @@ API_INFO = dedent("""
     Description: SFMS raster downloads and point sampling.
 
     Versioned daily endpoints provide actuals and forecasts from the modernized SFMS
-    for FWI, FBP, and weather inputs. Existing daily FWI and hourly FFMC endpoints use legacy SFMS.
+    for FWI, FBP, and weather inputs. Versioned hourly endpoints provide actual weather,
+    FFMC, ISI, and FWI. Existing unversioned daily FWI and hourly FFMC endpoints use legacy SFMS.
 
     Request access to SFMS API through the [API Services Portal](https://api.gov.bc.ca).
     Once approved, send your API key in the `X-API-Key` header on data requests.
@@ -32,6 +33,11 @@ API_INFO = dedent("""
     Daily GET endpoints for the modernized SFMS use URL query parameters.
     Point sampling requires `lat` and `lon`. The optional `run_type` query parameter
     accepts `actual` or `forecast` and defaults to `actual`.
+
+    Hourly endpoints use /api/sfms/v1/hourly/{fwi,weather}/{for_date}/{hour}.
+    Hours range from 0 to 23 in UTC and only run_type=actual is supported.
+    Append /{parameter} to download a raster, /{parameter}/value to sample one value,
+    or /values to sample a family. Weather may be available before FWI.
 
     Example request:
 

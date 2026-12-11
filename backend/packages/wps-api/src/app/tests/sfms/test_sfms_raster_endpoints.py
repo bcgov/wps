@@ -363,3 +363,185 @@ def test_main_api_does_not_serve_ng_rasters():
 
     client = TestClient(main.app)
     assert client.get(f"{BASE_URL}/fwi/{FOR_DATE}/fwi").status_code == 404
+
+
+HOURLY_URL = "/api/sfms/v1/hourly"
+HOURLY_FAMILIES = {
+    "fwi": ("ffmc", "isi", "fwi"),
+    "weather": FAMILIES["weather"][:-1],
+}
+HOURLY_PARAMETERS = [
+    (family, parameter)
+    for family, parameters in HOURLY_FAMILIES.items()
+    for parameter in parameters
+]
+
+
+def hourly_key(parameter, hour=20):
+    return f"sfms_ng/actual/hourly/2026/10/13/{hour:02d}/{parameter}_20261013{hour:02d}.tif"
+
+
+@pytest.fixture
+def hourly_storage(storage, raster_bytes):
+    for hour in (0, 20, 23):
+        for _, parameter in HOURLY_PARAMETERS:
+            storage[1][hourly_key(parameter, hour)] = raster_bytes
+    return storage
+
+
+@pytest.mark.parametrize("family,parameter", HOURLY_PARAMETERS)
+@pytest.mark.parametrize("hour", [0, 20, 23])
+def test_hourly_downloads(client, hourly_storage, raster_bytes, family, parameter, hour):
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/{parameter}")
+    assert response.status_code == 200
+    assert response.content == raster_bytes
+    assert response.headers["content-type"] == "image/tiff"
+    hourly_storage[0].stream.assert_awaited_once_with(hourly_key(parameter, hour), None)
+
+
+@pytest.mark.parametrize("family,parameter", HOURLY_PARAMETERS)
+@pytest.mark.parametrize("run_type", [None, "actual"])
+def test_hourly_samples(client, hourly_storage, family, parameter, run_type):
+    params = {**COORDINATES}
+    if run_type:
+        params["run_type"] = run_type
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/{parameter}/value", params=params)
+    assert response.status_code == 200
+    assert response.json() == {
+        "date": FOR_DATE,
+        "hour": 20,
+        "run_type": "actual",
+        "parameter": parameter,
+        "latitude": COORDINATES["lat"],
+        "longitude": COORDINATES["lon"],
+        "value": 42.0,
+    }
+    hourly_storage[0].read_object.assert_awaited_once_with(hourly_key(parameter))
+
+
+@pytest.mark.parametrize("family", HOURLY_FAMILIES)
+def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family):
+    values = {p: float(i) for i, p in enumerate(HOURLY_FAMILIES[family], start=1)}
+    for parameter, value in values.items():
+        hourly_storage[1][hourly_key(parameter)] = make_raster_bytes(value)
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
+    assert response.status_code == 200
+    assert response.json() == {
+        "date": FOR_DATE,
+        "hour": 20,
+        "run_type": "actual",
+        "latitude": COORDINATES["lat"],
+        "longitude": COORDINATES["lon"],
+        **values,
+    }
+    hourly_storage[0].read_object.assert_has_awaits(
+        [call(hourly_key(p)) for p in HOURLY_FAMILIES[family]], any_order=True
+    )
+
+
+@pytest.mark.parametrize("family,parameter", [("fwi", "ffmc"), ("weather", "temperature")])
+def test_hourly_range(client, hourly_storage, raster_bytes, family, parameter):
+    response = client.get(
+        f"{HOURLY_URL}/{family}/{FOR_DATE}/20/{parameter}", headers={"Range": "bytes=0-3"}
+    )
+    assert response.status_code == 206
+    assert response.content == raster_bytes[:4]
+    assert response.headers["content-range"] == f"bytes 0-3/{len(raster_bytes)}"
+    hourly_storage[0].stream.assert_awaited_once_with(hourly_key(parameter), "bytes=0-3")
+
+
+@pytest.mark.parametrize("path", ["ffmc/value", "values"])
+@pytest.mark.parametrize("lat,lon", [(0, 0), (49.5, -122.5), (48.5, -123.5), (48.5, -122.5)])
+def test_hourly_null_samples(client, hourly_storage, path, lat, lon):
+    response = client.get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/{path}", params={"lat": lat, "lon": lon})
+    assert response.status_code == 200
+    data = response.json()
+    if path == "values":
+        assert all(data[p] is None for p in HOURLY_FAMILIES["fwi"])
+    else:
+        assert data["value"] is None
+
+
+@pytest.mark.parametrize("path", ["ffmc", "ffmc/value", "values"])
+@pytest.mark.parametrize("code,status", [("NoSuchKey", 404), ("InternalError", 502)])
+def test_hourly_store_errors(client, hourly_storage, path, code, status):
+    method = hourly_storage[0].stream if path == "ffmc" else hourly_storage[0].read_object
+    method.side_effect = s3_error(code)
+    response = client.get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/{path}", params=COORDINATES)
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize("family", HOURLY_FAMILIES)
+def test_hourly_missing_family_raster(client, hourly_storage, family):
+    del hourly_storage[1][hourly_key(HOURLY_FAMILIES[family][-1])]
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
+    assert response.status_code == 404
+
+
+def test_hourly_weather_without_fwi(client, hourly_storage):
+    for parameter in HOURLY_FAMILIES["fwi"]:
+        del hourly_storage[1][hourly_key(parameter)]
+    assert (
+        client.get(f"{HOURLY_URL}/weather/{FOR_DATE}/20/values", params=COORDINATES).status_code
+        == 200
+    )
+    assert (
+        client.get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/values", params=COORDINATES).status_code == 404
+    )
+
+
+@pytest.mark.parametrize(
+    "path,params",
+    [
+        ("fwi/2026-02-30/20/ffmc", {}),
+        (f"fwi/{FOR_DATE}/24/ffmc", {}),
+        (f"fwi/{FOR_DATE}/-1/ffmc", {}),
+        (f"fwi/{FOR_DATE}/20.5/ffmc", {}),
+        (f"fwi/{FOR_DATE}/20/dmc", {}),
+        (f"weather/{FOR_DATE}/20/grass_curing", {}),
+        (f"fwi/{FOR_DATE}/20/ffmc", {"run_type": "forecast"}),
+        (f"fwi/{FOR_DATE}/20/ffmc/value", {**COORDINATES, "run_type": "forecast"}),
+        (f"weather/{FOR_DATE}/20/values", {**COORDINATES, "run_type": "forecast"}),
+        (f"fwi/{FOR_DATE}/20/ffmc/value", {}),
+        (f"weather/{FOR_DATE}/20/values", {"lat": 49.5}),
+        (f"fwi/{FOR_DATE}/20/ffmc/value", {"lat": 91, "lon": -123.5}),
+        (f"weather/{FOR_DATE}/20/values", {"lat": 49.5, "lon": -181}),
+        (f"fwi/{FOR_DATE}/20/ffmc/value", {"lat": "nan", "lon": -123.5}),
+    ],
+)
+def test_hourly_invalid_requests(client, storage, path, params):
+    assert client.get(f"{HOURLY_URL}/{path}", params=params).status_code == 422
+    storage[0].read_object.assert_not_awaited()
+    storage[0].stream.assert_not_awaited()
+
+
+def test_hourly_openapi_and_main_api():
+    from app import main
+
+    schema = sfms_main.api.openapi()
+    for family in HOURLY_FAMILIES:
+        prefix = f"/sfms/v1/hourly/{family}/{{for_date}}/{{hour}}"
+        for suffix in ("/values", "/{parameter}/value", "/{parameter}"):
+            operation = schema["paths"][prefix + suffix]["get"]
+            run_type = next(p for p in operation["parameters"] if p["name"] == "run_type")
+            assert run_type["in"] == "query"
+            assert run_type["schema"]["const"] == "actual"
+            assert run_type["schema"]["default"] == "actual"
+            assert run_type["required"] is False
+    assert TestClient(main.app).get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/ffmc").status_code == 404
+
+
+@pytest.mark.parametrize("family", HOURLY_FAMILIES)
+@pytest.mark.parametrize("suffix", ["/values", "/{parameter}/value", "/{parameter}"])
+@pytest.mark.parametrize("run_type,status", [(None, 200), ("actual", 200), ("forecast", 422)])
+def test_hourly_run_type_validation(client, hourly_storage, family, suffix, run_type, status):
+    parameter = HOURLY_FAMILIES[family][0]
+    path = suffix.format(parameter=parameter)
+    params = {**COORDINATES}
+    if run_type:
+        params["run_type"] = run_type
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20{path}", params=params)
+    assert response.status_code == status
+    if status == 422:
+        hourly_storage[0].read_object.assert_not_awaited()
+        hourly_storage[0].stream.assert_not_awaited()
