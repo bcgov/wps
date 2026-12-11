@@ -37,9 +37,8 @@ const mockRunParameter: RunParameter = {
   for_date: '2025-11-21'
 }
 
-const today = getToday()
-const todayKey = today.toISODate()
-const tomorrowKey = today.plus({ days: 1 }).toISODate()
+const todayKey = getTodayKey()
+const tomorrowKey = getTomorrowKey()
 
 describe('Utility Functions', () => {
   afterEach(() => {
