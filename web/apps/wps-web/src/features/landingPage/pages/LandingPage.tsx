@@ -34,7 +34,18 @@ const LandingPage = () => {
     document.title = LANDING_PAGE_DOC_TITLE
   }, [])
 
+  const pendingFocus = useRef<string | null>(null)
+  // Moving a tool between sections remounts its pin button.
+  useLayoutEffect(() => {
+    if (pendingFocus.current) {
+      document.getElementById(pendingFocus.current)?.focus()
+      pendingFocus.current = null
+    }
+  })
+
   const toggleFavourite = (route: string) => {
+    const pinId = `${isDrawerOpen ? 'drawer' : 'directory'}-pin-${route}`
+    pendingFocus.current = document.activeElement?.id === pinId ? pinId : null
     setFavouriteRoutes(current => {
       const next = current.includes(route)
         ? current.filter(favouriteRoute => favouriteRoute !== route)

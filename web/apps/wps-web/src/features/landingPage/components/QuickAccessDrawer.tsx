@@ -36,7 +36,7 @@ const QuickAccessDrawer = ({
   publicTools,
   bcpsTools
 }: QuickAccessDrawerProps) => (
-  <Drawer onClose={onClose} open={isOpen}>
+  <Drawer slotProps={{ paper: { 'aria-labelledby': 'quick-access-title' } }} onClose={onClose} open={isOpen}>
     <Box
       component="nav"
       aria-label="Quick access"
@@ -52,7 +52,9 @@ const QuickAccessDrawer = ({
           p: 2
         }}
       >
-        <Typography sx={{ fontWeight: 700 }}>Quick Access</Typography>
+        <Typography component="h2" id="quick-access-title" sx={{ fontWeight: 700 }}>
+          Quick Access
+        </Typography>
         <Tooltip title="Close quick access">
           <IconButton aria-label="Close quick access" onClick={onClose} size="small">
             <CloseIcon />

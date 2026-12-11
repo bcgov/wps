@@ -49,6 +49,7 @@ const QuickAccessList = ({
             key={`${title}-${tool.route}`}
             secondaryAction={
               <FavouriteButton
+                id={`drawer-pin-${tool.route}`}
                 isFavourite={favouriteRoutes.includes(tool.route)}
                 onToggle={() => onToggleFavourite(tool.route)}
                 toolName={tool.name}

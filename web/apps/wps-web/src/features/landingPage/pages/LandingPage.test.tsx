@@ -239,6 +239,21 @@ describe('LandingPage', () => {
     })
   })
 
+  it.each(['directory', 'drawer'])('keeps keyboard focus on the moved pin in the %s', async surface => {
+    const user = userEvent.setup()
+    renderPage()
+    if (surface === 'drawer') await user.click(screen.getByRole('button', { name: 'Open quick access' }))
+    const scope = within(
+      surface === 'drawer' ? screen.getByRole('dialog', { name: 'Quick Access' }) : screen.getByRole('main')
+    )
+    const add = { name: 'Add FBP Go to favourites' }
+    scope.getByRole('button', add).focus()
+    await user.keyboard('[Space]')
+    expect(scope.getByRole('button', { name: 'Remove FBP Go from favourites' })).toHaveFocus()
+    await user.keyboard('[Space]')
+    expect(scope.getByRole('button', add)).toHaveFocus()
+  })
+
   it('restores favourites from local storage', () => {
     const tool = toolInfos[0]
     localStorage.setItem(LANDING_PAGE_FAVOURITES_STORAGE_KEY, JSON.stringify([tool.route]))
