@@ -57,23 +57,16 @@ async def test_step_publishes_ignition_probability_as_its_own_tracked_job(
 
 
 @pytest.mark.anyio
-async def test_a_failure_is_sent_to_chatops_and_leaves_the_run_successful(
-    mocker: MockerFixture, tracked_jobs
-):
+async def test_a_failure_is_recorded_as_the_runs_failed_step(mocker: MockerFixture, tracked_jobs):
     processor = mocker.patch(
         "wps_sfms.ignition_probability_step.IgnitionProbabilityProcessor"
     ).return_value
     processor.process = AsyncMock(side_effect=RuntimeError("ignition probability failed"))
-    chatops = mocker.patch("wps_sfms.ignition_probability_step.send_chatops_notification")
     run = a_run(addresser=an_addresser())
 
-    await calculate_ignition_probability(run, FUEL_PATH, FWI_KEYS)
+    with pytest.raises(RuntimeError, match="ignition probability failed"):
+        await calculate_ignition_probability(run, FUEL_PATH, FWI_KEYS)
 
     assert tracked_jobs == [SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION]
-    assert run.manifest.failed_step is None
+    assert run.manifest.failed_step == SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION.value
     assert run.manifest.output.fbp == {}
-    chatops.assert_called_once()
-    message, error = chatops.call_args.args
-    assert message == "Could not generate SFMS ignition probability raster for actual 2025-07-04"
-    assert str(error) == "ignition probability failed"
-    assert chatops.call_args.kwargs == {"severity": "warning"}

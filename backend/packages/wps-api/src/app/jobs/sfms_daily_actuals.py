@@ -113,12 +113,10 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             # None when the run had no previous-day seeds to calculate FWI from
             if fwi_keys is not None:
                 temporal_fuel_path = await resolve_temporal_fuel(ctx)
-                # before primary FBP, which it doesn't depend on, so a primary FBP failure
-                # doesn't skip it
-                await calculate_ignition_probability(ctx, temporal_fuel_path, fwi_keys)
                 await calculate_primary_fbp(
                     ctx, temporal_fuel_path, fmc_key, weather_keys, fwi_keys
                 )
+                await calculate_ignition_probability(ctx, temporal_fuel_path, fwi_keys)
             await ctx.write_manifest()
         except Exception as error:
             await ctx.write_manifest(error, step="daily_actuals")
