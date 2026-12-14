@@ -48,6 +48,7 @@ class DailyFBPParameter(StrEnum):
     CFB = "cfb"
     FIRE_AREA_30MIN = "fire_area_30min"
     FMC = "fmc"
+    IGNITION_PROBABILITY = "ignition_probability"
 
 
 class DailyWeatherParameter(StrEnum):
@@ -147,6 +148,7 @@ class DailyFBPValuesResponse(DailyPointResponse):
     cfb: float | None
     fire_area_30min: float | None
     fmc: float | None
+    ignition_probability: float | None
 
 
 class DailyWeatherValuesResponse(DailyPointResponse):

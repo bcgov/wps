@@ -17,7 +17,7 @@ FOR_DATE = "2026-10-13"
 COORDINATES = {"lat": 49.5, "lon": -123.5}
 FAMILIES = {
     "fwi": ("ffmc", "dmc", "dc", "isi", "bui", "fwi", "danger_rating"),
-    "fbp": ("sfc", "ros", "hfi", "tfc", "cfb", "fire_area_30min", "fmc"),
+    "fbp": ("sfc", "ros", "hfi", "tfc", "cfb", "fire_area_30min", "fmc", "ignition_probability"),
     "weather": (
         "temperature",
         "relative_humidity",
