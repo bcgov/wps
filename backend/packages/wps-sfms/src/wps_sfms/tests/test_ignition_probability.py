@@ -198,11 +198,12 @@ async def test_processor_rejects_mismatched_grid(mocker: MockerFixture):
     mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
     mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=False)
     publish = mocker.patch("wps_sfms.raster_output.publish_dataset", new=AsyncMock())
+    processor = IgnitionProbabilityProcessor()
+    s3_client = existing_rasters()
+    dataset_context = c2_pixel_context()
 
     with pytest.raises(ValueError, match="does not match the fuel grid"):
-        await IgnitionProbabilityProcessor().process(
-            existing_rasters(), c2_pixel_context(), PROCESSOR_INPUTS
-        )
+        await processor.process(s3_client, dataset_context, PROCESSOR_INPUTS)
 
     publish.assert_not_awaited()
 
@@ -210,12 +211,12 @@ async def test_processor_rejects_mismatched_grid(mocker: MockerFixture):
 @pytest.mark.anyio
 async def test_processor_rejects_missing_dependency(mocker: MockerFixture):
     mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
+    processor = IgnitionProbabilityProcessor()
     s3_client = existing_rasters(exist=False)
+    dataset_context = c2_pixel_context()
 
     with pytest.raises(RuntimeError, match="Missing raster dependencies"):
-        await IgnitionProbabilityProcessor().process(
-            s3_client, c2_pixel_context(), PROCESSOR_INPUTS
-        )
+        await processor.process(s3_client, dataset_context, PROCESSOR_INPUTS)
 
     s3_client.all_objects_exist.assert_awaited_once_with(
         PROCESSOR_INPUTS.fuel_key,

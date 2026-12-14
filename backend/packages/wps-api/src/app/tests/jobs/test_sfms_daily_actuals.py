@@ -563,9 +563,10 @@ class TestIgnitionProbability:
         mock_dependencies.ignition_probability_processor.process.side_effect = RuntimeError(
             "ignition probability failed"
         )
+        target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
 
         with pytest.raises(RuntimeError, match="ignition probability failed"):
-            await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
+            await run_sfms_daily_actuals(target_date)
 
         # ignition probability runs last, so primary FBP has already published
         mock_dependencies.primary_fbp_processor.process.assert_awaited_once()
