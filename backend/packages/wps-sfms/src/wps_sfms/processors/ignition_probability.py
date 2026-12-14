@@ -55,7 +55,7 @@ class IgnitionProbabilityIndices:
     bui: np.ndarray
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class IgnitionProbabilityEquation:
     """A legacy SFMS equation, E = intercept + sum(coefficient * index), and its fuel types.
 
@@ -94,17 +94,35 @@ class IgnitionProbabilityEquation:
 
 # BC's default equation for each combustible CFFDRS fuel type, by legacy SFMS equation ID.
 BC_IGNITION_PROBABILITY_EQUATIONS = (
-    IgnitionProbabilityEquation("1B", ("C1",), 1.965, isi=-0.704),
+    IgnitionProbabilityEquation(equation_id="1B", fuel_types=("C1",), intercept=1.965, isi=-0.704),
     IgnitionProbabilityEquation(
-        "9BC", ("C2", "C5", "M2", "M3", "M4"), 2.766, dc=-0.005, isi=-0.396
+        equation_id="9BC",
+        fuel_types=("C2", "C5", "M2", "M3", "M4"),
+        intercept=2.766,
+        dc=-0.005,
+        isi=-0.396,
     ),
-    IgnitionProbabilityEquation("BC Dry Pine", ("C3", "C4", "C6"), 2.107, isi=-0.727),
-    IgnitionProbabilityEquation("4BC", ("C7",), 1.563, bui=-0.005, isi=-0.478),
-    IgnitionProbabilityEquation("8A", ("D1",), 3.503, dmc=-0.044, isi=-0.407),
-    IgnitionProbabilityEquation("8", ("D2",), 14.0, ffmc=-0.121, dmc=-0.010),
-    IgnitionProbabilityEquation("7A", ("M1",), 25.540, ffmc=-0.264, dmc=-0.036),
-    IgnitionProbabilityEquation("2A", ("S1", "S2", "S3"), 7.219, ffmc=-0.107),
-    IgnitionProbabilityEquation("SaA", ("O1A", "O1B"), 0.161, dmc=-0.016, isi=-0.240),
+    IgnitionProbabilityEquation(
+        equation_id="BC Dry Pine", fuel_types=("C3", "C4", "C6"), intercept=2.107, isi=-0.727
+    ),
+    IgnitionProbabilityEquation(
+        equation_id="4BC", fuel_types=("C7",), intercept=1.563, bui=-0.005, isi=-0.478
+    ),
+    IgnitionProbabilityEquation(
+        equation_id="8A", fuel_types=("D1",), intercept=3.503, dmc=-0.044, isi=-0.407
+    ),
+    IgnitionProbabilityEquation(
+        equation_id="8", fuel_types=("D2",), intercept=14.0, ffmc=-0.121, dmc=-0.010
+    ),
+    IgnitionProbabilityEquation(
+        equation_id="7A", fuel_types=("M1",), intercept=25.540, ffmc=-0.264, dmc=-0.036
+    ),
+    IgnitionProbabilityEquation(
+        equation_id="2A", fuel_types=("S1", "S2", "S3"), intercept=7.219, ffmc=-0.107
+    ),
+    IgnitionProbabilityEquation(
+        equation_id="SaA", fuel_types=("O1A", "O1B"), intercept=0.161, dmc=-0.016, isi=-0.240
+    ),
 )
 
 
