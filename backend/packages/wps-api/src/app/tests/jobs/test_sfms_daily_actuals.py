@@ -567,3 +567,17 @@ class TestIgnitionProbability:
 
         # ignition probability reads none of primary FBP's other inputs, so it still publishes
         mock_dependencies.ignition_probability_processor.process.assert_awaited_once()
+
+    @pytest.mark.anyio
+    async def test_an_ignition_probability_failure_does_not_skip_primary_fbp(
+        self, mocker: MockerFixture, mock_dependencies: MockDailySFMSDeps
+    ):
+        mocker.patch("wps_sfms.ignition_probability_step.send_chatops_notification")
+        mock_dependencies.ignition_probability_processor.process.side_effect = RuntimeError(
+            "ignition probability failed"
+        )
+
+        await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
+
+        # ignition probability runs first and is non-fatal, so primary FBP still publishes
+        mock_dependencies.primary_fbp_processor.process.assert_awaited_once()
