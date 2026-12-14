@@ -1,7 +1,7 @@
 """Calculate and publish the daily BC Wildfire Ignition Probability raster.
 
 Ignition probability is a fixed-coefficient logistic model taken from the legacy SFMS ignition
-probability calculator. Each fuel type has one equation, which gives an expression (E) from the
+probability calculator. Each fuel type has one equation, which gives an exponent (E) from the
 pixel's same-day FWI indices:
 
       E = intercept + sum(coefficient * index)
@@ -15,12 +15,13 @@ other indices to whole numbers and not check them for nodata. None of that is re
 values are used as stored, and a pixel missing an index its equation reads is nodata.
 """
 
-from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Generator
 
 import numpy as np
 from wps_shared.geospatial.wps_dataset import WPSDataset
-from wps_shared.sfms.raster_addresser import FWIParameter
+from wps_shared.sfms.raster_addresser import GDALPath
 from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
 
@@ -30,82 +31,114 @@ from wps_sfms.raster_dependencies import GriddedRasterDependencies, MultiDataset
 from wps_sfms.raster_inputs import IgnitionProbabilityInputs
 from wps_sfms.raster_output import RasterOutput, publish_masked_rasters
 
-FFMC = FWIParameter.FFMC
-DMC = FWIParameter.DMC
-DC = FWIParameter.DC
-ISI = FWIParameter.ISI
-BUI = FWIParameter.BUI
 
-# The same-day FWI index rasters the equations read
-IGNITION_PROBABILITY_INDEX_PARAMETERS = (FFMC, DMC, DC, ISI, BUI)
+@dataclass(frozen=True)
+class IgnitionProbabilityDatasets:
+    """The opened fuel grid and the same-day FWI index rasters the equations read."""
+
+    fuel: WPSDataset
+    ffmc: WPSDataset
+    dmc: WPSDataset
+    dc: WPSDataset
+    isi: WPSDataset
+    bui: WPSDataset
+
+
+@dataclass(frozen=True)
+class IgnitionProbabilityIndices:
+    """Same-day FWI index values, NaN where the raster has no value."""
+
+    ffmc: np.ndarray
+    dmc: np.ndarray
+    dc: np.ndarray
+    isi: np.ndarray
+    bui: np.ndarray
 
 
 @dataclass(frozen=True)
 class IgnitionProbabilityEquation:
-    """A legacy SFMS equation, E = intercept + sum(coefficient * index), and its fuel types."""
+    """A legacy SFMS equation, E = intercept + sum(coefficient * index), and its fuel types.
+
+    An index the equation doesn't read has no coefficient, rather than a coefficient of zero, so
+    that a missing value of it doesn't make the pixel nodata.
+    """
 
     equation_id: str
     fuel_types: tuple[str, ...]
     intercept: float
-    coefficients: Mapping[FWIParameter, float]
+    ffmc: float | None = None
+    dmc: float | None = None
+    dc: float | None = None
+    isi: float | None = None
+    bui: float | None = None
+
+    def probability_percent(self, indices: IgnitionProbabilityIndices) -> np.ndarray:
+        """Percent probability of sustained flaming ignition. NaN where an index it reads is missing."""
+        # Indices are never negative, so E is at most its intercept and exp cannot overflow
+        return 100 / (1 + np.exp(self._exponent(indices)))
+
+    def _exponent(self, indices: IgnitionProbabilityIndices) -> np.ndarray:
+        """E, the exponent of P, for each pixel. NaN where an index this equation reads is missing."""
+        exponent = np.full(indices.isi.shape, self.intercept)
+        for coefficient, values in (
+            (self.ffmc, indices.ffmc),
+            (self.dmc, indices.dmc),
+            (self.dc, indices.dc),
+            (self.isi, indices.isi),
+            (self.bui, indices.bui),
+        ):
+            if coefficient is not None:
+                exponent += coefficient * values
+        return exponent
 
 
 # BC's default equation for each combustible CFFDRS fuel type, by legacy SFMS equation ID.
 BC_IGNITION_PROBABILITY_EQUATIONS = (
-    IgnitionProbabilityEquation("1B", ("C1",), 1.965, {ISI: -0.704}),
+    IgnitionProbabilityEquation("1B", ("C1",), 1.965, isi=-0.704),
     IgnitionProbabilityEquation(
-        "9BC", ("C2", "C5", "M2", "M3", "M4"), 2.766, {DC: -0.005, ISI: -0.396}
+        "9BC", ("C2", "C5", "M2", "M3", "M4"), 2.766, dc=-0.005, isi=-0.396
     ),
-    IgnitionProbabilityEquation("BC Dry Pine", ("C3", "C4", "C6"), 2.107, {ISI: -0.727}),
-    IgnitionProbabilityEquation("4BC", ("C7",), 1.563, {BUI: -0.005, ISI: -0.478}),
-    IgnitionProbabilityEquation("8A", ("D1",), 3.503, {DMC: -0.044, ISI: -0.407}),
-    IgnitionProbabilityEquation("8", ("D2",), 14.0, {FFMC: -0.121, DMC: -0.010}),
-    IgnitionProbabilityEquation("7A", ("M1",), 25.540, {FFMC: -0.264, DMC: -0.036}),
-    IgnitionProbabilityEquation("2A", ("S1", "S2", "S3"), 7.219, {FFMC: -0.107}),
-    IgnitionProbabilityEquation("SaA", ("O1A", "O1B"), 0.161, {DMC: -0.016, ISI: -0.240}),
+    IgnitionProbabilityEquation("BC Dry Pine", ("C3", "C4", "C6"), 2.107, isi=-0.727),
+    IgnitionProbabilityEquation("4BC", ("C7",), 1.563, bui=-0.005, isi=-0.478),
+    IgnitionProbabilityEquation("8A", ("D1",), 3.503, dmc=-0.044, isi=-0.407),
+    IgnitionProbabilityEquation("8", ("D2",), 14.0, ffmc=-0.121, dmc=-0.010),
+    IgnitionProbabilityEquation("7A", ("M1",), 25.540, ffmc=-0.264, dmc=-0.036),
+    IgnitionProbabilityEquation("2A", ("S1", "S2", "S3"), 7.219, ffmc=-0.107),
+    IgnitionProbabilityEquation("SaA", ("O1A", "O1B"), 0.161, dmc=-0.016, isi=-0.240),
 )
 
 
-def calculate_ignition_probability_values(
-    fuel: WPSDataset, indices: Mapping[FWIParameter, WPSDataset]
+def calculate_ignition_probability(
+    fuel: np.ndarray, indices: IgnitionProbabilityIndices
 ) -> np.ndarray:
     """Calculate ignition probability percentages on a national temporal fuel grid from its FWI
     index grids.
 
-    ``fuel`` and every dataset of ``indices`` share one grid. Non-fuel and water pixels produce
-    zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is nodata, or when an index
-    its equation reads is nodata (an index the equation does not read has no effect).
+    ``fuel`` and every index share one grid, NaN where it has no value. Non-fuel and water pixels
+    produce zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is missing, or when
+    an index its equation reads is missing (an index the equation does not read has no effect).
 
     A ``ValueError`` is raised for a fuel classification that is neither non-fuel nor has an
     equation, rather than publishing it as nodata.
     """
-    fuel_values, _ = fuel.replace_nodata_with(np.nan)
-    index_values = {
-        parameter: dataset.replace_nodata_with(np.nan)[0] for parameter, dataset in indices.items()
-    }
-
-    output = np.full(fuel_values.shape, SFMS_NO_DATA, dtype=np.float32)
-    classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel_values)
+    output = np.full(fuel.shape, SFMS_NO_DATA, dtype=np.float32)
+    classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel)
     output[classified] = 0
 
     for equation in BC_IGNITION_PROBABILITY_EQUATIONS:
-        has_fuel_type = np.isin(fuel_values, NATIONAL_FUEL_TYPES.grid_values(*equation.fuel_types))
-        expression = equation.intercept + sum(
-            coefficient * index_values[parameter]
-            for parameter, coefficient in equation.coefficients.items()
-        )
-        # A missing index makes the expression NaN, which leaves the pixel as nodata
-        valid = has_fuel_type & np.isfinite(expression)
-        # Indices are never negative, so E is at most its intercept and exp cannot overflow
-        output[valid] = 100 / (1 + np.exp(expression[valid]))
+        has_fuel_type = np.isin(fuel, NATIONAL_FUEL_TYPES.grid_values(*equation.fuel_types))
+        probability = equation.probability_percent(indices)
+        # A missing index makes the probability NaN, which leaves the pixel as nodata
+        valid = has_fuel_type & np.isfinite(probability)
+        output[valid] = probability[valid]
         classified |= has_fuel_type
 
-    unclassified = np.isfinite(fuel_values) & ~classified
+    unclassified = np.isfinite(fuel) & ~classified
     if np.any(unclassified):
-        values = sorted(np.unique(fuel_values[unclassified]).tolist())
+        fuel_values = sorted(np.unique(fuel[unclassified]).tolist())
         raise ValueError(
             "Fuel raster contains classifications without an ignition probability equation: "
-            f"{values}"
+            f"{fuel_values}"
         )
     return output
 
@@ -120,6 +153,47 @@ class IgnitionProbabilityProcessor:
     def __init__(self):
         self._raster_dependencies = GriddedRasterDependencies()
 
+    @staticmethod
+    def _dependency_keys(inputs: IgnitionProbabilityInputs) -> tuple[GDALPath, ...]:
+        return (
+            inputs.fuel_key,
+            inputs.ffmc_key,
+            inputs.dmc_key,
+            inputs.dc_key,
+            inputs.isi_key,
+            inputs.bui_key,
+        )
+
+    @contextmanager
+    def _open_datasets(
+        self,
+        input_dataset_context: MultiDatasetContext,
+        inputs: IgnitionProbabilityInputs,
+    ) -> Generator[IgnitionProbabilityDatasets, None, None]:
+        with self._raster_dependencies.open_by_key(
+            input_dataset_context, self._dependency_keys(inputs)
+        ) as datasets_by_key:
+            yield IgnitionProbabilityDatasets(
+                fuel=datasets_by_key[inputs.fuel_key],
+                ffmc=datasets_by_key[inputs.ffmc_key],
+                dmc=datasets_by_key[inputs.dmc_key],
+                dc=datasets_by_key[inputs.dc_key],
+                isi=datasets_by_key[inputs.isi_key],
+                bui=datasets_by_key[inputs.bui_key],
+            )
+
+    def _validate_grids(self, datasets: IgnitionProbabilityDatasets) -> None:
+        self._raster_dependencies.validate_grids(
+            datasets.fuel,
+            {
+                "ffmc": datasets.ffmc,
+                "dmc": datasets.dmc,
+                "dc": datasets.dc,
+                "isi": datasets.isi,
+                "bui": datasets.bui,
+            },
+        )
+
     async def process(
         self,
         s3_client: S3Client,
@@ -127,26 +201,24 @@ class IgnitionProbabilityProcessor:
         inputs: IgnitionProbabilityInputs,
     ) -> None:
         """Calculate and publish the ignition probability raster and its web COG."""
-        index_keys = {
-            parameter: inputs.index_keys[parameter]
-            for parameter in IGNITION_PROBABILITY_INDEX_PARAMETERS
-        }
-        dependency_keys = (inputs.fuel_key, *index_keys.values())
         with gdal_s3_context():
-            await self._raster_dependencies.assert_keys_exist(s3_client, dependency_keys)
-            with self._raster_dependencies.open_by_key(
-                input_dataset_context, dependency_keys
-            ) as datasets:
-                fuel_dataset = datasets[inputs.fuel_key]
-                index_datasets = {parameter: datasets[key] for parameter, key in index_keys.items()}
-                self._raster_dependencies.validate_grids(
-                    fuel_dataset,
-                    {parameter.value: dataset for parameter, dataset in index_datasets.items()},
+            await self._raster_dependencies.assert_keys_exist(
+                s3_client, self._dependency_keys(inputs)
+            )
+            with self._open_datasets(input_dataset_context, inputs) as datasets:
+                self._validate_grids(datasets)
+                fuel, _ = datasets.fuel.replace_nodata_with(np.nan)
+                ffmc, _ = datasets.ffmc.replace_nodata_with(np.nan)
+                dmc, _ = datasets.dmc.replace_nodata_with(np.nan)
+                dc, _ = datasets.dc.replace_nodata_with(np.nan)
+                isi, _ = datasets.isi.replace_nodata_with(np.nan)
+                bui, _ = datasets.bui.replace_nodata_with(np.nan)
+                values = calculate_ignition_probability(
+                    fuel, IgnitionProbabilityIndices(ffmc=ffmc, dmc=dmc, dc=dc, isi=isi, bui=bui)
                 )
-                values = calculate_ignition_probability_values(fuel_dataset, index_datasets)
                 await publish_masked_rasters(
                     s3_client,
-                    fuel_dataset,
+                    datasets.fuel,
                     [
                         RasterOutput(
                             values=values,

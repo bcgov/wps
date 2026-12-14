@@ -338,9 +338,11 @@ class TestIgnitionProbabilityInputs:
         )
 
         assert inputs.fuel_key == "/vsis3/bucket/fuel.tif"
-        assert inputs.index_keys == {
-            parameter: addresser.gdal_path(key) for parameter, key in index_keys.items()
-        }
+        assert inputs.ffmc_key == addresser.gdal_path(index_keys[FWIParameter.FFMC])
+        assert inputs.dmc_key == addresser.gdal_path(index_keys[FWIParameter.DMC])
+        assert inputs.dc_key == addresser.gdal_path(index_keys[FWIParameter.DC])
+        assert inputs.isi_key == addresser.gdal_path(index_keys[FWIParameter.ISI])
+        assert inputs.bui_key == addresser.gdal_path(index_keys[FWIParameter.BUI])
         assert inputs.output_key == (
             f"sfms_ng/{run_type.value}/2024/04/15/ignition_probability_20240415.tif"
         )

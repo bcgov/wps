@@ -316,11 +316,19 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         fuel_key: GDALPath,
         index_keys: Mapping[FWIParameter, S3Key],
     ) -> IgnitionProbabilityInputs:
-        """Build the raster dependencies for the same-day ignition probability calculation."""
+        """Build the raster dependencies for the same-day ignition probability calculation.
+
+        :param index_keys: The run's FWI index rasters, of which the equations read every index
+            but FWI
+        """
         assert_all_utc(datetime_to_process)
         return IgnitionProbabilityInputs(
             fuel_key=fuel_key,
-            index_keys={parameter: self.gdal_path(key) for parameter, key in index_keys.items()},
+            ffmc_key=self.gdal_path(index_keys[FWIParameter.FFMC]),
+            dmc_key=self.gdal_path(index_keys[FWIParameter.DMC]),
+            dc_key=self.gdal_path(index_keys[FWIParameter.DC]),
+            isi_key=self.gdal_path(index_keys[FWIParameter.ISI]),
+            bui_key=self.gdal_path(index_keys[FWIParameter.BUI]),
             output_key=self.get_fbp_key(
                 datetime_to_process, FBPParameter.IGNITION_PROBABILITY, run_type
             ),

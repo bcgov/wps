@@ -48,14 +48,14 @@ class PrimaryFireBehaviourInputs:
 
 @dataclass(frozen=True)
 class IgnitionProbabilityInputs:
-    """Raster locations and metadata needed for one ignition probability calculation.
-
-    ``index_keys`` holds the run's FWI index rasters, of which the calculation reads only those
-    its equations use.
-    """
+    """Raster locations and metadata needed for one ignition probability calculation."""
 
     fuel_key: GDALPath
-    index_keys: Mapping[FWIParameter, GDALPath]
+    ffmc_key: GDALPath
+    dmc_key: GDALPath
+    dc_key: GDALPath
+    isi_key: GDALPath
+    bui_key: GDALPath
     output_key: S3Key
     run_type: RunType
 
