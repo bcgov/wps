@@ -91,6 +91,8 @@ echo SFMS Raster Calculations
 PROJ_TARGET=${PROJ_TARGET} bash $(dirname ${0})/oc_provision_sfms_calculations_cronjob.sh prod >>"${BATCH_FILE}"
 echo SFMS Daily Actuals
 PROJ_TARGET=${PROJ_TARGET} MEMORY_REQUEST=1Gi MEMORY_LIMIT=2Gi bash $(dirname ${0})/oc_provision_sfms_daily_actuals_cronjob.sh prod >>"${BATCH_FILE}"
+echo SFMS Hourly Actuals
+PROJ_TARGET=${PROJ_TARGET} MEMORY_REQUEST=1Gi MEMORY_LIMIT=2Gi bash $(dirname ${0})/oc_provision_sfms_hourly_actuals_cronjob.sh prod >>"${BATCH_FILE}"
 echo SFMS Forecast 15:00 UTC- 8:00 AM PDT
 PROJ_TARGET=${PROJ_TARGET} MEMORY_REQUEST=1Gi MEMORY_LIMIT=2Gi JOB_SUFFIX=8am SCHEDULE="0 15 * * *" bash $(dirname ${0})/oc_provision_sfms_daily_forecasts_cronjob.sh prod >>"${BATCH_FILE}"
 echo SFMS Forecast 00:45 UTC - 5:45 PM PDT

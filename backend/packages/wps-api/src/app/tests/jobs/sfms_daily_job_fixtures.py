@@ -19,17 +19,15 @@ from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
+from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FBPParameter
 
 from app.tests.conftest import create_mock_sfms_actuals
 
 
-def raster_key(datetime_utc, parameter, run_type):
+def raster_key(datetime_utc, parameter, run_type, cadence=DAILY_CADENCE):
     """A realistic raster key for a weather, FWI, or FBP parameter."""
-    return (
-        f"sfms_ng/{run_type.value}/{datetime_utc:%Y/%m/%d}/"
-        f"{parameter.value}_{datetime_utc:%Y%m%d}.tif"
-    )
+    return SFMSNGRasterAddresser().get_raster_key(datetime_utc, run_type, parameter.value, cadence)
 
 
 def fmc_key(target_date: date) -> str:
@@ -172,7 +170,7 @@ def make_mock_daily_sfms_dependencies(
     interpolation_processor.process = AsyncMock(return_value="precipitation.tif")
     # the weather step interpolates precipitation, the FWI step Monday FFMC, DMC and DC
     mocker.patch("wps_sfms.weather_step.Interpolator", return_value=interpolation_processor)
-    mocker.patch("wps_sfms.fwi_step.Interpolator", return_value=interpolation_processor)
+    mocker.patch("wps_sfms.fwi_graph.Interpolator", return_value=interpolation_processor)
 
     danger_rating_processor = MagicMock(spec=DangerRatingInterpolator)
     danger_rating_processor.process = AsyncMock(return_value="danger_rating.tif")
@@ -183,7 +181,7 @@ def make_mock_daily_sfms_dependencies(
 
     fwi_processor = MagicMock(spec=FWIProcessor)
     fwi_processor.calculate_index = AsyncMock(return_value=None)
-    mocker.patch("wps_sfms.fwi_step.FWIProcessor", return_value=fwi_processor)
+    mocker.patch("wps_sfms.fwi_graph.FWIProcessor", return_value=fwi_processor)
 
     primary_fbp_processor = MagicMock(spec=PrimaryFireBehaviourProcessor)
     primary_fbp_processor.process = AsyncMock(return_value=None)

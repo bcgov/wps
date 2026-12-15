@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 23, manifest = Config.NONE)
+@Config(sdk = 24, manifest = Config.NONE)
 public class AuthStateStoreTest {
 
     private static final String KEY_AUTH_STATE = "auth_state";

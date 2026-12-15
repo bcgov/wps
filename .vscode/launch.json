@@ -1,495 +1,424 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "name": "api",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/backend/packages/wps-api/src/app/main.py",
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "env": {
-                "R_HOME": "/Library/Frameworks/R.framework/Resources",
-                "DYLD_LIBRARY_PATH": "/Library/Frameworks/R.framework/Resources/lib"
-            }
-        },
-        {
-            "name": "api (main)",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "uvicorn",
-            "args": [
-                "app.main:app",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "8080"
-            ],
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "env": {
-                "R_HOME": "/Library/Frameworks/R.framework/Resources",
-                "DYLD_LIBRARY_PATH": "/Library/Frameworks/R.framework/Resources/lib"
-            }
-        },
-        {
-            "name": "api (asa-go)",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "uvicorn",
-            "args": [
-                "app.asa_go_main:app",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "8081"
-            ],
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "env": {
-                "R_HOME": "/Library/Frameworks/R.framework/Resources",
-                "DYLD_LIBRARY_PATH": "/Library/Frameworks/R.framework/Resources/lib"
-            }
-        },
-        {
-            "name": "api (sfms)",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "uvicorn",
-            "args": [
-                "app.sfms_main:app",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                "8082"
-            ],
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "nats",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/backend/packages/wps-api/src/app/auto_spatial_advisory/nats_consumer.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "sfms",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "sfms/app/main.py",
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "app.jobs.noon_forecasts",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.noon_forecasts",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "Grass Curing",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.grass_curing",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "app.jobs.hourly_actuals",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.hourly_actuals",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "VIIRS Snow Job",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.viirs_snow",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "backup unit tests",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "openshift/s3-backup/docker/prune_test.py",
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "asa - process hfi",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.local.process_hfi_local",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "2024-09-01",
-                "2024-09-01",
-                "2024-09-01"
-            ]
-        },
-        {
-            "name": "asa - process stats",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.local.process_stats_local",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "2026-07-22",
-                "2026-07-22",
-                "actual"
-            ]
-        },
-        {
-            "name": "asa - sfms tif pusher",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "envFile": "${workspaceFolder}/backend/packages/wps-tools/.env",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "wps_tools.tif_pusher",
-            "console": "integratedTerminal",
-            "args": [
-                "2026-07-22",
-                "2026-07-22"
-            ]
-        },
-        {
-            "name": "fetch fire zones",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.local.import_fire_zones",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "asa - generate classified TPI",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.local.generate_classified_tpi",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "app.jobs.rdps_sfms",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.rdps_sfms",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python"
-        },
-        {
-            "name": "local critical hours",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.critical_hours",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "-r",
-                "3460"
-                // "-z",
-                // "85"
-            ]
-        },
-        {
-            "name": "local hfi wind speed",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.hfi_minimum_wind_speed",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "-r",
-                "3460"
-            ]
-        },
-        {
-            "name": "local hfi percent conifer",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.auto_spatial_advisory.hfi_percent_conifer",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "-r",
-                "3460"
-            ]
-        },
-        {
-            "name": "sfms raster processor job",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.sfms_calculations",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "2024-10-23 12"
-            ]
-        },
-        {
-            "name": "Fuel Grid Install Job",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "fuel_grid.install_job",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "justMyCode": false,
-            "args": [
-                "--year",
-                "2026",
-                "--key",
-                "fbp2026.tif"
-            ]
-        },
-        {
-            "name": "env_canada GDPS",
-            "type": "debugpy",
-            "justMyCode": false,
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "weather_model_jobs.env_canada",
-            "args": [
-                "GDPS"
-            ]
-        },
-        {
-            "name": "env_canada HRDPS",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "weather_model_jobs.env_canada",
-            "args": [
-                "HRDPS"
-            ]
-        },
-        {
-            "name": "env_canada RDPS",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "weather_model_jobs.env_canada",
-            "args": [
-                "RDPS"
-            ]
-        },
-        {
-            "name": "noaa GFS",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "weather_model_jobs.noaa",
-            "args": [
-                "GFS"
-            ]
-        },
-        {
-            "name": "noaa NAM",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "weather_model_jobs.noaa",
-            "args": [
-                "NAM"
-            ]
-        },
-        {
-            "name": "ecmwf IFS",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "weather_model_jobs.ecmwf",
-        },
-        {
-            "name": "SFMS COG: Batch S3 → S3",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "wps_tools.generate_sfms_cog",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "--batch-date",
-                "20250627",
-                "--batch-s3-input-prefix",
-                "sfms/calculated/forecast",
-                "--batch-s3-output-prefix",
-                "sfms/calculated/forecast"
-            ],
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "SFMS Daily Actuals",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.sfms_daily_actuals",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "2026-08-17"
-            ],
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "SFMS Daily Forecasts",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.sfms_daily_forecasts",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "2026-06-17"
-            ],
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "SFMS Daily Backfill",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "app.jobs.sfms_daily_backfill",
-            "justMyCode": false,
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "args": [
-                "--start-date",
-                "2026-06-23",
-                "--end-date",
-                "2026-06-25"
-            ],
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "Weather - ECCC Grib Consumer",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "wps_weather.eccc_consumer_runner",
-            "args": [
-                "--models",
-                "GDPS",
-                "RDPS",
-                "--run-hours",
-                "00",
-                "12"
-            ],
-            "console": "integratedTerminal"
-        },
-        {
-            "name": "Weather - Grib Retention",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "wps_weather.s3_data_retention",
-            "args": [
-                "--dry-run"
-            ]
-        },
-        {
-            "name": "Weather - RDPS 4Panel Charts",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "wps_weather.wx_4panel_charts.wx_4panel_charts",
-            "args": [
-                "--model_runs",
-                "12",
-                "--end_hour",
-                "6",
-                "--model",
-                "RDPS"
-            ]
-        },
-        {
-            "name": "Weather - GDPS 4Panel Charts",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "wps_weather.wx_4panel_charts.wx_4panel_charts",
-            "args": [
-                "--init_ym",
-                "20260326",
-                "--model_runs",
-                "00",
-                "--end_hour",
-                "18",
-                "--step",
-                "6",
-                "--model",
-                "GDPS"
-            ]
-        },
-        {
-            "name": "Interpolation Plotter",
-            "type": "debugpy",
-            "request": "launch",
-            "cwd": "${workspaceFolder}/backend",
-            "python": "${workspaceFolder}/backend/.venv/bin/python",
-            "module": "wps_tools.interpolation_plotter",
-            "console": "integratedTerminal",
-            "args": [
-                "--out_dir",
-                "./temp",
-                "--start",
-                "2025-07-15",
-                "--end",
-                "2025-07-16",
-            ]
-        },
-        {
-            "name": "Chrome",
-            "type": "chrome",
-            "request": "launch",
-            "url": "http://localhost:3000",
-            "webRoot": "${workspaceFolder}/web"
-        }
-    ],
-    "compounds": [
-        {
-            "name": "api (main & asa-go)",
-            "configurations": [
-                "api (main)",
-                "api (asa-go)"
-            ]
-        }
-    ]
+  // Use IntelliSense to learn about possible attributes.
+  // Hover to view descriptions of existing attributes.
+  // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "api",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/backend/packages/wps-api/src/app/main.py",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "env": {
+        "R_HOME": "/Library/Frameworks/R.framework/Resources",
+        "DYLD_LIBRARY_PATH": "/Library/Frameworks/R.framework/Resources/lib"
+      }
+    },
+    {
+      "name": "api (main)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--host", "0.0.0.0", "--port", "8080"],
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "env": {
+        "R_HOME": "/Library/Frameworks/R.framework/Resources",
+        "DYLD_LIBRARY_PATH": "/Library/Frameworks/R.framework/Resources/lib"
+      }
+    },
+    {
+      "name": "api (asa-go)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.asa_go_main:app", "--host", "0.0.0.0", "--port", "8081"],
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "env": {
+        "R_HOME": "/Library/Frameworks/R.framework/Resources",
+        "DYLD_LIBRARY_PATH": "/Library/Frameworks/R.framework/Resources/lib"
+      }
+    },
+    {
+      "name": "api (sfms)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.sfms_main:app", "--host", "127.0.0.1", "--port", "8082"],
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "nats",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/backend/packages/wps-api/src/app/auto_spatial_advisory/nats_consumer.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "sfms",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "sfms/app/main.py",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "app.jobs.noon_forecasts",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.noon_forecasts",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "Grass Curing",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.grass_curing",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "app.jobs.hourly_actuals",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.hourly_actuals",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "VIIRS Snow Job",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.viirs_snow",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "backup unit tests",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "openshift/s3-backup/docker/prune_test.py",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "asa - process hfi",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.local.process_hfi_local",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2024-09-01", "2024-09-01", "2024-09-01"]
+    },
+    {
+      "name": "asa - process stats",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.local.process_stats_local",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2026-07-22", "2026-07-22", "actual"]
+    },
+    {
+      "name": "asa - sfms tif pusher",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "envFile": "${workspaceFolder}/backend/packages/wps-tools/.env",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "wps_tools.tif_pusher",
+      "console": "integratedTerminal",
+      "args": ["2026-07-22", "2026-07-22"]
+    },
+    {
+      "name": "fetch fire zones",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.local.import_fire_zones",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "asa - generate classified TPI",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.local.generate_classified_tpi",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "app.jobs.rdps_sfms",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.rdps_sfms",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python"
+    },
+    {
+      "name": "local critical hours",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.critical_hours",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": [
+        "-r",
+        "3460"
+        // "-z",
+        // "85"
+      ]
+    },
+    {
+      "name": "local hfi wind speed",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.hfi_minimum_wind_speed",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["-r", "3460"]
+    },
+    {
+      "name": "local hfi percent conifer",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.auto_spatial_advisory.hfi_percent_conifer",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["-r", "3460"]
+    },
+    {
+      "name": "sfms raster processor job",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_calculations",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2024-10-23 12"]
+    },
+    {
+      "name": "Fuel Grid Install Job",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "fuel_grid.install_job",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "justMyCode": false,
+      "args": ["--year", "2026", "--key", "fbp2026.tif"]
+    },
+    {
+      "name": "env_canada GDPS",
+      "type": "debugpy",
+      "justMyCode": false,
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "weather_model_jobs.env_canada",
+      "args": ["GDPS"]
+    },
+    {
+      "name": "env_canada HRDPS",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "weather_model_jobs.env_canada",
+      "args": ["HRDPS"]
+    },
+    {
+      "name": "env_canada RDPS",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "weather_model_jobs.env_canada",
+      "args": ["RDPS"]
+    },
+    {
+      "name": "noaa GFS",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "weather_model_jobs.noaa",
+      "args": ["GFS"]
+    },
+    {
+      "name": "noaa NAM",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "weather_model_jobs.noaa",
+      "args": ["NAM"]
+    },
+    {
+      "name": "ecmwf IFS",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "weather_model_jobs.ecmwf"
+    },
+    {
+      "name": "SFMS COG: Batch S3 → S3",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "wps_tools.generate_sfms_cog",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": [
+        "--batch-date",
+        "20250627",
+        "--batch-s3-input-prefix",
+        "sfms/calculated/forecast",
+        "--batch-s3-output-prefix",
+        "sfms/calculated/forecast"
+      ],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "SFMS Daily Actuals",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 1
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_daily_actuals",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2026-08-17"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "SFMS Daily Forecasts",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 2
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_daily_forecasts",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2026-06-17"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "SFMS Daily Backfill",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 3
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_daily_backfill",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["--start-date", "2026-08-15", "--end-date", "2026-11-30", "--reset-fwi"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "SFMS Hourly Actuals",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 4
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_hourly_actuals",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2026-08-17T21"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Weather - ECCC Grib Consumer",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "wps_weather.eccc_consumer_runner",
+      "args": ["--models", "GDPS", "RDPS", "--run-hours", "00", "12"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Weather - Grib Retention",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "wps_weather.s3_data_retention",
+      "args": ["--dry-run"]
+    },
+    {
+      "name": "Weather - RDPS 4Panel Charts",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "wps_weather.wx_4panel_charts.wx_4panel_charts",
+      "args": ["--model_runs", "12", "--end_hour", "6", "--model", "RDPS"]
+    },
+    {
+      "name": "Weather - GDPS 4Panel Charts",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "wps_weather.wx_4panel_charts.wx_4panel_charts",
+      "args": ["--init_ym", "20260326", "--model_runs", "00", "--end_hour", "18", "--step", "6", "--model", "GDPS"]
+    },
+    {
+      "name": "Interpolation Plotter",
+      "type": "debugpy",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "module": "wps_tools.interpolation_plotter",
+      "console": "integratedTerminal",
+      "args": ["--out_dir", "./temp", "--start", "2025-07-15", "--end", "2025-07-16"]
+    },
+    {
+      "name": "Chrome",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:3000",
+      "webRoot": "${workspaceFolder}/web"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "api (main & asa-go)",
+      "configurations": ["api (main)", "api (asa-go)"]
+    }
+  ]
 }
