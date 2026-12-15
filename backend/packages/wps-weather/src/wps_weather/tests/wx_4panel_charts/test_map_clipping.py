@@ -67,6 +67,19 @@ def test_bounds_cover_the_whole_panel_plus_buffer(extent):
     assert bounds.lat_max < lat_max + buffer_deg + 1
 
 
+@pytest.mark.parametrize(
+    "extent, central_longitude",
+    [([-170.0, -100.0, 60.0, 88.0], -130.0), ([-10.0, 30.0, 40.0, 60.0], 10.0)],
+    ids=["near_north_pole", "near_prime_meridian"],
+)
+def test_bounds_stay_within_valid_lon_lat_ranges(extent, central_longitude):
+    # Without limits, the buffer would push these past 90 N, and below 0 and above 360.
+    bounds = visible_map_bounds(extent, central_longitude, CENTRAL_LATITUDE)
+
+    assert 0 <= bounds.lon_min <= bounds.lon_max <= 360
+    assert -90 <= bounds.lat_min <= bounds.lat_max <= 90
+
+
 def test_gdps_style_grid_keeps_only_lats_and_lons_inside_bounds():
     lons = np.arange(0.0, 360.0, 10.0)  # 1-D, 0..350 like GDPS
     lats = np.arange(-90.0, 91.0, 10.0)

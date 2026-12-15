@@ -77,12 +77,13 @@ def visible_map_bounds(
     border_lons = border[:, 0] % 360.0
     border_lats = border[:, 1]
 
-    # 3) Add the buffer and round outward, so the box never shrinks.
+    # 3) Add the buffer and round outward, so the box never shrinks, then keep it within
+    #    valid longitudes (0..360) and latitudes (-90..90).
     return ClipBounds(
-        lon_min=math.floor(border_lons.min() - buffer_deg),
-        lon_max=math.ceil(border_lons.max() + buffer_deg),
-        lat_min=math.floor(border_lats.min() - buffer_deg),
-        lat_max=math.ceil(border_lats.max() + buffer_deg),
+        lon_min=max(math.floor(border_lons.min() - buffer_deg), 0),
+        lon_max=min(math.ceil(border_lons.max() + buffer_deg), 360),
+        lat_min=max(math.floor(border_lats.min() - buffer_deg), -90),
+        lat_max=min(math.ceil(border_lats.max() + buffer_deg), 90),
     )
 
 
