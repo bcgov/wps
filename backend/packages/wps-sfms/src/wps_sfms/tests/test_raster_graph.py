@@ -91,7 +91,7 @@ def hourly_fwi(isi_node: FWIEquation) -> FWIEquation:
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Stub(Node):
-    """A node that writes ``stub_writes`` and calculates nothing, to build graphs from."""
+    """A node that writes ``stub_writes`` and produces nothing, to build graphs from."""
 
     stub_name: str
     stub_writes: tuple
@@ -109,7 +109,7 @@ class Stub(Node):
     def job_names(self):
         return (self.job_name,)
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         return {}
 
 

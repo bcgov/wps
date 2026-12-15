@@ -21,7 +21,8 @@ or it needs correcting; it then has no previous step inputs.
 Each node checks its own inputs: that they're inputs it can have (``Node.check_inputs``), and that
 they exist before it runs (``Node.run``). It records the seeds it reads in the run's manifest, or
 the seeds it's missing as the run's failure. A node whose inputs don't exist is skipped, and so
-are the nodes that read it.
+are the nodes that read it. How a graph's nodes connect is checked when it's defined
+(``raster_graph_checks``).
 
 A graph is a definition with no time in it. ``raster_keys_for`` gives the keys a step at a given
 time reads and writes, so a job can check what exists before running anything; ``execute`` runs
@@ -70,6 +71,7 @@ from wps_sfms.processors.fwi_calculators import (
     ISICalculator,
 )
 from wps_sfms.processors.idw import Interpolator
+from wps_sfms.raster_graph_checks import check_nodes
 from wps_sfms.raster_inputs import FWIInputs
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -102,7 +104,7 @@ def _names(rasters: Iterable[Raster]) -> str:
 
 @dataclass(frozen=True)
 class NodeInputs:
-    """What a node is calculated from: the S3 keys of its inputs, by the step they're from."""
+    """What a node is produced from: the S3 keys of its inputs, by the step they're from."""
 
     context: SFMSRunContext
     cadence: Cadence
@@ -186,7 +188,7 @@ class NodeOutput:
 # a node is compared by identity, so an input's node is that exact node, not one like it
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Node(ABC):
-    """One calculation of a run: the inputs it depends on, the rasters it writes, and how."""
+    """Rasters a run produces: the inputs they depend on, and how they're produced."""
 
     same_step_inputs: tuple[NodeOutput, ...] = ()
     """Outputs of earlier nodes in the step being calculated."""
@@ -259,7 +261,7 @@ class Node(ABC):
         step.context.manifest.record_seed_rasters(
             {**inputs.previous_step_keys, **inputs.latest_daily_keys}
         )
-        return NodeResult(await self.calculate(inputs))
+        return NodeResult(await self.produce(inputs))
 
     def _record_missing_seeds(self, step: StepRun, missing_seeds: Sequence[str]) -> None:
         """Record missing seeds as the run's failure, so it isn't reported a success."""
@@ -274,7 +276,7 @@ class Node(ABC):
         logger.warning("Skipping %s: %s", self.name, message)
 
     @abstractmethod
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         """Produce the node's rasters, returning the S3 key of each it wrote."""
 
     @property
@@ -452,46 +454,7 @@ class RasterGraph:
     """The daily graph, for a graph with latest daily inputs."""
 
     def __post_init__(self):
-        for node in self.nodes:
-            node.check_inputs()
-        self._check_unique_names()
-        self._check_one_writer_per_raster()
-        self._check_same_step_inputs_are_from_earlier_nodes()
-        self._check_latest_daily_inputs_are_from_the_daily_graph()
-
-    def _check_unique_names(self):
-        names = [node.name for node in self.nodes]
-        if len(set(names)) != len(names):
-            raise ValueError(f"Each node needs a unique name: {names}")
-        job_names = [job_name for node in self.nodes for job_name in node.job_names]
-        if len(set(job_names)) != len(job_names):
-            raise ValueError(f"Each job is tracked by one node: {[j.value for j in job_names]}")
-
-    def _check_one_writer_per_raster(self):
-        written = [raster for node in self.nodes for raster in node.writes]
-        if len(set(written)) != len(written):
-            raise ValueError(f"Each raster needs exactly one node: {_names(written)}")
-
-    def _check_same_step_inputs_are_from_earlier_nodes(self):
-        """The nodes run in the order listed, so each same step input is of an earlier node."""
-        for position, node in enumerate(self.nodes):
-            earlier_nodes = self.nodes[:position]
-            for node_output in node.same_step_inputs:
-                if node_output.node not in earlier_nodes:
-                    raise ValueError(
-                        f"{node.name} reads {node_output.raster.value} from "
-                        f"{node_output.node.name}, which isn't listed before it"
-                    )
-
-    def _check_latest_daily_inputs_are_from_the_daily_graph(self):
-        daily_nodes = self.daily.nodes if self.daily else ()
-        for node in self.nodes:
-            for node_output in node.latest_daily_inputs:
-                if node_output.node not in daily_nodes:
-                    raise ValueError(
-                        f"{node.name} reads the latest daily {node_output.raster.value} from "
-                        f"{node_output.node.name}, which isn't in the daily graph"
-                    )
+        check_nodes(self.nodes, self.daily.nodes if self.daily else ())
 
     def node(self, name: str) -> Node:
         for node in self.nodes:
@@ -585,7 +548,7 @@ class RasterGraph:
 
 @dataclass(frozen=True)
 class StationReset:
-    """How an FWI code is interpolated from station observations, instead of calculated forward."""
+    """How an FWI code is interpolated from station observations, instead of by its equation."""
 
     job_name: SFMSRunLogJobName
     build_field: Callable[[Sequence[SFMSStationWeather]], ScalarField]
@@ -641,12 +604,13 @@ class FWIEquation(Node):
                 f"{_names(declared_inputs)}, not its equation's: {_names(self.calculator.inputs)}"
             )
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         if inputs.reset and self.station_reset is not None:
-            return await self._interpolate_from_stations(inputs)
-        return await self._calculate_forward(inputs)
+            return await self.interpolate_from_stations(inputs)
+        return await self.calculate(inputs)
 
-    async def _calculate_forward(self, inputs: NodeInputs) -> RasterKeys:
+    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+        """Calculate the index with its equation, from its inputs."""
         context = inputs.context
         weather_keys = {
             raster: inputs.same_step(raster)
@@ -663,7 +627,7 @@ class FWIEquation(Node):
             **{raster: inputs.latest_daily(raster) for raster in self.latest_daily_rasters},
         }
 
-        async def _calculate() -> FWIInputs:
+        async def _calculate_index() -> FWIInputs:
             fwi_inputs = context.raster_addresser.get_fwi_inputs(
                 context.datetime_to_process,
                 self.fwi_param,
@@ -677,11 +641,12 @@ class FWIEquation(Node):
             )
             return fwi_inputs
 
-        fwi_inputs = await context.track(self.job_name, _calculate)
+        fwi_inputs = await context.track(self.job_name, _calculate_index)
         context.manifest.record_raster_output(self.fwi_param, fwi_inputs.output_key)
         return {self.fwi_param: fwi_inputs.output_key}
 
-    async def _interpolate_from_stations(self, inputs: NodeInputs) -> RasterKeys:
+    async def interpolate_from_stations(self, inputs: NodeInputs) -> RasterKeys:
+        """Interpolate the index from the step's station observations, instead of calculating it."""
         context = inputs.context
         logger.info(
             "Interpolating %s %s from station observations for %s",
@@ -717,7 +682,7 @@ class Weather(Node):
     def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
         return self.interpolation_jobs
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         return await interpolate_weather(inputs.context, inputs.station_weather, inputs.cadence)
 
 
@@ -728,7 +693,7 @@ class FoliarMoistureContent(Node):
     writes = (DerivedRaster.FMC,)
     job_names = (SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,)
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         return {DerivedRaster.FMC: await calculate_fmc(inputs.context)}
 
 
@@ -739,7 +704,7 @@ class DangerRating(Node):
     writes = (DerivedRaster.DANGER_RATING,)
     job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         key = await interpolate_danger_rating(inputs.context, inputs.station_weather)
         # None when no station has a danger rating, which the step has already reported
         return {} if key is None else {DerivedRaster.DANGER_RATING: key}
@@ -752,7 +717,7 @@ class TemporalFuel(Node):
     writes = (DerivedRaster.TEMPORAL_FUEL,)
     job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         return {DerivedRaster.TEMPORAL_FUEL: await resolve_temporal_fuel(inputs.context)}
 
 
@@ -763,7 +728,7 @@ class PrimaryFBP(Node):
     writes = tuple(FBPParameter)
     job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
 
-    async def calculate(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> RasterKeys:
         wind = (
             SFMSInterpolatedWeatherParameter.WIND_SPEED,
             SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
