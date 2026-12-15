@@ -115,7 +115,7 @@ class Produced:
     reused: RasterKeys = field(default_factory=dict)
 
     @property
-    def outputs(self) -> RasterKeys:
+    def keys(self) -> RasterKeys:
         """S3 key of every raster it produced, for the nodes that read them."""
         return {**self.written, **self.reused}
 
@@ -136,8 +136,8 @@ class NodeResult:
         return bool(self.unproduced_inputs or self.missing_seeds)
 
     @property
-    def outputs(self) -> RasterKeys:
-        return self.produced.outputs
+    def keys(self) -> RasterKeys:
+        return self.produced.keys
 
 
 @dataclass(frozen=True)

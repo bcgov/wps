@@ -164,7 +164,7 @@ async def run_sfms_hourly_actual(
             provided=weather_keys if weather_complete else None,
         )
         await ctx.write_manifest()
-        return None if result.missing_seeds else result.outputs_of(FWIParameter)
+        return None if result.missing_seeds else result.keys_of(FWIParameter)
     except Exception as error:
         await ctx.write_manifest(error, step="hourly_actuals")
         raise

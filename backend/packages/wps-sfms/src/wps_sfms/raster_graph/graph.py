@@ -34,16 +34,16 @@ logger = logging.getLogger(__name__)
 class GraphResult:
     """What a step of a graph produced, and why anything wasn't."""
 
-    outputs: RasterKeys
+    keys: RasterKeys
     """S3 key of every raster the step produced or was given."""
     missing_seeds: tuple[str, ...] = ()
     """``raster=key`` of each seed that didn't exist."""
     skipped: tuple[str, ...] = ()
     """Names of the nodes that didn't run because an input didn't exist."""
 
-    def outputs_of[R: Raster](self, kind: type[R]) -> dict[R, S3Key]:
-        """The step's outputs of one kind, e.g. its FWI indices."""
-        return {raster: key for raster, key in self.outputs.items() if isinstance(raster, kind)}
+    def keys_of[R: Raster](self, kind: type[R]) -> dict[R, S3Key]:
+        """The keys of the step's rasters of one kind, e.g. its FWI indices."""
+        return {raster: key for raster, key in self.keys.items() if isinstance(raster, kind)}
 
 
 @dataclass(frozen=True)
@@ -259,25 +259,25 @@ class RasterGraph:
             FFMC when there's no previous hour to calculate forward from.
         :param provided: Rasters of this step that already exist, so the nodes that write them
             aren't run, e.g. an hour's weather from an earlier run
-        :return: The step's outputs, and what was skipped
+        :return: The keys of the step's rasters, and what was skipped
         """
         step = StepContext(
             context, self.cadence, StepKeys.for_run(self, context), station_weather, reset
         )
-        outputs: dict[Raster, S3Key] = dict(provided or {})
+        produced: dict[Raster, S3Key] = dict(provided or {})
         missing_seeds: list[str] = []
         skipped: list[str] = []
 
         for planned in self.walk(step.keys, reset):
             node = planned.node
-            if all(raster in outputs for raster in node.writes):
+            if all(raster in produced for raster in node.writes):
                 logger.info("Skipping %s: its rasters already exist", node.name)
                 continue
-            result = await planned.run(step, outputs)
+            result = await planned.run(step, produced)
             trace_node(step, planned, result)
             if result.skipped:
                 skipped.append(node.name)
                 missing_seeds += result.missing_seeds
-            outputs.update(result.outputs)
+            produced.update(result.keys)
 
-        return GraphResult(outputs, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped))
+        return GraphResult(produced, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped))
