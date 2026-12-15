@@ -7,6 +7,7 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.raster_graph import DAILY_GRAPH, HOURLY_GRAPH, DerivedRaster
+from wps_sfms.raster_graph.describe import describe
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 DAILY_STEP = DAILY_GRAPH.raster_keys_for(
@@ -46,7 +47,7 @@ def test_a_reset_node_reads_no_previous_value():
 
 
 def test_a_description_lists_each_node_with_its_reads_and_writes():
-    description = HOURLY_GRAPH.describe(HOURLY_STEP)
+    description = describe(HOURLY_GRAPH, HOURLY_STEP)
 
     assert description.splitlines()[0] == (
         "hourly actual step at 2025-07-04 21:00 UTC, seeded from actuals"

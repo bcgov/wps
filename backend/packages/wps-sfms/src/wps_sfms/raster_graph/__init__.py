@@ -25,9 +25,9 @@ is skipped (``PlannedNode.run``), and so are the nodes that read it.
 A graph has no time in it. ``raster_keys_for`` gives the keys a step at a given time reads and
 writes, so a job can check what exists before running anything. ``walk`` goes through a step's
 nodes in order with the keys each reads and writes. ``execute`` walks a step to run it, tracing
-what each node read and wrote in the run's manifest (``SFMSRunManifest``), and ``describe`` walks
-it to print what it would read and write, for debugging. The job decides which steps to run, such
-as the hourly catch-up window or the forecast days in order.
+what each node read and wrote in the run's manifest (``SFMSRunManifest``). ``describe.py`` walks
+a step to print what it would read and write, for developers to check a graph's order. The job
+decides which steps to run, such as the hourly catch-up window or the forecast days in order.
 """
 
 from wps_sfms.raster_graph.graph import GraphResult, RasterGraph, StepKeys

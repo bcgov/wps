@@ -1,6 +1,6 @@
 """
 A raster graph: one cadence's nodes in the order they run, and the S3 keys a step of it reads and
-writes. A step is walked to execute or describe it.
+writes. A step is walked to execute it, or to describe it (``describe.py``).
 """
 
 import logging
@@ -18,7 +18,6 @@ from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.raster_graph.node import (
     Node,
-    PlannedKeys,
     PlannedNode,
     Raster,
     RasterKeys,
@@ -282,56 +281,3 @@ class RasterGraph:
             outputs.update(result.outputs)
 
         return GraphResult(outputs, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped))
-
-    def describe(self, step_keys: StepKeys, reset: bool = False) -> str:
-        """
-        Walk one step, printing each node with what it reads, from which step and, for the same
-        step, which node writes it, and what it writes:
-
-            isi
-              reads  ffmc               same step (ffmc)           .../ffmc_20250704.tif
-                     wind_speed         same step (weather)        .../wind_speed_20250704.tif
-              writes isi                                           .../isi_20250704.tif
-        """
-        when = step_keys.target_datetime.strftime("%Y-%m-%d %H:%M UTC")
-        lines = [
-            f"{self.cadence.name} {step_keys.run_type.value} step at {when}, "
-            f"seeded from {step_keys.seed_run_type.value}s"
-            + (", reset from stations" if reset else "")
-        ]
-        for planned in self.walk(step_keys, reset):
-            lines.append("")
-            lines.append(planned.node.name)
-            reads = [
-                *[
-                    (
-                        node_output.raster.value,
-                        f"same step ({node_output.node.name})",
-                        planned.same_step_keys[node_output.raster] or _DECIDED_WHEN_IT_RUNS,
-                    )
-                    for node_output in planned.node.same_step_inputs
-                ],
-                *_rows("previous step", planned.previous_step_keys),
-                *_rows("latest daily", planned.latest_daily_keys),
-            ]
-            if not reads:
-                lines.append("  reads  nothing")
-            for index, row in enumerate(reads):
-                lines.append(_line("reads" if index == 0 else "", row))
-            for index, row in enumerate(_rows("", planned.output_keys)):
-                lines.append(_line("writes" if index == 0 else "", row))
-        return "\n".join(lines)
-
-
-# formatting a walk
-
-_DECIDED_WHEN_IT_RUNS = "decided when it runs"
-
-
-def _rows(step: str, keys: PlannedKeys) -> list[tuple[str, str, str]]:
-    return [(raster.value, step, key or _DECIDED_WHEN_IT_RUNS) for raster, key in keys.items()]
-
-
-def _line(label: str, row: tuple[str, str, str]) -> str:
-    raster, step, key = row
-    return f"  {label:<6} {raster:<18} {step:<26} {key}"
