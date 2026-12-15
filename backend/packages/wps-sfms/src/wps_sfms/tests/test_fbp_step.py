@@ -93,7 +93,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     )
     run = a_run(addresser=addresser, s3_client=s3_client)
 
-    await calculate_primary_fbp(run, "fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
+    output_keys = await calculate_primary_fbp(run, "fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
 
     resolve_percent_conifer.assert_awaited_once_with(2025, addresser, s3_client)
     archive_grass_curing.assert_awaited_once_with(s3_client, addresser)
@@ -119,17 +119,16 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     assert primary_processor.process.await_args.args[2] is primary_inputs
     assert tracked_jobs == [SFMSRunLogJobName.PRIMARY_FBP_CALCULATION]
 
-    # the manifest records the percent-conifer, terrain and grass curing rasters FBP read, and
-    # its outputs
+    # the manifest records the percent-conifer, terrain and grass curing rasters FBP read
     assert run.manifest.input.fuel_raster.percent_conifer == "sfms/static/m12_2025.tif"
     assert run.manifest.input.static_rasters == {
         "slope": "sfms_ng/static/bc_slope.tif",
         "aspect": "sfms_ng/static/bc_aspect.tif",
         "grass_curing": GRASS_CURING_KEY,
     }
-    assert run.manifest.output.fbp == {
-        parameter.value: key for parameter, key in fbp_output_keys.items()
-    }
+    assert output_keys == fbp_output_keys
+    # the raster graph traces a node's outputs once it's produced them
+    assert run.manifest.output.fbp == {}
 
 
 @pytest.mark.anyio

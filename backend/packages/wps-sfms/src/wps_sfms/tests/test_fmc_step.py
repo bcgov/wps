@@ -9,6 +9,7 @@ from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 
 from wps_sfms.fmc_step import calculate_fmc
 from wps_sfms.processors.foliar_moisture_content import FoliarMoistureContentKeys
+from wps_sfms.run_context import ResolvedRaster
 from wps_sfms.tests.run_test_utils import (
     a_run,
 )
@@ -53,7 +54,7 @@ def fmc_addresser() -> MagicMock:
 
 
 @pytest.mark.anyio
-async def test_fmc_step_records_a_calculated_raster_as_its_output(
+async def test_fmc_step_calculates_a_raster_from_its_static_inputs(
     mocker: MockerFixture, tracked_jobs
 ):
     processor = mocker.patch("wps_sfms.fmc_step.FoliarMoistureContentProcessor").return_value
@@ -64,13 +65,10 @@ async def test_fmc_step_records_a_calculated_raster_as_its_output(
     )
     run = a_run(addresser=fmc_addresser())
 
-    fmc_key = await calculate_fmc(run)
+    fmc = await calculate_fmc(run)
 
-    assert fmc_key == "sfms_ng/fmc/fmc_20250704.tif"
-    assert run.manifest.input.fmc_raster == "sfms_ng/fmc/fmc_20250704.tif"
-    assert run.manifest.output.fmc_raster == "sfms_ng/fmc/fmc_20250704.tif"
-    assert run.manifest.reused.fmc_raster is None
-    # the calculation read the static inputs
+    assert fmc == ResolvedRaster("sfms_ng/fmc/fmc_20250704.tif", reused=False)
+    # the calculation read the static inputs; the raster itself is traced by the raster graph
     assert run.manifest.input.static_rasters == {
         "elevation": "sfms_ng/static/bc_elevation.tif",
         "latitude": "sfms_ng/static/latitude.tif",
@@ -79,7 +77,7 @@ async def test_fmc_step_records_a_calculated_raster_as_its_output(
 
 
 @pytest.mark.anyio
-async def test_fmc_step_records_an_existing_raster_as_reused(mocker: MockerFixture, tracked_jobs):
+async def test_fmc_step_reuses_an_existing_raster(mocker: MockerFixture, tracked_jobs):
     processor = mocker.patch("wps_sfms.fmc_step.FoliarMoistureContentProcessor").return_value
     # the raster already existed, so nothing was calculated
     processor.process = AsyncMock(
@@ -89,11 +87,8 @@ async def test_fmc_step_records_an_existing_raster_as_reused(mocker: MockerFixtu
     )
     run = a_run(addresser=fmc_addresser())
 
-    fmc_key = await calculate_fmc(run)
+    fmc = await calculate_fmc(run)
 
-    assert fmc_key == "sfms_ng/fmc/fmc_20250704.tif"
-    assert run.manifest.input.fmc_raster == "sfms_ng/fmc/fmc_20250704.tif"
-    assert run.manifest.reused.fmc_raster == "sfms_ng/fmc/fmc_20250704.tif"
-    assert run.manifest.output.fmc_raster is None
+    assert fmc == ResolvedRaster("sfms_ng/fmc/fmc_20250704.tif", reused=True)
     # a reused raster's static inputs weren't read by this run
     assert run.manifest.input.static_rasters == {}

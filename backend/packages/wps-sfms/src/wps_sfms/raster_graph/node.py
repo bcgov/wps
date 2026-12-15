@@ -7,7 +7,7 @@ import enum
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
@@ -27,10 +27,6 @@ if TYPE_CHECKING:
     from wps_sfms.raster_graph.graph import StepKeys
 
 logger = logging.getLogger(__name__)
-
-
-# the step a run's missing seeds are recorded under in its manifest, named when only FWI had seeds
-SEED_CHECK_STEP = "fwi_seed_check"
 
 
 class DerivedRaster(enum.Enum):
@@ -111,11 +107,24 @@ class StepRun:
 
 
 @dataclass(frozen=True)
-class NodeResult:
-    """What running a node did: the rasters it wrote, or why it was skipped."""
+class Produced:
+    """The rasters a node produced: those it wrote, and those it reused from an earlier run."""
 
-    outputs: RasterKeys
-    """S3 key of each raster it wrote, none when it was skipped."""
+    written: RasterKeys = field(default_factory=dict)
+    reused: RasterKeys = field(default_factory=dict)
+
+    @property
+    def outputs(self) -> RasterKeys:
+        """S3 key of every raster it produced, for the nodes that read them."""
+        return {**self.written, **self.reused}
+
+
+@dataclass(frozen=True)
+class NodeResult:
+    """What running a node did: the rasters it produced, or why it was skipped."""
+
+    produced: Produced = Produced()
+    """Nothing when it was skipped."""
     unproduced_inputs: tuple[Raster, ...] = ()
     """Same step inputs no earlier node produced."""
     missing_seeds: tuple[str, ...] = ()
@@ -124,6 +133,10 @@ class NodeResult:
     @property
     def skipped(self) -> bool:
         return bool(self.unproduced_inputs or self.missing_seeds)
+
+    @property
+    def outputs(self) -> RasterKeys:
+        return self.produced.outputs
 
 
 @dataclass(frozen=True)
@@ -174,59 +187,9 @@ class Node(ABC):
     def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
         """Every job the node is tracked as."""
 
-    async def run(self, step: StepRun, produced: RasterKeys) -> NodeResult:
-        """
-        Calculate the node if its inputs exist, recording the seeds it reads in the run's
-        manifest, or skip it, recording any missing seeds as the run's failure.
-
-        :param step: The step it's run in
-        :param produced: The rasters the step's earlier nodes produced
-        :return: The rasters it wrote, or why it was skipped
-        """
-        unproduced = self.unproduced_inputs(produced)
-        if unproduced:
-            logger.warning("Skipping %s: %s wasn't produced", self.name, raster_names(unproduced))
-            return NodeResult({}, unproduced_inputs=tuple(unproduced))
-
-        missing_seeds = await self.missing_seeds(step.keys, step.context.s3_client, step.reset)
-        if missing_seeds:
-            self._record_missing_seeds(step, missing_seeds)
-            return NodeResult({}, missing_seeds=tuple(missing_seeds))
-
-        inputs = NodeInputs(
-            step.context,
-            step.cadence,
-            step.station_weather,
-            step.reset,
-            same_step_keys={raster: produced[raster] for raster in self.same_step_rasters},
-            previous_step_keys={
-                raster: step.keys.previous_step_key(raster)
-                for raster in self.previous_step_inputs_for(step.reset)
-            },
-            latest_daily_keys={
-                raster: step.keys.latest_daily_key(raster) for raster in self.latest_daily_rasters
-            },
-        )
-        step.context.manifest.record_seed_rasters(
-            {**inputs.previous_step_keys, **inputs.latest_daily_keys}
-        )
-        return NodeResult(await self.produce(inputs))
-
-    def _record_missing_seeds(self, step: StepRun, missing_seeds: Sequence[str]) -> None:
-        """Record missing seeds as the run's failure, so it isn't reported a success."""
-        context = step.context
-        message = (
-            f"Missing {step.keys.seed_run_type.value} seed rasters for {self.name} in the "
-            f"{step.cadence.name} run at {context.datetime_to_process.isoformat()}: "
-            f"{', '.join(missing_seeds)}"
-        )
-        # the first failure is kept, so a node that failed earlier stays the run's failed step
-        context.manifest.record_failure(SEED_CHECK_STEP, RuntimeError(message))
-        logger.warning("Skipping %s: %s", self.name, message)
-
     @abstractmethod
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
-        """Produce the node's rasters, returning the S3 key of each it wrote."""
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        """Produce the node's rasters, giving the S3 key of each it wrote or reused."""
 
     @property
     def resets_from_stations(self) -> bool:
@@ -294,20 +257,70 @@ class Node(ABC):
         """Its same step inputs that no earlier node of the step produced."""
         return [raster for raster in self.same_step_rasters if raster not in produced]
 
-    async def missing_seeds(
-        self, step_keys: "StepKeys", s3_client: S3Client, reset: bool
-    ) -> list[str]:
+    def planned_output_key(self, raster: Raster, step_keys: "StepKeys") -> S3Key | None:
         """
-        Its previous step and latest daily inputs that don't exist.
+        The key a step will write ``raster`` to, or None when that's only decided when the node
+        runs.
+        """
+        return step_keys.output_key(raster)
 
-        :return: ``raster=key`` of each missing seed
-        """
-        seed_keys = {
-            raster: step_keys.previous_step_key(raster)
-            for raster in self.previous_step_inputs_for(reset)
-        } | {raster: step_keys.latest_daily_key(raster) for raster in self.latest_daily_rasters}
+
+PlannedKeys = Mapping[Raster, S3Key | None]
+"""S3 key of each raster, None when it's only decided when the node writing it runs."""
+
+
+@dataclass(frozen=True)
+class PlannedNode:
+    """A node of a step, with the S3 keys the graph's walk planned for it to read and write."""
+
+    node: Node
+    same_step_keys: PlannedKeys
+    """Its same step inputs, at the keys the earlier nodes writing them are planned to write."""
+    previous_step_keys: RasterKeys
+    """Its previous step inputs, none when it's reset from stations."""
+    latest_daily_keys: RasterKeys
+    output_keys: PlannedKeys
+
+    @property
+    def seed_keys(self) -> RasterKeys:
+        """The inputs it reads from other steps, which must exist before it runs."""
+        return {**self.previous_step_keys, **self.latest_daily_keys}
+
+    async def missing_seeds(self, s3_client: S3Client) -> list[str]:
+        """``raster=key`` of each seed that doesn't exist."""
         return [
             f"{raster.value}={key}"
-            for raster, key in seed_keys.items()
+            for raster, key in self.seed_keys.items()
             if not await s3_client.all_objects_exist(key)
         ]
+
+    async def run(self, step: StepRun, produced: RasterKeys) -> NodeResult:
+        """
+        Produce the node from its planned keys if its inputs exist, or skip it.
+
+        :param step: The step it's run in
+        :param produced: The rasters the step's earlier nodes produced
+        :return: The rasters it wrote, or why it was skipped
+        """
+        node = self.node
+        unproduced = node.unproduced_inputs(produced)
+        if unproduced:
+            logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
+            return NodeResult(unproduced_inputs=tuple(unproduced))
+
+        missing_seeds = await self.missing_seeds(step.context.s3_client)
+        if missing_seeds:
+            logger.warning("Skipping %s: missing seeds %s", node.name, ", ".join(missing_seeds))
+            return NodeResult(missing_seeds=tuple(missing_seeds))
+
+        inputs = NodeInputs(
+            step.context,
+            step.cadence,
+            step.station_weather,
+            step.reset,
+            # what earlier nodes wrote, which for temporal fuel is only known once it's run
+            same_step_keys={raster: produced[raster] for raster in node.same_step_rasters},
+            previous_step_keys=self.previous_step_keys,
+            latest_daily_keys=self.latest_daily_keys,
+        )
+        return NodeResult(await node.produce(inputs))

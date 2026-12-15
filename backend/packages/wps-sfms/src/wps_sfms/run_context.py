@@ -41,6 +41,14 @@ FWIKeys = Mapping[FWIParameter, S3Key]
 
 
 @dataclass(frozen=True)
+class ResolvedRaster:
+    """A raster a run needed: built by the run, or reused from an earlier run that built it."""
+
+    key: S3Key
+    reused: bool
+
+
+@dataclass(frozen=True)
 class SFMSRunContext:
     """What every step of one SFMS run for one date shares: the date and run type being
     processed, the manifest its inputs and outputs are traced in, the committed run its jobs are

@@ -75,8 +75,6 @@ async def calculate_primary_fbp(
         return inputs
 
     inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
-    for parameter, output_key in inputs.output_keys.items():
-        context.manifest.record_raster_output(parameter, output_key)
     return dict(inputs.output_keys)
 
 

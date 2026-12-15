@@ -53,7 +53,6 @@ async def interpolate_raster(
         logger.info("%s raster: %s", job_name.value, s3_key)
 
     await context.track(job_name, _interpolate)
-    context.manifest.record_raster_output(parameter, output_key)
     return output_key
 
 

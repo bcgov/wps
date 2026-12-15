@@ -24,14 +24,17 @@ written by the nodes before it (``Node.check``), and when a step runs, that its 
 the run's failure. A node whose inputs don't exist is skipped, and so are the nodes that read it.
 
 A graph is a definition with no time in it. ``raster_keys_for`` gives the keys a step at a given
-time reads and writes, so a job can check what exists before running anything; ``execute`` runs
-the step's nodes in order. Which steps to run is the job's: the hourly catch-up window, the
-forecast days in order.
+time reads and writes, so a job can check what exists before running anything. ``walk`` goes down
+a step's nodes in order with the keys each reads and writes, and a step is walked to run it
+(``execute``) or to print what it would read and write, to debug (``describe``). What a run did
+read and write is traced in its manifest (``SFMSRunManifest``). Which steps to run is the job's:
+the hourly catch-up window, the forecast days in order.
 """
 
 from wps_sfms.raster_graph.graph import GraphResult, RasterGraph, StepKeys
 from wps_sfms.raster_graph.graphs import DAILY_GRAPH, HOURLY_GRAPH
-from wps_sfms.raster_graph.node import SEED_CHECK_STEP, DerivedRaster, Raster, RasterKeys
+from wps_sfms.raster_graph.node import DerivedRaster, Raster, RasterKeys
+from wps_sfms.raster_graph.trace import SEED_CHECK_STEP
 
 __all__ = [
     "DAILY_GRAPH",

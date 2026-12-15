@@ -43,5 +43,4 @@ async def interpolate_danger_rating(
         )
 
     await context.track(SFMSRunLogJobName.DANGER_RATING_INTERPOLATION, _interpolate)
-    context.manifest.record_danger_rating_raster(output_key)
     return output_key

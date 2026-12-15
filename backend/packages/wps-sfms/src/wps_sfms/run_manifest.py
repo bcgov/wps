@@ -141,7 +141,7 @@ class SFMSRunManifest(BaseModel):
         """Record the percent-conifer raster paired with the base fuel grid's year."""
         self.input.fuel_raster.percent_conifer = self._object_store_key(key)
 
-    def record_temporal_fuel_raster(self, raster_path: GDALPath) -> None:
+    def record_temporal_fuel_raster(self, raster_path: S3Key | GDALPath) -> None:
         """Record the temporal fuel grid the run built for the target date.
 
         The grid is recorded as an input, since primary FBP runs on it, and as an output. The
@@ -152,7 +152,7 @@ class SFMSRunManifest(BaseModel):
         self.input.fuel_raster.temporal = fuel_key
         self.output.fuel_raster = fuel_key
 
-    def record_reused_temporal_fuel_raster(self, raster_path: GDALPath) -> None:
+    def record_reused_temporal_fuel_raster(self, raster_path: S3Key | GDALPath) -> None:
         """Record the temporal fuel grid the run reused from an earlier run, as an input."""
         fuel_key = self._object_store_key(raster_path)
         self.input.fuel_raster.temporal = fuel_key

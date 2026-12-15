@@ -12,7 +12,7 @@ from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.db.models.temporal_fuel_raster import TemporalFuelRaster
 
-from wps_sfms.run_context import SFMSRunContext
+from wps_sfms.run_context import ResolvedRaster, SFMSRunContext
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.tests.run_test_utils import (
     a_run,
@@ -125,8 +125,8 @@ def target_date_run(deps) -> SFMSRunContext:
     )
 
 
-async def resolve(deps) -> tuple[str, SFMSRunContext]:
-    """Run the temporal fuel step for the target date; return its grid path and the run."""
+async def resolve(deps) -> tuple[ResolvedRaster, SFMSRunContext]:
+    """Run the temporal fuel step for the target date; return its grid and the run."""
     run = target_date_run(deps)
     return await resolve_temporal_fuel(run), run
 
@@ -142,15 +142,13 @@ async def test_temporal_fuel_step_reuses_matching_raster(mocker: MockerFixture, 
     get_existing = patch_db(mocker, existing=stored_raster(version=2))
     deps.s3_client.object_exists.return_value = True
 
-    path, run = await resolve(deps)
+    fuel, run = await resolve(deps)
 
-    assert path == "temporal/2.tif"
+    assert fuel == ResolvedRaster("temporal/2.tif", reused=True)
     assert deps.tracked_jobs == [SFMSRunLogJobName.TEMPORAL_FUEL]
-    # a reused grid is an FBP input this run didn't write, and its Julian inputs are traced by
-    # archive key, so they survive the live Julian keys being replaced
-    assert run.manifest.input.fuel_raster.temporal == "temporal/2.tif"
-    assert run.manifest.reused.fuel_raster == "temporal/2.tif"
-    assert run.manifest.output.fuel_raster is None
+    # its Julian inputs are traced by archive key, so they survive the live Julian keys being
+    # replaced; the grid itself is traced by the raster graph, as reused
+    assert run.manifest.input.fuel_raster.temporal is None
     assert run.manifest.input.julian_rasters == julian_archive_keys()
     deps.lock.assert_awaited_once_with(deps.session, TARGET_DATE)
     get_existing.assert_awaited_once_with(deps.session, TARGET_DATE, 7, **JULIAN_HASHES)
@@ -181,13 +179,9 @@ async def test_temporal_fuel_step_records_next_version(mocker: MockerFixture, te
     deps = temporal_fuel_deps
     patch_db(mocker, existing=None, latest_version=2)
 
-    path, run = await resolve(deps)
+    fuel, run = await resolve(deps)
 
-    assert path == "temporal/3.tif"
-    # a grid this run built is both an FBP input and the run's output
-    assert run.manifest.input.fuel_raster.temporal == "temporal/3.tif"
-    assert run.manifest.output.fuel_raster == "temporal/3.tif"
-    assert run.manifest.reused.fuel_raster is None
+    assert fuel == ResolvedRaster("temporal/3.tif", reused=False)
     assert run.manifest.input.julian_rasters == julian_archive_keys()
     publish_args = deps.publish.await_args.kwargs
     assert publish_args["base_fuel_key"] == "/vsis3/some bucket/sfms/static/fuel/fbp2026_v1.tif"
@@ -230,14 +224,12 @@ async def test_temporal_fuel_step_rebuilds_unverified_raster(
     patch_db(mocker, existing=stored_raster(version=2), latest_version=2)
     deps.s3_client.get_fuel_raster.side_effect = stored_raster_error
 
-    path, run = await resolve(deps)
+    fuel, _ = await resolve(deps)
 
-    assert path == "temporal/3.tif"
+    # a matching row existed, but its grid couldn't be trusted, so this run built the next version
+    assert fuel == ResolvedRaster("temporal/3.tif", reused=False)
     deps.publish.assert_awaited_once()
     assert deps.session.add.call_args.args[0].version == 3
-    # a matching row existed, but its grid couldn't be trusted, so this run built the next version
-    assert run.manifest.output.fuel_raster == "temporal/3.tif"
-    assert run.manifest.reused.fuel_raster is None
 
 
 @pytest.mark.anyio

@@ -12,6 +12,7 @@ from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
+    S3Key,
     SFMSInterpolatedWeatherParameter,
 )
 
@@ -26,15 +27,18 @@ from wps_sfms.processors.fwi_calculators import (
     FWICalculator,
 )
 from wps_sfms.processors.idw import Interpolator
+from wps_sfms.raster_graph.graph import StepKeys
 from wps_sfms.raster_graph.node import (
     DerivedRaster,
     Node,
     NodeInputs,
+    Produced,
     Raster,
     RasterKeys,
     raster_names,
 )
 from wps_sfms.raster_inputs import FWIInputs
+from wps_sfms.run_context import ResolvedRaster
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_raster, interpolate_weather
 
@@ -104,10 +108,10 @@ class FWIEquation(Node):
             )
         super().check(earlier=earlier, daily_nodes=daily_nodes)
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> Produced:
         if inputs.reset and self.station_reset is not None:
-            return await self.interpolate_from_stations(inputs)
-        return await self.calculate(inputs)
+            return Produced(written=await self.interpolate_from_stations(inputs))
+        return Produced(written=await self.calculate(inputs))
 
     async def calculate(self, inputs: NodeInputs) -> RasterKeys:
         """Calculate the index with its equation, from its inputs."""
@@ -142,7 +146,6 @@ class FWIEquation(Node):
             return fwi_inputs
 
         fwi_inputs = await context.track(self.job_name, _calculate_index)
-        context.manifest.record_raster_output(self.fwi_param, fwi_inputs.output_key)
         return {self.fwi_param: fwi_inputs.output_key}
 
     async def interpolate_from_stations(self, inputs: NodeInputs) -> RasterKeys:
@@ -182,8 +185,12 @@ class Weather(Node):
     def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
         return self.interpolation_jobs
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
-        return await interpolate_weather(inputs.context, inputs.station_weather, inputs.cadence)
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        return Produced(
+            written=await interpolate_weather(
+                inputs.context, inputs.station_weather, inputs.cadence
+            )
+        )
 
 
 class FoliarMoistureContent(Node):
@@ -193,8 +200,12 @@ class FoliarMoistureContent(Node):
     writes = (DerivedRaster.FMC,)
     job_names = (SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,)
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
-        return {DerivedRaster.FMC: await calculate_fmc(inputs.context)}
+    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
+        # FMC depends on the date alone, so it's shared by every run on the date
+        return step_keys.raster_addresser.get_fmc_key(step_keys.target_datetime.date())
+
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        return _produced(DerivedRaster.FMC, await calculate_fmc(inputs.context))
 
 
 class DangerRating(Node):
@@ -204,10 +215,10 @@ class DangerRating(Node):
     writes = (DerivedRaster.DANGER_RATING,)
     job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> Produced:
         key = await interpolate_danger_rating(inputs.context, inputs.station_weather)
         # None when no station has a danger rating, which the step has already reported
-        return {} if key is None else {DerivedRaster.DANGER_RATING: key}
+        return Produced(written={} if key is None else {DerivedRaster.DANGER_RATING: key})
 
 
 class TemporalFuel(Node):
@@ -217,8 +228,12 @@ class TemporalFuel(Node):
     writes = (DerivedRaster.TEMPORAL_FUEL,)
     job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
-        return {DerivedRaster.TEMPORAL_FUEL: await resolve_temporal_fuel(inputs.context)}
+    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
+        # a version of the date's fuel grid is reused, or the next version built
+        return None
+
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        return _produced(DerivedRaster.TEMPORAL_FUEL, await resolve_temporal_fuel(inputs.context))
 
 
 class PrimaryFBP(Node):
@@ -228,15 +243,23 @@ class PrimaryFBP(Node):
     writes = tuple(FBPParameter)
     job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
+    async def produce(self, inputs: NodeInputs) -> Produced:
         wind = (
             SFMSInterpolatedWeatherParameter.WIND_SPEED,
             SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
         )
-        return await calculate_primary_fbp(
+        fbp_keys = await calculate_primary_fbp(
             inputs.context,
             inputs.same_step(DerivedRaster.TEMPORAL_FUEL),
             inputs.same_step(DerivedRaster.FMC),
             {raster: inputs.same_step(raster) for raster in wind},
             {raster: inputs.same_step(raster) for raster in (FWIParameter.FFMC, FWIParameter.BUI)},
         )
+        return Produced(written=fbp_keys)
+
+
+def _produced(raster: Raster, resolved: ResolvedRaster) -> Produced:
+    """A raster a node built, or reused from an earlier run."""
+    if resolved.reused:
+        return Produced(reused={raster: resolved.key})
+    return Produced(written={raster: resolved.key})

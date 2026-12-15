@@ -15,7 +15,7 @@ pytestmark = pytest.mark.usefixtures("some_bucket")
 
 
 @pytest.mark.anyio
-async def test_interpolates_and_records_danger_rating(mocker: MockerFixture, tracked_jobs):
+async def test_interpolates_danger_rating(mocker: MockerFixture, tracked_jobs):
     addresser = MagicMock()
     addresser.get_mask_key.return_value = "/vsis3/some bucket/sfms/static/bc_mask.tif"
     addresser.get_danger_rating_key.return_value = (
@@ -42,7 +42,8 @@ async def test_interpolates_and_records_danger_rating(mocker: MockerFixture, tra
         output_key,
     )
     assert tracked_jobs == [SFMSRunLogJobName.DANGER_RATING_INTERPOLATION]
-    assert run.manifest.output.danger_rating_raster == output_key
+    # the raster graph traces a node's outputs once it's produced them
+    assert run.manifest.output.danger_rating_raster is None
 
 
 @pytest.mark.anyio

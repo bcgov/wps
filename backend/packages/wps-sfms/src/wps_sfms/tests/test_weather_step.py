@@ -6,6 +6,7 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.sfms.cadence import HOURLY_CADENCE
+from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
 
 from wps_sfms.processors.idw import RasterProcessor
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -29,7 +30,7 @@ def stub_weather_addresser(addresser: MagicMock) -> None:
 
 
 @pytest.mark.anyio
-async def test_weather_interpolation_step_records_statics_and_outputs(
+async def test_weather_interpolation_step_records_statics_and_returns_outputs(
     mocker: MockerFixture, tracked_jobs
 ):
     addresser = MagicMock()
@@ -37,7 +38,7 @@ async def test_weather_interpolation_step_records_statics_and_outputs(
     mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
     run = a_run(addresser=addresser)
 
-    await interpolate_weather(run, station_weather())
+    weather_keys = await interpolate_weather(run, station_weather())
 
     assert tracked_jobs == [
         SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
@@ -51,13 +52,15 @@ async def test_weather_interpolation_step_records_statics_and_outputs(
         "dem": "sfms/static/bc_elevation.tif",
         "mask": "sfms/static/bc_mask.tif",
     }
-    assert run.manifest.output.weather == {
+    assert {param.value: key for param, key in weather_keys.items()} == {
         "temperature": "sfms_ng/actual/2025/07/04/temperature_20250704.tif",
         "relative_humidity": "sfms_ng/actual/2025/07/04/relative_humidity_20250704.tif",
         "wind_speed": "sfms_ng/actual/2025/07/04/wind_speed_20250704.tif",
         "wind_direction": "sfms_ng/actual/2025/07/04/wind_direction_20250704.tif",
         "precipitation": "sfms_ng/actual/2025/07/04/precipitation_20250704.tif",
     }
+    # the raster graph traces a node's outputs once it's produced them
+    assert run.manifest.output.weather == {}
 
 
 @pytest.mark.anyio
@@ -67,7 +70,7 @@ async def test_hourly_weather_is_written_to_the_hours_keys(mocker: MockerFixture
     mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
     run = a_run(hour=3, addresser=addresser)
 
-    await interpolate_weather(run, station_weather(), HOURLY_CADENCE)
+    weather_keys = await interpolate_weather(run, station_weather(), HOURLY_CADENCE)
 
     assert tracked_jobs == [
         SFMSRunLogJobName.HOURLY_TEMPERATURE_INTERPOLATION,
@@ -77,7 +80,7 @@ async def test_hourly_weather_is_written_to_the_hours_keys(mocker: MockerFixture
         SFMSRunLogJobName.HOURLY_PRECIPITATION_INTERPOLATION,
     ]
 
-    assert run.manifest.output.weather["temperature"] == (
+    assert weather_keys[SFMSInterpolatedWeatherParameter.TEMP] == (
         "sfms_ng/actual/hourly/2025/07/04/03/temperature_2025070403.tif"
     )
 

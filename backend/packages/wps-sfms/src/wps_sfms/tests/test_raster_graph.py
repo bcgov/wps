@@ -27,10 +27,10 @@ from wps_sfms.raster_graph import (
     SEED_CHECK_STEP,
     DerivedRaster,
     RasterGraph,
-    RasterKeys,
 )
-from wps_sfms.raster_graph.node import Node, NodeInputs
+from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
 from wps_sfms.raster_graph.nodes import FWIEquation, StationReset, Weather
+from wps_sfms.run_context import ResolvedRaster
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import FMC_KEY, WEATHER_KEYS, a_run, station_weather
 
@@ -106,8 +106,8 @@ class Stub(Node):
     def job_names(self):
         return (self.job_name,)
 
-    async def produce(self, inputs: NodeInputs) -> RasterKeys:
-        return {}
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        return Produced()
 
 
 # the graphs
@@ -268,7 +268,9 @@ async def test_a_node_reports_its_missing_seeds_but_not_its_previous_value_on_a_
         datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL, SFMSNGRasterAddresser()
     )
 
-    missing = await DAILY_GRAPH.node("ffmc").missing_seeds(step_keys, s3_client, reset)
+    ffmc = next(p for p in DAILY_GRAPH.walk(step_keys, reset) if p.node.name == "ffmc")
+
+    missing = await ffmc.missing_seeds(s3_client)
 
     assert missing == expected
 
@@ -759,7 +761,9 @@ def daily_steps(mocker: MockerFixture, fwi_processor, tracked_jobs) -> dict[str,
         param: f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif" for param in FBPParameter
     }
     return {
-        "fmc": mocker.patch(f"{module}.calculate_fmc", AsyncMock(return_value=FMC_KEY)),
+        "fmc": mocker.patch(
+            f"{module}.calculate_fmc", AsyncMock(return_value=ResolvedRaster(FMC_KEY, reused=False))
+        ),
         "weather": mocker.patch(
             f"{module}.interpolate_weather", AsyncMock(return_value=WEATHER_KEYS)
         ),
@@ -767,7 +771,8 @@ def daily_steps(mocker: MockerFixture, fwi_processor, tracked_jobs) -> dict[str,
             f"{module}.interpolate_danger_rating", AsyncMock(return_value="danger.tif")
         ),
         "temporal_fuel": mocker.patch(
-            f"{module}.resolve_temporal_fuel", AsyncMock(return_value="fuel/2025-07-04.tif")
+            f"{module}.resolve_temporal_fuel",
+            AsyncMock(return_value=ResolvedRaster("fuel/2025-07-04.tif", reused=False)),
         ),
         "primary_fbp": mocker.patch(
             f"{module}.calculate_primary_fbp", AsyncMock(return_value=fbp_keys)
