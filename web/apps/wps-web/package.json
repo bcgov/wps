@@ -71,7 +71,7 @@
     "clean": "rm -rf build coverage .turbo"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@swc/plugin-emotion": "^20.0.0",
     "@testing-library/dom": "^10.1.0",
     "@testing-library/jest-dom": "^7.0.0",
