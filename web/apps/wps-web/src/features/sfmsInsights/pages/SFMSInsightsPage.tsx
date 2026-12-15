@@ -18,6 +18,7 @@ import type { RasterType } from '@/features/sfmsInsights/components/map/rasterCo
 import SFMSMap from '@/features/sfmsInsights/components/map/SFMSMap'
 import RasterTypeDropdown from '@/features/sfmsInsights/components/RasterTypeDropdown'
 import RunTypeDropdown from '@/features/sfmsInsights/components/RunTypeDropdown'
+import SFMSInsightsSidePanel from '@/features/sfmsInsights/components/SFMSInsightsSidePanel'
 import { SfmsInsightsAboutDataContent } from '@/features/sfmsInsights/components/SfmsInsightsAboutDataContent'
 import {
   fetchSFMSInsightsBounds,
@@ -36,6 +37,7 @@ export const SFMSInsightsPage = () => {
   const [rasterDate, setRasterDate] = useState<DateTime | null>(getDateTimeNowPDT())
   const [snowDate, setSnowDate] = useState<DateTime | null>(null)
   const [showSnow, setShowSnow] = useState<boolean>(true)
+  const [isSidePanelCollapsed, setIsSidePanelCollapsed] = useState<boolean>(false)
   const [minDate, setMinDate] = useState<DateTime>(
     DateTime.fromObject({ day: 1, month: 1, year: getDateTimeNowPDT().year })
   )
@@ -101,7 +103,7 @@ export const SFMSInsightsPage = () => {
   return (
     <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <GeneralHeader isBeta={true} spacing={1} title={SFMS_INSIGHTS_NAME} />
-      <Box
+      {/* <Box
         sx={{
           paddingTop: '0.5em',
           borderBottomWidth: 2,
@@ -166,15 +168,18 @@ export const SFMSInsightsPage = () => {
             />
           </Grid>
         </Grid>
-      </Box>
-      <Box sx={{ flex: 1, position: 'relative' }}>
-        <SFMSMap
-          snowDate={snowDate}
-          rasterDate={rasterDate}
-          rasterType={rasterType}
-          runType={runType}
-          showSnow={showSnow}
-        />
+      </Box> */}
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <SFMSInsightsSidePanel isCollapsed={isSidePanelCollapsed} setIsCollapsed={setIsSidePanelCollapsed} />
+        <Box sx={{ flex: 1, minWidth: 0, position: 'relative' }}>
+          <SFMSMap
+            snowDate={snowDate}
+            rasterDate={rasterDate}
+            rasterType={rasterType}
+            runType={runType}
+            showSnow={showSnow}
+          />
+        </Box>
       </Box>
       <Footer />
     </Box>

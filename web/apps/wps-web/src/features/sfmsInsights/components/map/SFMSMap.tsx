@@ -9,6 +9,7 @@ import {
   getRasterLayer,
   getSnowPMTilesLayer
 } from 'features/sfmsInsights/components/map/layerDefinitions'
+import MapButtons from 'features/sfmsInsights/components/map/MapButtons'
 import RasterLegend from 'features/sfmsInsights/components/map/RasterLegend'
 import RasterTooltip from 'features/sfmsInsights/components/map/RasterTooltip'
 import { RASTER_CONFIG, type RasterType } from 'features/sfmsInsights/components/map/rasterConfig'
@@ -60,6 +61,7 @@ const SFMSMap = ({
   // Initialized to a detached div so the type is non-nullable — React replaces it with the
   // rendered element during commit, which always happens before effects fire.
   const mapRef = useRef<HTMLDivElement>(document.createElement('div'))
+  const containerRef = useRef<HTMLDivElement>(null)
   const handleLoadingChange = useCallback((isLoading: boolean, error?: RasterError) => {
     setIsLoading(isLoading)
     if (error) {
@@ -82,7 +84,7 @@ const SFMSMap = ({
     const mapObject = new OlMap({
       target: mapRef.current,
       layers: [fireCentreLineLayer],
-      controls: defaultControls(),
+      controls: defaultControls({ zoom: false }),
       view: new View({
         zoom: 5,
         center: fromLonLat(CENTER_OF_BC)
@@ -131,7 +133,7 @@ const SFMSMap = ({
   return (
     <ErrorBoundary>
       <MapContext.Provider value={map}>
-        <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
+        <Box ref={containerRef} sx={{ position: 'relative', width: '100%', height: '100%', bgcolor: 'white' }}>
           <Box
             ref={mapRef}
             data-testid={'sfms-map'}
@@ -148,6 +150,7 @@ const SFMSMap = ({
             decimalPlaces={RASTER_CONFIG[rasterType].tooltipDecimalPlaces}
           />
           <RasterLegend rasterType={rasterType} />
+          <MapButtons map={map} fullScreenSourceRef={containerRef} />
           {isLoading && (
             <Box
               sx={{

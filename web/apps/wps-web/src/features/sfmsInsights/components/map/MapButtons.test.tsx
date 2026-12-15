@@ -1,0 +1,79 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { Map as OlMap, View } from 'ol'
+import { FullScreen } from 'ol/control'
+import type { Mock } from 'vitest'
+import MapButtons from './MapButtons'
+
+describe('MapButtons', () => {
+  class ResizeObserver {
+    observe() {
+      // mock no-op
+    }
+    unobserve() {
+      // mock no-op
+    }
+    disconnect() {
+      // mock no-op
+    }
+  }
+  globalThis.ResizeObserver = ResizeObserver
+
+  const renderButtons = () => {
+    const view = new View({ center: [0, 0], zoom: 5 })
+    const animate = vi.spyOn(view, 'animate').mockImplementation(() => undefined)
+    const source = document.createElement('div')
+    const map = new OlMap({ view })
+    const { unmount } = render(<MapButtons map={map} fullScreenSourceRef={{ current: source }} />)
+    return { animate, map, source, unmount }
+  }
+
+  const getFullScreenControls = (map: OlMap) =>
+    map
+      .getControls()
+      .getArray()
+      .filter(control => control instanceof FullScreen)
+
+  // jsdom doesn't implement the Fullscreen API
+  const setFullScreenElement = (element: Element | null) => {
+    Object.defineProperty(document, 'fullscreenElement', { value: element, configurable: true })
+    fireEvent(document, new Event('fullscreenchange'))
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true })
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true })
+    HTMLElement.prototype.requestFullscreen = vi.fn()
+    document.exitFullscreen = vi.fn()
+  })
+
+  it('should display the source element full screen and exit again', () => {
+    const { source } = renderButtons()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    expect(HTMLElement.prototype.requestFullscreen).toHaveBeenCalledTimes(1)
+    expect((HTMLElement.prototype.requestFullscreen as Mock).mock.contexts[0]).toBe(source)
+
+    setFullScreenElement(source)
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
+    expect(document.exitFullscreen).toHaveBeenCalledTimes(1)
+
+    setFullScreenElement(null)
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()
+  })
+
+  it('should remove the full screen control from the map on unmount', () => {
+    const { map, unmount } = renderButtons()
+    expect(getFullScreenControls(map)).toHaveLength(1)
+    unmount()
+    expect(getFullScreenControls(map)).toHaveLength(0)
+  })
+
+  it.each([
+    ['Zoom in', 6],
+    ['Zoom out', 4]
+  ])('should change the zoom level with %s', (name, zoom) => {
+    const { animate } = renderButtons()
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(animate).toHaveBeenCalledWith(expect.objectContaining({ zoom }))
+  })
+})

@@ -543,4 +543,16 @@ describe('SFMSInsightsPage', () => {
     const dropdown = screen.getByTestId('raster-type-dropdown')
     expect(dropdown).toHaveAttribute('data-raster-data-available', 'true')
   })
+
+  it('should collapse and expand the side panel while keeping the map', async () => {
+    renderWithStore()
+    await waitForPageLoad()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide panel' }))
+    expect(screen.getByRole('button', { name: 'Show panel' })).toBeInTheDocument()
+    expect(screen.getByTestId('sfms-map')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show panel' }))
+    expect(screen.getByRole('button', { name: 'Hide panel' })).toBeInTheDocument()
+  })
 })
