@@ -5,6 +5,7 @@ import logging
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.raster_addresser import (
+    FBPParameter,
     FWIParameter,
     GDALPath,
     S3Key,
@@ -23,19 +24,20 @@ logger = logging.getLogger(__name__)
 
 async def calculate_primary_fbp(
     context: SFMSRunContext,
-    temporal_fuel_path: GDALPath,
+    temporal_fuel_key: S3Key,
     fmc_key: S3Key,
     weather_keys: WeatherKeys,
     fwi_keys: FWIKeys,
-) -> None:
+) -> dict[FBPParameter, S3Key]:
     """
     Calculate the same-day primary FBP products on the date's temporal fuel raster.
 
     :param context: The run's context
-    :param temporal_fuel_path: The date's temporal fuel raster
+    :param temporal_fuel_key: The date's temporal fuel raster
     :param fmc_key: The run's FMC raster
     :param weather_keys: The run's weather rasters, of which it reads wind speed and direction
     :param fwi_keys: The run's index rasters, of which it reads FFMC and BUI
+    :return: Key of each FBP raster
     """
     raster_addresser = context.raster_addresser
     slope_key = raster_addresser.get_slope_key()
@@ -52,7 +54,7 @@ async def calculate_primary_fbp(
         inputs = raster_addresser.get_primary_fire_behaviour_inputs(
             context.datetime_to_process,
             context.run_type,
-            fuel_key=temporal_fuel_path,
+            fuel_key=raster_addresser.gdal_path(temporal_fuel_key),
             percent_conifer_key=percent_conifer_path,
             grass_curing_key=raster_addresser.gdal_path(grass_curing_key),
             ffmc_key=raster_addresser.gdal_path(fwi_keys[FWIParameter.FFMC]),
@@ -75,6 +77,7 @@ async def calculate_primary_fbp(
     inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
     for parameter, output_key in inputs.output_keys.items():
         context.manifest.record_raster_output(parameter, output_key)
+    return dict(inputs.output_keys)
 
 
 async def _resolve_percent_conifer_path(

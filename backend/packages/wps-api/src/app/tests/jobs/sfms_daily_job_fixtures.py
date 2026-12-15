@@ -129,6 +129,7 @@ def make_mock_daily_sfms_dependencies(
     # the manifest names its key and strips GDAL prefixes with the run's addresser
     real_addresser = SFMSNGRasterAddresser()
     addresser.s3_key.side_effect = real_addresser.s3_key
+    addresser.get_raster_key.side_effect = real_addresser.get_raster_key
     addresser.get_run_manifest_key.side_effect = real_addresser.get_run_manifest_key
 
     fmc_inputs = MagicMock()
@@ -170,7 +171,7 @@ def make_mock_daily_sfms_dependencies(
     interpolation_processor.process = AsyncMock(return_value="precipitation.tif")
     # the weather step interpolates precipitation, the FWI step Monday FFMC, DMC and DC
     mocker.patch("wps_sfms.weather_step.Interpolator", return_value=interpolation_processor)
-    mocker.patch("wps_sfms.fwi_graph.Interpolator", return_value=interpolation_processor)
+    mocker.patch("wps_sfms.raster_graph.Interpolator", return_value=interpolation_processor)
 
     danger_rating_processor = MagicMock(spec=DangerRatingInterpolator)
     danger_rating_processor.process = AsyncMock(return_value="danger_rating.tif")
@@ -181,7 +182,7 @@ def make_mock_daily_sfms_dependencies(
 
     fwi_processor = MagicMock(spec=FWIProcessor)
     fwi_processor.calculate_index = AsyncMock(return_value=None)
-    mocker.patch("wps_sfms.fwi_graph.FWIProcessor", return_value=fwi_processor)
+    mocker.patch("wps_sfms.raster_graph.FWIProcessor", return_value=fwi_processor)
 
     primary_fbp_processor = MagicMock(spec=PrimaryFireBehaviourProcessor)
     primary_fbp_processor.process = AsyncMock(return_value=None)

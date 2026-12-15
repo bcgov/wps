@@ -356,10 +356,10 @@ class TestRunSfmsDailyActuals:
         assert payload["reused"] == {"fuel_raster": "temporal/2024-07-04.tif"}
 
     @pytest.mark.anyio
-    async def test_skips_fwi_fuel_and_fbp_when_seeds_are_missing(
+    async def test_skips_fwi_and_fbp_when_seeds_are_missing(
         self, mock_dependencies: MockDailySFMSDeps
     ):
-        """A run without previous-day seeds stops after weather, and its manifest says so."""
+        """A run without previous-day seeds skips FWI and FBP, and its manifest says so."""
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
         mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
 
@@ -374,12 +374,12 @@ class TestRunSfmsDailyActuals:
         )
         assert payload["output"]["fwi"] == {}
         assert payload["output"]["fbp"] == {}
-        assert "fuel_raster" not in payload["output"]
         assert payload["input"]["seed_rasters"] == {}
         assert payload["status"] == "failed"
         assert payload["failed_step"] == "fwi_seed_check"
         mock_dependencies.fwi_processor.calculate_index.assert_not_called()
-        mock_dependencies.find_temporal_fuel.assert_not_awaited()
+        # temporal fuel has no inputs, so it's still resolved
+        mock_dependencies.find_temporal_fuel.assert_awaited_once()
         mock_dependencies.primary_fbp_processor.process.assert_not_called()
 
 

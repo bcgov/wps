@@ -13,14 +13,9 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.danger_rating_step import interpolate_danger_rating
-from wps_sfms.fbp_step import calculate_primary_fbp
-from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
+from wps_sfms.raster_graph import DAILY_GRAPH
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
-from wps_sfms.weather_step import interpolate_weather
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -102,33 +97,25 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             station_codes=station_codes,
         )
         try:
-            fmc_key = await calculate_fmc(ctx)
-            weather_keys = await interpolate_weather(ctx, sfms_actuals)
-            await interpolate_danger_rating(ctx, sfms_actuals)
-            reset = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
-            fwi_keys = await DAILY_FWI_GRAPH.execute(
-                ctx, weather_keys, reset_observations=sfms_actuals if reset else None
+            result = await DAILY_GRAPH.execute(
+                ctx,
+                sfms_actuals,
+                reset=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
             )
-            # None when the run had no previous-day seeds to calculate FWI from
-            if fwi_keys is not None:
-                temporal_fuel_path = await resolve_temporal_fuel(ctx)
-                await calculate_primary_fbp(
-                    ctx, temporal_fuel_path, fmc_key, weather_keys, fwi_keys
-                )
             await ctx.write_manifest()
         except Exception as error:
             await ctx.write_manifest(error, step="daily_actuals")
             raise
 
-    if fwi_keys is None:
+    if result.missing_seeds:
         logger.info(
-            "SFMS daily actuals completed for %s. "
-            "FWI and FBP skipped because seeds are unavailable",
+            "SFMS daily actuals completed for %s. %s skipped because seeds are unavailable",
             target_date.date(),
+            ", ".join(result.skipped),
         )
     else:
         logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
-    return fwi_keys is not None
+    return not result.missing_seeds
 
 
 def main():

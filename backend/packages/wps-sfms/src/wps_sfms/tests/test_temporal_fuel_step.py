@@ -144,7 +144,7 @@ async def test_temporal_fuel_step_reuses_matching_raster(mocker: MockerFixture, 
 
     path, run = await resolve(deps)
 
-    assert path == "/vsis3/some bucket/temporal/2.tif"
+    assert path == "temporal/2.tif"
     assert deps.tracked_jobs == [SFMSRunLogJobName.TEMPORAL_FUEL]
     # a reused grid is an FBP input this run didn't write, and its Julian inputs are traced by
     # archive key, so they survive the live Julian keys being replaced
@@ -183,7 +183,7 @@ async def test_temporal_fuel_step_records_next_version(mocker: MockerFixture, te
 
     path, run = await resolve(deps)
 
-    assert path == "/vsis3/some bucket/temporal/3.tif"
+    assert path == "temporal/3.tif"
     # a grid this run built is both an FBP input and the run's output
     assert run.manifest.input.fuel_raster.temporal == "temporal/3.tif"
     assert run.manifest.output.fuel_raster == "temporal/3.tif"
@@ -232,7 +232,7 @@ async def test_temporal_fuel_step_rebuilds_unverified_raster(
 
     path, run = await resolve(deps)
 
-    assert path == "/vsis3/some bucket/temporal/3.tif"
+    assert path == "temporal/3.tif"
     deps.publish.assert_awaited_once()
     assert deps.session.add.call_args.args[0].version == 3
     # a matching row existed, but its grid couldn't be trusted, so this run built the next version

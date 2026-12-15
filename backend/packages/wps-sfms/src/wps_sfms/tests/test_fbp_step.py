@@ -93,7 +93,7 @@ async def test_primary_fbp_step_runs_one_tracked_primary_calculation(
     )
     run = a_run(addresser=addresser, s3_client=s3_client)
 
-    await calculate_primary_fbp(run, "/vsis3/some bucket/fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
+    await calculate_primary_fbp(run, "fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
 
     resolve_percent_conifer.assert_awaited_once_with(2025, addresser, s3_client)
     archive_grass_curing.assert_awaited_once_with(s3_client, addresser)
@@ -153,9 +153,7 @@ async def test_primary_fbp_step_records_its_inputs_but_no_outputs_when_it_fails(
     run = a_run(addresser=addresser)
 
     with pytest.raises(RuntimeError, match="fbp failed"):
-        await calculate_primary_fbp(
-            run, "/vsis3/some bucket/fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS
-        )
+        await calculate_primary_fbp(run, "fuel.tif", FMC_KEY, WEATHER_KEYS, FWI_KEYS)
 
     assert run.manifest.failed_step == SFMSRunLogJobName.PRIMARY_FBP_CALCULATION.value
     assert run.manifest.input.static_rasters == {
