@@ -88,14 +88,13 @@ class FourPanelChartRunner:
             await f.seek(0)
 
             # Create the xarray.Dataset and load it. load() must be called before unlinking the tmp file.
-            ds = xr.open_dataset(
+            with xr.open_dataset(
                 f.name,
                 engine="cfgrib",
                 backend_kwargs={"indexpath": ""},
-            )
-            # Clip before load() so only the panel area is read into memory.
-            ds = clip_to_bounds(ds, bounds)
-            ds = ds.load()
+            ) as full_ds:
+                # Clip before load() so only the panel area is read into memory.
+                ds = clip_to_bounds(full_ds, bounds).load()
 
             return ds
 

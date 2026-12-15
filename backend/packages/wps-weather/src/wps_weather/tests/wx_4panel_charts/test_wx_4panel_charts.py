@@ -234,11 +234,13 @@ class TestOpenDatasetS3:
             mock_aiofiles.tempfile.NamedTemporaryFile.return_value = temp_file
             result = await runner._open_dataset_s3("some/key", bounds)
 
-        opened = mock_xr.open_dataset.return_value
+        open_cm = mock_xr.open_dataset.return_value  # used as `with ... as full_ds`
+        opened = open_cm.__enter__.return_value
         clipped = mock_clip.return_value
         mock_clip.assert_called_once_with(opened, bounds)
         opened.load.assert_not_called()  # the full dataset is never loaded
         clipped.load.assert_called_once()
+        open_cm.__exit__.assert_called_once()  # the opened file is closed
         assert result is clipped.load.return_value
 
 
