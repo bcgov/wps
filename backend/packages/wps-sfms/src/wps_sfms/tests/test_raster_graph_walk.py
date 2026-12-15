@@ -7,7 +7,7 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from wps_sfms.raster_graph import DAILY_GRAPH, HOURLY_GRAPH, DerivedRaster
-from wps_sfms.raster_graph_walk import describe, execute, trace, walk
+from wps_sfms.raster_graph.walk import describe, execute, trace, walk
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import station_weather
 from wps_sfms.tests.test_raster_graph import (  # noqa: F401 - fixtures

@@ -26,14 +26,11 @@ from wps_sfms.raster_graph import (
     HOURLY_GRAPH,
     SEED_CHECK_STEP,
     DerivedRaster,
-    FWIEquation,
-    Node,
-    NodeInputs,
     RasterGraph,
     RasterKeys,
-    StationReset,
-    Weather,
 )
+from wps_sfms.raster_graph.node import Node, NodeInputs
+from wps_sfms.raster_graph.nodes import FWIEquation, StationReset, Weather
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import FMC_KEY, WEATHER_KEYS, a_run, station_weather
 
@@ -195,7 +192,7 @@ def test_the_nodes_with_no_inputs_are_made_from_stations_and_static_rasters(node
 )
 def test_an_equations_inputs_are_its_calculators(equation, message):
     with pytest.raises(ValueError, match=message):
-        equation.check_inputs()
+        equation.check()
 
 
 def test_an_input_is_a_raster_its_node_writes():
@@ -224,19 +221,19 @@ def test_a_node_can_only_read_its_own_previous_value():
     )
 
     with pytest.raises(ValueError, match="isi can only read its own previous value, not ffmc"):
-        node.check_inputs()
+        node.check()
 
 
 def test_a_node_reading_its_previous_value_needs_a_station_reset():
     with pytest.raises(ValueError, match="ffmc reads its previous value but has no station reset"):
-        ffmc(station_reset=None).check_inputs()
+        ffmc(station_reset=None).check()
 
 
 def test_only_a_node_reading_its_previous_value_has_a_station_reset():
     node = isi(station_reset=StationReset(SFMSRunLogJobName.DMC_INTERPOLATION, build_ffmc_field))
 
     with pytest.raises(ValueError, match="isi has a station reset but doesn't read its previous"):
-        node.check_inputs()
+        node.check()
 
 
 def test_a_graph_checks_each_nodes_inputs():
@@ -524,13 +521,13 @@ def stub_addresser(addresser: MagicMock) -> None:
 def fwi_processor(mocker: MockerFixture) -> MagicMock:
     processor = MagicMock()
     processor.calculate_index = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.FWIProcessor", return_value=processor)
+    mocker.patch("wps_sfms.raster_graph.nodes.FWIProcessor", return_value=processor)
     return processor
 
 
 @pytest.fixture
 def interpolator(mocker: MockerFixture) -> MagicMock:
-    interpolator = mocker.patch("wps_sfms.raster_graph.Interpolator").return_value
+    interpolator = mocker.patch("wps_sfms.raster_graph.nodes.Interpolator").return_value
     interpolator.process = AsyncMock()
     return interpolator
 
@@ -757,7 +754,7 @@ async def test_an_hourly_reset_still_resets_ffmc_when_the_daily_bui_is_missing(
 @pytest.fixture
 def daily_steps(mocker: MockerFixture, fwi_processor, tracked_jobs) -> dict[str, AsyncMock]:
     """Every daily node's step, stubbed to write the keys a real one would."""
-    module = "wps_sfms.raster_graph"
+    module = "wps_sfms.raster_graph.nodes"
     fbp_keys = {
         param: f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif" for param in FBPParameter
     }

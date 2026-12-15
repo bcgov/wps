@@ -18,16 +18,8 @@ from dataclasses import dataclass
 from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import S3Key
 
-from wps_sfms.raster_graph import (
-    DerivedRaster,
-    GraphResult,
-    Node,
-    Raster,
-    RasterGraph,
-    RasterKeys,
-    StepKeys,
-    StepRun,
-)
+from wps_sfms.raster_graph.graph import GraphResult, RasterGraph, StepKeys
+from wps_sfms.raster_graph.node import DerivedRaster, Node, Raster, RasterKeys, StepRun
 from wps_sfms.run_context import SFMSRunContext
 
 PlannedKeys = Mapping[Raster, S3Key | None]

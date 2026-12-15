@@ -359,13 +359,13 @@ async def test_an_hour_uploads_a_manifest_tracing_its_seeds_and_outputs(
     mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
     mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
     mocker.patch(
-        "wps_sfms.raster_graph.interpolate_weather",
+        "wps_sfms.raster_graph.nodes.interpolate_weather",
         new_callable=AsyncMock,
         return_value=WEATHER_KEYS,
     )
     fwi_processor = MagicMock()
     fwi_processor.calculate_index = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.FWIProcessor", return_value=fwi_processor)
+    mocker.patch("wps_sfms.raster_graph.nodes.FWIProcessor", return_value=fwi_processor)
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(return_value=True)
     s3_client.put_object = AsyncMock()
@@ -413,16 +413,16 @@ async def test_an_hour_missing_its_daily_bui_still_calculates_all_but_fwi(
     mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
     mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
     interpolate_weather = mocker.patch(
-        "wps_sfms.raster_graph.interpolate_weather",
+        "wps_sfms.raster_graph.nodes.interpolate_weather",
         new_callable=AsyncMock,
         return_value=WEATHER_KEYS,
     )
     fwi_processor = MagicMock()
     fwi_processor.calculate_index = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.FWIProcessor", return_value=fwi_processor)
+    mocker.patch("wps_sfms.raster_graph.nodes.FWIProcessor", return_value=fwi_processor)
     interpolator = MagicMock()
     interpolator.process = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.Interpolator", return_value=interpolator)
+    mocker.patch("wps_sfms.raster_graph.nodes.Interpolator", return_value=interpolator)
     daily_bui = "sfms_ng/actual/2025/07/04/bui_20250704.tif"
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: daily_bui not in keys)
