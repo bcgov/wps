@@ -35,7 +35,7 @@
     "@wps/types": "workspace:*",
     "@wps/ui": "workspace:*",
     "@wps/utils": "workspace:*",
-    "axios": "1.21.1",
+    "axios": "1.22.0",
     "date-fns": "^4.0.0",
     "filefy": "^0.1.11",
     "jsdom": "^31.0.0",
