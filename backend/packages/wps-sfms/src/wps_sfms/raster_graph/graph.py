@@ -21,7 +21,7 @@ from wps_sfms.raster_graph.node import (
     PlannedNode,
     Raster,
     RasterKeys,
-    StepRun,
+    StepContext,
 )
 from wps_sfms.raster_graph.trace import trace_node
 from wps_sfms.run_context import SFMSRunContext
@@ -261,7 +261,7 @@ class RasterGraph:
             aren't run, e.g. an hour's weather from an earlier run
         :return: The step's outputs, and what was skipped
         """
-        step = StepRun(
+        step = StepContext(
             context, self.cadence, StepKeys.for_run(self, context), station_weather, reset
         )
         outputs: dict[Raster, S3Key] = dict(provided or {})

@@ -9,14 +9,14 @@ from wps_sfms.raster_graph.node import (
     DerivedRaster,
     NodeResult,
     PlannedNode,
-    StepRun,
+    StepContext,
 )
 
 # the manifest step missing seeds are recorded under; the name dates from when only FWI had seeds
 SEED_CHECK_STEP = "fwi_seed_check"
 
 
-def trace_node(step: StepRun, planned: PlannedNode, result: NodeResult) -> None:
+def trace_node(step: StepContext, planned: PlannedNode, result: NodeResult) -> None:
     """
     Record a node's run in the run's manifest: the seeds it read and the rasters it wrote or
     reused, or, when it was skipped for missing seeds, those seeds as the run's failure.
@@ -25,11 +25,11 @@ def trace_node(step: StepRun, planned: PlannedNode, result: NodeResult) -> None:
     :param planned: The node, with the keys the graph's walk planned for it
     :param result: What running it produced, or why it was skipped
     """
-    manifest = step.context.manifest
+    manifest = step.run_context.manifest
     if result.missing_seeds:
         message = (
             f"Missing {step.keys.seed_run_type.value} seed rasters for {planned.node.name} in the "
-            f"{step.cadence.name} run at {step.context.datetime_to_process.isoformat()}: "
+            f"{step.cadence.name} run at {step.run_context.datetime_to_process.isoformat()}: "
             f"{', '.join(result.missing_seeds)}"
         )
         # the first failure is kept, so a node that failed earlier stays the run's failed step

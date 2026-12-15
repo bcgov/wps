@@ -51,7 +51,8 @@ def raster_names(rasters: Iterable[Raster]) -> str:
 class NodeInputs:
     """What a node is produced from: the S3 keys of its inputs, by the step they're from."""
 
-    context: SFMSRunContext
+    run_context: SFMSRunContext
+    """The run the step is part of, which tracks the node's jobs and records them."""
     cadence: Cadence
     station_weather: Sequence[SFMSStationWeather]
     """The step's station observations."""
@@ -92,11 +93,11 @@ class NodeInputs:
 
 
 @dataclass(frozen=True)
-class StepRun:
-    """The step of a run a graph is calculating, which each of its nodes runs in."""
+class StepContext:
+    """What every node of a step shares while a run calculates it."""
 
-    context: SFMSRunContext
-    """The run, which tracks each node's jobs and records them in the run's manifest."""
+    run_context: SFMSRunContext
+    """The run the step is part of, which tracks each node's jobs and records them."""
     cadence: Cadence
     keys: "StepKeys"
     """The S3 keys of the step's seeds and outputs."""
@@ -294,7 +295,7 @@ class PlannedNode:
             if not await s3_client.all_objects_exist(key)
         ]
 
-    async def run(self, step: StepRun, produced: RasterKeys) -> NodeResult:
+    async def run(self, step: StepContext, produced: RasterKeys) -> NodeResult:
         """
         Produce the node from its planned keys if its inputs exist, or skip it.
 
@@ -308,13 +309,13 @@ class PlannedNode:
             logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
             return NodeResult(unproduced_inputs=tuple(unproduced))
 
-        missing_seeds = await self.missing_seeds(step.context.s3_client)
+        missing_seeds = await self.missing_seeds(step.run_context.s3_client)
         if missing_seeds:
             logger.warning("Skipping %s: missing seeds %s", node.name, ", ".join(missing_seeds))
             return NodeResult(missing_seeds=tuple(missing_seeds))
 
         inputs = NodeInputs(
-            step.context,
+            step.run_context,
             step.cadence,
             step.station_weather,
             step.reset,

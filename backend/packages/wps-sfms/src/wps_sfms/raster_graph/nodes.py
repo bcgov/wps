@@ -115,7 +115,7 @@ class FWIEquation(Node):
 
     async def calculate(self, inputs: NodeInputs) -> RasterKeys:
         """Calculate the index with its equation, from its inputs."""
-        context = inputs.context
+        context = inputs.run_context
         weather_keys = {
             raster: inputs.same_step(raster)
             for raster in self.same_step_rasters
@@ -150,7 +150,7 @@ class FWIEquation(Node):
 
     async def interpolate_from_stations(self, inputs: NodeInputs) -> RasterKeys:
         """Interpolate the index from the step's station observations, instead of calculating it."""
-        context = inputs.context
+        context = inputs.run_context
         logger.info(
             "Interpolating %s %s from station observations for %s",
             inputs.cadence.name,
@@ -188,7 +188,7 @@ class Weather(Node):
     async def produce(self, inputs: NodeInputs) -> Produced:
         return Produced(
             written=await interpolate_weather(
-                inputs.context, inputs.station_weather, inputs.cadence
+                inputs.run_context, inputs.station_weather, inputs.cadence
             )
         )
 
@@ -205,7 +205,7 @@ class FoliarMoistureContent(Node):
         return step_keys.raster_addresser.get_fmc_key(step_keys.target_datetime.date())
 
     async def produce(self, inputs: NodeInputs) -> Produced:
-        return _produced(DerivedRaster.FMC, await calculate_fmc(inputs.context))
+        return _produced(DerivedRaster.FMC, await calculate_fmc(inputs.run_context))
 
 
 class DangerRating(Node):
@@ -216,7 +216,7 @@ class DangerRating(Node):
     job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
 
     async def produce(self, inputs: NodeInputs) -> Produced:
-        key = await interpolate_danger_rating(inputs.context, inputs.station_weather)
+        key = await interpolate_danger_rating(inputs.run_context, inputs.station_weather)
         # None when no station has a danger rating, which the step has already reported
         return Produced(written={} if key is None else {DerivedRaster.DANGER_RATING: key})
 
@@ -233,7 +233,9 @@ class TemporalFuel(Node):
         return None
 
     async def produce(self, inputs: NodeInputs) -> Produced:
-        return _produced(DerivedRaster.TEMPORAL_FUEL, await resolve_temporal_fuel(inputs.context))
+        return _produced(
+            DerivedRaster.TEMPORAL_FUEL, await resolve_temporal_fuel(inputs.run_context)
+        )
 
 
 class PrimaryFBP(Node):
@@ -249,7 +251,7 @@ class PrimaryFBP(Node):
             SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
         )
         fbp_keys = await calculate_primary_fbp(
-            inputs.context,
+            inputs.run_context,
             inputs.same_step(DerivedRaster.TEMPORAL_FUEL),
             inputs.same_step(DerivedRaster.FMC),
             {raster: inputs.same_step(raster) for raster in wind},

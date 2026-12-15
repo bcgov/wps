@@ -7,7 +7,7 @@ from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
 from wps_sfms.raster_graph import DAILY_GRAPH, SEED_CHECK_STEP, DerivedRaster, StepKeys
-from wps_sfms.raster_graph.node import NodeResult, PlannedNode, Produced, StepRun
+from wps_sfms.raster_graph.node import NodeResult, PlannedNode, Produced, StepContext
 from wps_sfms.raster_graph.trace import trace_node
 from wps_sfms.run_manifest import SFMSRunManifest
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -18,17 +18,17 @@ FUEL_KEY = "sfms_ng/fuel/temporal/2025/07/04/2/fuel2025_07_04_2.tif"
 YESTERDAYS_FFMC = "sfms_ng/actual/2025/07/03/ffmc_20250703.tif"
 
 
-def a_step() -> StepRun:
+def a_step() -> StepContext:
     run = a_run(addresser=MagicMock(wraps=SFMSNGRasterAddresser()))
-    return StepRun(run, DAILY_CADENCE, StepKeys.for_run(DAILY_GRAPH, run), (), reset=False)
+    return StepContext(run, DAILY_CADENCE, StepKeys.for_run(DAILY_GRAPH, run), (), reset=False)
 
 
-def planned(step: StepRun, name: str) -> PlannedNode:
+def planned(step: StepContext, name: str) -> PlannedNode:
     return next(p for p in DAILY_GRAPH.walk(step.keys) if p.node.name == name)
 
 
-def manifest(step: StepRun) -> SFMSRunManifest:
-    return step.context.manifest
+def manifest(step: StepContext) -> SFMSRunManifest:
+    return step.run_context.manifest
 
 
 def test_a_node_that_ran_traces_its_seeds_and_outputs():
