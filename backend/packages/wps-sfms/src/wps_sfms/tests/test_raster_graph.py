@@ -241,7 +241,7 @@ def test_a_graph_checks_each_nodes_inputs():
         RasterGraph(DAILY_CADENCE, (HOURLY_WEATHER, ffmc(station_reset=None)))
 
 
-# a node checks its inputs exist
+# a node finds the same step inputs no earlier node produced
 
 
 def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
@@ -535,7 +535,8 @@ def interpolator(mocker: MockerFixture) -> MagicMock:
 
 
 def a_graph_run(*, exists=True, **kwargs):
-    """A run with a stubbed addresser, whose S3 client says every key exists, or as ``exists``."""
+    """A run with a stubbed addresser. Its S3 client says every key exists, unless ``exists``
+    says otherwise."""
     addresser = MagicMock()
     stub_addresser(addresser)
     s3_client = MagicMock()
@@ -560,7 +561,7 @@ async def test_daily_fwi_records_seed_rasters_and_outputs(fwi_processor, tracked
 
     assert result.outputs_of(FWIParameter) == {param: today(param) for param in FWIParameter}
     assert result.missing_seeds == ()
-    # ISI reads the same-day FFMC the step just calculated, not a seed
+    # ISI reads the FFMC this step just calculated, so it isn't a seed
     assert index_keys_read(fwi_processor)[3] == {FFMC: GDAL + today(FFMC)}
     assert run.manifest.input.seed_rasters == {
         "ffmc": "sfms_ng/actual/2025/07/03/ffmc_20250703.tif",
@@ -617,7 +618,7 @@ async def test_daily_fwi_is_skipped_when_seeds_are_missing(fwi_processor):
 async def test_a_daily_reset_derives_isi_bui_and_fwi_from_the_interpolated_codes(
     fwi_processor, interpolator, tracked_jobs
 ):
-    # no seed is read on a reset, so their absence doesn't matter
+    # a reset reads no seeds, so it doesn't matter that they're missing
     run = a_graph_run(exists=False)
 
     result = await DAILY_FWI.execute(run, station_weather(), reset=True, provided=WEATHER_KEYS)
@@ -721,7 +722,7 @@ async def test_an_hourly_reset_resets_ffmc_from_stations_and_reads_the_daily_bui
         SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
         SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
     ]
-    # only the daily BUI is a seed: FFMC comes from the stations, not the previous hour
+    # FFMC is reset from the stations, so the daily BUI is the only seed
     daily_bui = "sfms_ng/actual/2025/07/03/bui_20250703.tif"
     assert run.manifest.input.seed_rasters == {"bui": daily_bui}
     assert index_keys_read(fwi_processor) == [

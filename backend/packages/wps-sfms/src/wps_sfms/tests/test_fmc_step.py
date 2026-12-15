@@ -68,7 +68,7 @@ async def test_fmc_step_calculates_a_raster_from_its_static_inputs(
     fmc = await calculate_fmc(run)
 
     assert fmc == ResolvedRaster("sfms_ng/fmc/fmc_20250704.tif", reused=False)
-    # the calculation read the static inputs; the raster itself is traced by the raster graph
+    # the calculation read the static inputs, and the raster graph traces the raster itself
     assert run.manifest.input.static_rasters == {
         "elevation": "sfms_ng/static/bc_elevation.tif",
         "latitude": "sfms_ng/static/latitude.tif",

@@ -146,8 +146,8 @@ async def test_temporal_fuel_step_reuses_matching_raster(mocker: MockerFixture, 
 
     assert fuel == ResolvedRaster("temporal/2.tif", reused=True)
     assert deps.tracked_jobs == [SFMSRunLogJobName.TEMPORAL_FUEL]
-    # its Julian inputs are traced by archive key, so they survive the live Julian keys being
-    # replaced; the grid itself is traced by the raster graph, as reused
+    # Julian inputs are traced by archive key, so they survive the live Julian keys being
+    # replaced. The raster graph traces the reused grid itself.
     assert run.manifest.input.fuel_raster.temporal is None
     assert run.manifest.input.julian_rasters == julian_archive_keys()
     deps.lock.assert_awaited_once_with(deps.session, TARGET_DATE)
