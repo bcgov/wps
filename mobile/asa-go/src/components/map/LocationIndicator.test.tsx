@@ -34,7 +34,11 @@ describe('UserLocationIndicator', () => {
       altitude: null,
       altitudeAccuracy: null,
       heading: null,
-      speed: null
+      speed: null,
+      course: null,
+      trueHeading: null,
+      magneticHeading: null,
+      headingAccuracy: null
     },
     timestamp: Date.now()
   }
