@@ -19,7 +19,9 @@ from shapely.geometry import LineString
 # the edge of the panel.
 CLIP_BUFFER_DEG = 2.0
 
-# Points sampled along each side of the panel border when tracing it back to lon/lat.
+# Points sampled along each side of the panel. Only sampling corners would miss the
+# higher latitudes along the top edge. 100 per side was enough for every extent tested;
+# 200 leaves a margin.
 BORDER_POINTS_PER_SIDE = 200
 
 
