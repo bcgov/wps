@@ -12,8 +12,8 @@ from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
-    SFMSInterpolatedWeatherParameter,
 )
+from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter as WeatherParameter
 
 from wps_sfms.interpolation.field import build_ffmc_field
 from wps_sfms.processors.fwi_calculators import (
@@ -34,20 +34,6 @@ from wps_sfms.run_context import ResolvedRaster
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import FMC_KEY, WEATHER_KEYS, a_run, station_weather
 
-FFMC, DMC, DC, ISI, BUI, FWI = (
-    FWIParameter.FFMC,
-    FWIParameter.DMC,
-    FWIParameter.DC,
-    FWIParameter.ISI,
-    FWIParameter.BUI,
-    FWIParameter.FWI,
-)
-TEMP, RH, WIND_SPEED, PRECIP = (
-    SFMSInterpolatedWeatherParameter.TEMP,
-    SFMSInterpolatedWeatherParameter.RH,
-    SFMSInterpolatedWeatherParameter.WIND_SPEED,
-    SFMSInterpolatedWeatherParameter.PRECIP,
-)
 FFMC_RESET = StationReset(SFMSRunLogJobName.FFMC_INTERPOLATION, build_ffmc_field)
 HOURLY_WEATHER = Weather(interpolation_jobs=HOURLY_GRAPH.node("weather").job_names)
 
@@ -55,8 +41,13 @@ HOURLY_WEATHER = Weather(interpolation_jobs=HOURLY_GRAPH.node("weather").job_nam
 def ffmc(**overrides) -> FWIEquation:
     """FFMC from ``HOURLY_WEATHER``, as the daily graph defines it, with any argument replaced."""
     arguments = {
-        "previous_step_inputs": (FFMC,),
-        "same_step_inputs": HOURLY_WEATHER.outputs(TEMP, RH, WIND_SPEED, PRECIP),
+        "previous_step_inputs": (FWIParameter.FFMC,),
+        "same_step_inputs": HOURLY_WEATHER.outputs(
+            WeatherParameter.TEMP,
+            WeatherParameter.RH,
+            WeatherParameter.WIND_SPEED,
+            WeatherParameter.PRECIP,
+        ),
         "station_reset": FFMC_RESET,
     } | overrides
     return FWIEquation(
@@ -70,7 +61,10 @@ FFMC_NODE = ffmc()
 def isi(**overrides) -> FWIEquation:
     """ISI from ``FFMC_NODE`` and ``HOURLY_WEATHER``, with any argument replaced."""
     arguments = {
-        "same_step_inputs": (*FFMC_NODE.outputs(FFMC), *HOURLY_WEATHER.outputs(WIND_SPEED))
+        "same_step_inputs": (
+            *FFMC_NODE.outputs(FWIParameter.FFMC),
+            *HOURLY_WEATHER.outputs(WeatherParameter.WIND_SPEED),
+        )
     } | overrides
     return FWIEquation(
         calculator=ISICalculator(), job_name=SFMSRunLogJobName.ISI_CALCULATION, **arguments
@@ -81,8 +75,8 @@ def hourly_fwi(isi_node: FWIEquation) -> FWIEquation:
     return FWIEquation(
         calculator=FWIFinalCalculator(),
         job_name=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
-        same_step_inputs=isi_node.outputs(ISI),
-        latest_daily_inputs=DAILY_GRAPH.node("bui").outputs(BUI),
+        same_step_inputs=isi_node.outputs(FWIParameter.ISI),
+        latest_daily_inputs=DAILY_GRAPH.node("bui").outputs(FWIParameter.BUI),
     )
 
 
@@ -142,7 +136,10 @@ def test_nodes_run_in_the_order_of_the_fwi_system_then_fbp(graph, expected_order
 
 @pytest.mark.parametrize(
     "graph,previous_step_inputs,latest_daily_inputs",
-    [(DAILY_GRAPH, (FFMC, DMC, DC), ()), (HOURLY_GRAPH, (FFMC,), (BUI,))],
+    [
+        (DAILY_GRAPH, (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC), ()),
+        (HOURLY_GRAPH, (FWIParameter.FFMC,), (FWIParameter.BUI,)),
+    ],
     ids=["daily", "hourly"],
 )
 def test_the_seeds_are_the_fwi_codes_and_for_hourly_the_daily_bui(
@@ -176,14 +173,14 @@ def test_the_nodes_with_no_inputs_are_made_from_stations_and_static_rasters(node
     "equation,message",
     [
         (
-            isi(same_step_inputs=FFMC_NODE.outputs(FFMC)),
+            isi(same_step_inputs=FFMC_NODE.outputs(FWIParameter.FFMC)),
             "isi's same step and latest daily inputs are ffmc, not",
         ),
         (
             ffmc(
                 previous_step_inputs=(),
                 station_reset=None,
-                latest_daily_inputs=FFMC_NODE.outputs(FFMC),
+                latest_daily_inputs=FFMC_NODE.outputs(FWIParameter.FFMC),
             ),
             "ffmc's previous step inputs are , not its equation's: ffmc",
         ),
@@ -197,27 +194,30 @@ def test_an_equations_inputs_are_its_calculators(equation, message):
 
 def test_an_input_is_a_raster_its_node_writes():
     with pytest.raises(ValueError, match="weather doesn't write ffmc"):
-        HOURLY_WEATHER.outputs(FFMC)
+        HOURLY_WEATHER.outputs(FWIParameter.FFMC)
 
 
 def test_each_same_step_input_names_the_node_it_comes_from():
     isi_node = DAILY_GRAPH.node("isi")
 
     assert [(i.node.name, i.raster) for i in isi_node.same_step_inputs] == [
-        ("ffmc", FFMC),
-        ("weather", WIND_SPEED),
+        ("ffmc", FWIParameter.FFMC),
+        ("weather", WeatherParameter.WIND_SPEED),
     ]
 
 
 def test_a_node_can_only_read_its_own_previous_value():
     class ISIFromThePreviousFFMC(ISICalculator):
-        previous_step_inputs = (FFMC,)
+        previous_step_inputs = (FWIParameter.FFMC,)
 
     node = FWIEquation(
         calculator=ISIFromThePreviousFFMC(),
         job_name=SFMSRunLogJobName.ISI_CALCULATION,
-        previous_step_inputs=(FFMC,),
-        same_step_inputs=(*FFMC_NODE.outputs(FFMC), *HOURLY_WEATHER.outputs(WIND_SPEED)),
+        previous_step_inputs=(FWIParameter.FFMC,),
+        same_step_inputs=(
+            *FFMC_NODE.outputs(FWIParameter.FFMC),
+            *HOURLY_WEATHER.outputs(WeatherParameter.WIND_SPEED),
+        ),
     )
 
     with pytest.raises(ValueError, match="isi can only read its own previous value, not ffmc"):
@@ -245,9 +245,15 @@ def test_a_graph_checks_each_nodes_inputs():
 
 
 def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
-    produced = {TEMP: "temperature.tif", WIND_SPEED: "wind_speed.tif"}
+    produced = {
+        WeatherParameter.TEMP: "temperature.tif",
+        WeatherParameter.WIND_SPEED: "wind_speed.tif",
+    }
 
-    assert DAILY_GRAPH.node("ffmc").unproduced_inputs(produced) == [RH, PRECIP]
+    assert DAILY_GRAPH.node("ffmc").unproduced_inputs(produced) == [
+        WeatherParameter.RH,
+        WeatherParameter.PRECIP,
+    ]
 
 
 @pytest.mark.anyio
@@ -282,19 +288,19 @@ def node_inputs(*, same_step_keys=None, previous_step_keys=None, reset=False) ->
 
 
 def test_a_node_can_only_look_up_its_inputs_from_the_step_they_come_from():
-    inputs = node_inputs(same_step_keys={FFMC: "ffmc.tif"})
+    inputs = node_inputs(same_step_keys={FWIParameter.FFMC: "ffmc.tif"})
 
     with pytest.raises(KeyError, match="ffmc isn't a previous step input: there are none"):
-        inputs.previous_step(FFMC)
+        inputs.previous_step(FWIParameter.FFMC)
 
 
 def test_a_reset_has_no_previous_value_to_look_up():
-    inputs = node_inputs(same_step_keys={TEMP: "temperature.tif"}, reset=True)
+    inputs = node_inputs(same_step_keys={WeatherParameter.TEMP: "temperature.tif"}, reset=True)
 
     with pytest.raises(
         KeyError, match="ffmc isn't a previous step input: the node is reset from stations instead"
     ):
-        inputs.previous_step(FFMC)
+        inputs.previous_step(FWIParameter.FFMC)
 
 
 # a graph checks how its nodes connect
@@ -316,7 +322,10 @@ def test_each_job_is_tracked_by_one_node():
         FWIEquation(
             calculator=ISICalculator(),
             job_name=SFMSRunLogJobName.FFMC_CALCULATION,
-            same_step_inputs=(*FFMC_NODE.outputs(FFMC), *HOURLY_WEATHER.outputs(WIND_SPEED)),
+            same_step_inputs=(
+                *FFMC_NODE.outputs(FWIParameter.FFMC),
+                *HOURLY_WEATHER.outputs(WeatherParameter.WIND_SPEED),
+            ),
         ),
     )
 
@@ -379,33 +388,33 @@ def test_a_latest_daily_input_is_from_a_node_of_the_daily_graph(daily_graph):
             DAILY_GRAPH,
             datetime(2025, 7, 4, 20, tzinfo=timezone.utc),
             {
-                FFMC: "sfms_ng/actual/2025/07/03/ffmc_20250703.tif",
-                DMC: "sfms_ng/actual/2025/07/03/dmc_20250703.tif",
-                DC: "sfms_ng/actual/2025/07/03/dc_20250703.tif",
+                FWIParameter.FFMC: "sfms_ng/actual/2025/07/03/ffmc_20250703.tif",
+                FWIParameter.DMC: "sfms_ng/actual/2025/07/03/dmc_20250703.tif",
+                FWIParameter.DC: "sfms_ng/actual/2025/07/03/dc_20250703.tif",
             },
         ),
         (
             HOURLY_GRAPH,
             datetime(2025, 7, 4, 21, tzinfo=timezone.utc),
             {
-                FFMC: "sfms_ng/actual/hourly/2025/07/04/20/ffmc_2025070420.tif",
-                BUI: "sfms_ng/actual/2025/07/04/bui_20250704.tif",
+                FWIParameter.FFMC: "sfms_ng/actual/hourly/2025/07/04/20/ffmc_2025070420.tif",
+                FWIParameter.BUI: "sfms_ng/actual/2025/07/04/bui_20250704.tif",
             },
         ),
         (
             HOURLY_GRAPH,
             datetime(2025, 7, 4, 0, tzinfo=timezone.utc),
             {
-                FFMC: "sfms_ng/actual/hourly/2025/07/03/23/ffmc_2025070323.tif",
-                BUI: "sfms_ng/actual/2025/07/03/bui_20250703.tif",
+                FWIParameter.FFMC: "sfms_ng/actual/hourly/2025/07/03/23/ffmc_2025070323.tif",
+                FWIParameter.BUI: "sfms_ng/actual/2025/07/03/bui_20250703.tif",
             },
         ),
         (
             HOURLY_GRAPH,
             datetime(2025, 7, 4, 20, tzinfo=timezone.utc),
             {
-                FFMC: "sfms_ng/actual/hourly/2025/07/04/19/ffmc_2025070419.tif",
-                BUI: "sfms_ng/actual/2025/07/04/bui_20250704.tif",
+                FWIParameter.FFMC: "sfms_ng/actual/hourly/2025/07/04/19/ffmc_2025070419.tif",
+                FWIParameter.BUI: "sfms_ng/actual/2025/07/04/bui_20250704.tif",
             },
         ),
     ],
@@ -418,7 +427,7 @@ def test_seed_keys_are_the_previous_step_and_latest_daily_inputs(graph, when: da
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("missing_param", [FFMC, DMC, DC])
+@pytest.mark.parametrize("missing_param", [FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC])
 async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FWIParameter):
     addresser = MagicMock()
     addresser.get_raster_key.side_effect = lambda dt, run_type, name, cadence: (
@@ -440,8 +449,8 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
     "graph,hour,expected",
     [
         (DAILY_GRAPH, 20, {}),
-        (HOURLY_GRAPH, 3, {BUI: "sfms_ng/actual/2025/07/03/bui_20250703.tif"}),
-        (HOURLY_GRAPH, 21, {BUI: "sfms_ng/actual/2025/07/04/bui_20250704.tif"}),
+        (HOURLY_GRAPH, 3, {FWIParameter.BUI: "sfms_ng/actual/2025/07/03/bui_20250703.tif"}),
+        (HOURLY_GRAPH, 21, {FWIParameter.BUI: "sfms_ng/actual/2025/07/04/bui_20250704.tif"}),
     ],
     ids=["daily has none", "hourly before 20 UTC", "hourly after 20 UTC"],
 )
@@ -460,7 +469,7 @@ async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
     when = datetime(2025, 7, 4, 3, tzinfo=timezone.utc)
     present = {
         addresser.get_index_key(when, param, RunType.ACTUAL, HOURLY_CADENCE)
-        for param in (FFMC, FWI, ISI)[:existing]
+        for param in (FWIParameter.FFMC, FWIParameter.FWI, FWIParameter.ISI)[:existing]
     }
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= present)
@@ -477,8 +486,8 @@ def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
         when, RunType.FORECAST, SFMSNGRasterAddresser(), seed_run_type=RunType.ACTUAL
     )
 
-    assert step.seed_keys()[FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
-    assert step.output_key(FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
+    assert step.seed_keys()[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
+    assert step.output_key(FWIParameter.FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
 
 
 def test_a_step_reads_seeds_of_its_own_run_type_by_default():
@@ -562,7 +571,7 @@ async def test_daily_fwi_records_seed_rasters_and_outputs(fwi_processor, tracked
     assert result.outputs_of(FWIParameter) == {param: today(param) for param in FWIParameter}
     assert result.missing_seeds == ()
     # ISI reads the FFMC this step just calculated, so it isn't a seed
-    assert index_keys_read(fwi_processor)[3] == {FFMC: GDAL + today(FFMC)}
+    assert index_keys_read(fwi_processor)[3] == {FWIParameter.FFMC: GDAL + today(FWIParameter.FFMC)}
     assert run.manifest.input.seed_rasters == {
         "ffmc": "sfms_ng/actual/2025/07/03/ffmc_20250703.tif",
         "dmc": "sfms_ng/actual/2025/07/03/dmc_20250703.tif",
@@ -637,9 +646,15 @@ async def test_a_daily_reset_derives_isi_bui_and_fwi_from_the_interpolated_codes
         SFMSRunLogJobName.FWI_CALCULATION,
     ]
     assert index_keys_read(fwi_processor) == [
-        {FFMC: GDAL + today(FFMC)},
-        {DMC: GDAL + today(DMC), DC: GDAL + today(DC)},
-        {ISI: GDAL + today(ISI), BUI: GDAL + today(BUI)},
+        {FWIParameter.FFMC: GDAL + today(FWIParameter.FFMC)},
+        {
+            FWIParameter.DMC: GDAL + today(FWIParameter.DMC),
+            FWIParameter.DC: GDAL + today(FWIParameter.DC),
+        },
+        {
+            FWIParameter.ISI: GDAL + today(FWIParameter.ISI),
+            FWIParameter.BUI: GDAL + today(FWIParameter.BUI),
+        },
     ]
     assert run.manifest.input.seed_rasters == {}
     assert run.manifest.input.static_rasters == {"mask": "sfms/static/bc_mask.tif"}
@@ -677,12 +692,15 @@ async def test_hourly_fwi_calculates_forward_from_the_last_hour_and_the_daily_bu
         SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
     ]
     assert index_keys_read(fwi_processor) == [
-        {FFMC: f"{GDAL}sfms_ng/actual/{previous_hour}.tif"},
-        {FFMC: GDAL + this_hour(FFMC)},
-        {ISI: GDAL + this_hour(ISI), BUI: f"{GDAL}sfms_ng/actual/{daily_bui}.tif"},
+        {FWIParameter.FFMC: f"{GDAL}sfms_ng/actual/{previous_hour}.tif"},
+        {FWIParameter.FFMC: GDAL + this_hour(FWIParameter.FFMC)},
+        {
+            FWIParameter.ISI: GDAL + this_hour(FWIParameter.ISI),
+            FWIParameter.BUI: f"{GDAL}sfms_ng/actual/{daily_bui}.tif",
+        },
     ]
     assert result.outputs_of(FWIParameter) == {
-        param: this_hour(param) for param in (FFMC, ISI, FWI)
+        param: this_hour(param) for param in (FWIParameter.FFMC, FWIParameter.ISI, FWIParameter.FWI)
     }
 
 
@@ -726,11 +744,11 @@ async def test_an_hourly_reset_resets_ffmc_from_stations_and_reads_the_daily_bui
     daily_bui = "sfms_ng/actual/2025/07/03/bui_20250703.tif"
     assert run.manifest.input.seed_rasters == {"bui": daily_bui}
     assert index_keys_read(fwi_processor) == [
-        {FFMC: GDAL + this_hour(FFMC)},
-        {ISI: GDAL + this_hour(ISI), BUI: GDAL + daily_bui},
+        {FWIParameter.FFMC: GDAL + this_hour(FWIParameter.FFMC)},
+        {FWIParameter.ISI: GDAL + this_hour(FWIParameter.ISI), FWIParameter.BUI: GDAL + daily_bui},
     ]
     assert result.outputs_of(FWIParameter) == {
-        param: this_hour(param) for param in (FFMC, ISI, FWI)
+        param: this_hour(param) for param in (FWIParameter.FFMC, FWIParameter.ISI, FWIParameter.FWI)
     }
 
 
@@ -795,10 +813,10 @@ async def test_the_daily_graph_feeds_fbp_this_steps_fuel_fmc_wind_ffmc_and_bui(d
     assert fmc == FMC_KEY
     # FBP is handed only the rasters it reads
     assert set(weather_keys) == {
-        SFMSInterpolatedWeatherParameter.WIND_SPEED,
-        SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
+        WeatherParameter.WIND_SPEED,
+        WeatherParameter.WIND_DIRECTION,
     }
-    assert set(fwi_keys) == {FFMC, BUI}
+    assert set(fwi_keys) == {FWIParameter.FFMC, FWIParameter.BUI}
     assert result.outputs[DerivedRaster.DANGER_RATING] == "danger.tif"
     assert set(result.outputs_of(FBPParameter)) == set(FBPParameter)
     assert result.skipped == ()
@@ -826,7 +844,11 @@ async def test_a_missing_seed_skips_only_the_nodes_that_depend_on_it(daily_steps
     assert result.missing_seeds == ("ffmc=sfms_ng/actual/2025/07/03/ffmc_20250703.tif",)
     # ISI and FWI read FFMC, and FBP reads FFMC and BUI
     assert result.skipped == ("ffmc", "isi", "fwi", "primary_fbp")
-    assert set(result.outputs_of(FWIParameter)) == {DMC, DC, BUI}
+    assert set(result.outputs_of(FWIParameter)) == {
+        FWIParameter.DMC,
+        FWIParameter.DC,
+        FWIParameter.BUI,
+    }
     assert run.manifest.failed_step == SEED_CHECK_STEP
 
 
@@ -866,4 +888,4 @@ async def test_a_node_whose_rasters_are_provided_isnt_run(daily_steps):
     result = await DAILY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
 
     daily_steps["weather"].assert_not_awaited()
-    assert result.outputs_of(SFMSInterpolatedWeatherParameter) == WEATHER_KEYS
+    assert result.outputs_of(WeatherParameter) == WEATHER_KEYS

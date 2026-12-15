@@ -4,10 +4,8 @@ The SFMS raster graphs: the daily graph, and the hourly graph that reads the lat
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
-from wps_shared.sfms.raster_addresser import (
-    FWIParameter,
-    SFMSInterpolatedWeatherParameter,
-)
+from wps_shared.sfms.raster_addresser import FWIParameter
+from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter as WeatherParameter
 
 from wps_sfms.interpolation.field import (
     build_dc_field,
@@ -35,19 +33,6 @@ from wps_sfms.raster_graph.nodes import (
     Weather,
 )
 
-TEMP = SFMSInterpolatedWeatherParameter.TEMP
-RH = SFMSInterpolatedWeatherParameter.RH
-WIND_SPEED = SFMSInterpolatedWeatherParameter.WIND_SPEED
-WIND_DIRECTION = SFMSInterpolatedWeatherParameter.WIND_DIRECTION
-PRECIP = SFMSInterpolatedWeatherParameter.PRECIP
-FFMC = FWIParameter.FFMC
-DMC = FWIParameter.DMC
-DC = FWIParameter.DC
-ISI = FWIParameter.ISI
-BUI = FWIParameter.BUI
-FMC = DerivedRaster.FMC
-TEMPORAL_FUEL = DerivedRaster.TEMPORAL_FUEL
-
 # the daily graph's nodes
 
 # no inputs: made from static rasters only
@@ -67,48 +52,60 @@ danger_rating = DangerRating()
 ffmc = FWIEquation(
     calculator=FFMCCalculator(),
     job_name=SFMSRunLogJobName.FFMC_CALCULATION,
-    previous_step_inputs=(FFMC,),
-    same_step_inputs=weather.outputs(TEMP, RH, WIND_SPEED, PRECIP),
+    previous_step_inputs=(FWIParameter.FFMC,),
+    same_step_inputs=weather.outputs(
+        WeatherParameter.TEMP,
+        WeatherParameter.RH,
+        WeatherParameter.WIND_SPEED,
+        WeatherParameter.PRECIP,
+    ),
     station_reset=StationReset(SFMSRunLogJobName.FFMC_INTERPOLATION, build_ffmc_field),
 )
 dmc = FWIEquation(
     calculator=DMCCalculator(),
     job_name=SFMSRunLogJobName.DMC_CALCULATION,
-    previous_step_inputs=(DMC,),
-    same_step_inputs=weather.outputs(TEMP, RH, PRECIP),
+    previous_step_inputs=(FWIParameter.DMC,),
+    same_step_inputs=weather.outputs(
+        WeatherParameter.TEMP, WeatherParameter.RH, WeatherParameter.PRECIP
+    ),
     station_reset=StationReset(SFMSRunLogJobName.DMC_INTERPOLATION, build_dmc_field),
 )
 dc = FWIEquation(
     calculator=DCCalculator(),
     job_name=SFMSRunLogJobName.DC_CALCULATION,
-    previous_step_inputs=(DC,),
-    same_step_inputs=weather.outputs(TEMP, RH, PRECIP),
+    previous_step_inputs=(FWIParameter.DC,),
+    same_step_inputs=weather.outputs(
+        WeatherParameter.TEMP, WeatherParameter.RH, WeatherParameter.PRECIP
+    ),
     station_reset=StationReset(SFMSRunLogJobName.DC_INTERPOLATION, build_dc_field),
 )
 isi = FWIEquation(
     calculator=ISICalculator(),
     job_name=SFMSRunLogJobName.ISI_CALCULATION,
-    same_step_inputs=(*ffmc.outputs(FFMC), *weather.outputs(WIND_SPEED)),
+    same_step_inputs=(
+        *ffmc.outputs(FWIParameter.FFMC),
+        *weather.outputs(WeatherParameter.WIND_SPEED),
+    ),
 )
 bui = FWIEquation(
     calculator=BUICalculator(),
     job_name=SFMSRunLogJobName.BUI_CALCULATION,
-    same_step_inputs=(*dmc.outputs(DMC), *dc.outputs(DC)),
+    same_step_inputs=(*dmc.outputs(FWIParameter.DMC), *dc.outputs(FWIParameter.DC)),
 )
 fwi = FWIEquation(
     calculator=FWIFinalCalculator(),
     job_name=SFMSRunLogJobName.FWI_CALCULATION,
-    same_step_inputs=(*isi.outputs(ISI), *bui.outputs(BUI)),
+    same_step_inputs=(*isi.outputs(FWIParameter.ISI), *bui.outputs(FWIParameter.BUI)),
 )
 # no inputs: made from static rasters only
 temporal_fuel = TemporalFuel()
 primary_fbp = PrimaryFBP(
     same_step_inputs=(
-        *temporal_fuel.outputs(TEMPORAL_FUEL),
-        *fmc.outputs(FMC),
-        *ffmc.outputs(FFMC),
-        *bui.outputs(BUI),
-        *weather.outputs(WIND_SPEED, WIND_DIRECTION),
+        *temporal_fuel.outputs(DerivedRaster.TEMPORAL_FUEL),
+        *fmc.outputs(DerivedRaster.FMC),
+        *ffmc.outputs(FWIParameter.FFMC),
+        *bui.outputs(FWIParameter.BUI),
+        *weather.outputs(WeatherParameter.WIND_SPEED, WeatherParameter.WIND_DIRECTION),
     )
 )
 
@@ -132,21 +129,29 @@ hourly_weather = Weather(
 hourly_ffmc = FWIEquation(
     calculator=HourlyFFMCCalculator(),
     job_name=SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
-    previous_step_inputs=(FFMC,),
-    same_step_inputs=hourly_weather.outputs(TEMP, RH, WIND_SPEED, PRECIP),
+    previous_step_inputs=(FWIParameter.FFMC,),
+    same_step_inputs=hourly_weather.outputs(
+        WeatherParameter.TEMP,
+        WeatherParameter.RH,
+        WeatherParameter.WIND_SPEED,
+        WeatherParameter.PRECIP,
+    ),
     station_reset=StationReset(SFMSRunLogJobName.HOURLY_FFMC_INTERPOLATION, build_ffmc_field),
 )
 hourly_isi = FWIEquation(
     calculator=ISICalculator(),
     job_name=SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
-    same_step_inputs=(*hourly_ffmc.outputs(FFMC), *hourly_weather.outputs(WIND_SPEED)),
+    same_step_inputs=(
+        *hourly_ffmc.outputs(FWIParameter.FFMC),
+        *hourly_weather.outputs(WeatherParameter.WIND_SPEED),
+    ),
 )
-# there's no hourly BUI, so FWI reads the latest daily one
+# there's no hourly FWIParameter.BUI, so FWI reads the latest daily one
 hourly_fwi = FWIEquation(
     calculator=FWIFinalCalculator(),
     job_name=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
-    same_step_inputs=hourly_isi.outputs(ISI),
-    latest_daily_inputs=bui.outputs(BUI),
+    same_step_inputs=hourly_isi.outputs(FWIParameter.ISI),
+    latest_daily_inputs=bui.outputs(FWIParameter.BUI),
 )
 
 HOURLY_GRAPH = RasterGraph(

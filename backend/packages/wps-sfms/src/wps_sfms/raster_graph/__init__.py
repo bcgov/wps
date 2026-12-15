@@ -5,12 +5,12 @@ the inputs each node depends on.
 A node declares its inputs by the step they come from:
 
 - ``same_step_inputs``: written by an earlier node in the step being calculated, named as that
-  node's outputs, so ISI reads ``ffmc.outputs(FFMC)``, the FFMC just calculated
+  node's outputs, so ISI reads ``ffmc.outputs(FWIParameter.FFMC)``, the FFMC just calculated
 - ``previous_step_inputs``: its own rasters at the cadence's previous step, so daily FFMC reads
   yesterday's FFMC and hourly FFMC the last hour's (``StepKeys.previous_step_key``)
 - ``latest_daily_inputs``: outputs of a node of the daily graph, whatever the graph's cadence, so
-  hourly FWI reads ``bui.outputs(BUI)``, today's daily BUI from 20:00 UTC and yesterday's before
-  (``StepKeys.latest_daily_key``)
+  hourly FWI reads ``bui.outputs(FWIParameter.BUI)``, today's daily BUI from 20:00 UTC and
+  yesterday's before (``StepKeys.latest_daily_key``)
 
 A node with none of these depends on no other node or step: it's made from station observations
 and static rasters only. Previous step and latest daily inputs are the step's seeds. They're

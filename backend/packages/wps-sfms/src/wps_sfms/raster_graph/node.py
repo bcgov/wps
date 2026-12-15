@@ -141,7 +141,7 @@ class NodeResult:
 
 @dataclass(frozen=True)
 class NodeOutput:
-    """A raster a node writes, as another node's input, e.g. ``weather.outputs(TEMP)``."""
+    """A raster a node writes, as another node's input, e.g. ``ffmc.outputs(FWIParameter.FFMC)``."""
 
     node: "Node"
     raster: Raster
