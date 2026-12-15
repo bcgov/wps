@@ -90,7 +90,7 @@ class FWIEquation(Node):
 
     def check(self, *, earlier: Sequence[Node] = (), daily_nodes: Sequence[Node] = ()) -> None:
         """
-        Also check its inputs are its equation's, from the steps its equation reads them, before
+        Check its inputs are the ones its equation reads, from the steps it reads them, then check
         how it fits with the earlier nodes.
         """
         if set(self.previous_step_inputs) != set(self.calculator.previous_step_inputs):

@@ -208,12 +208,12 @@ class RasterGraph:
     def walk(self, step_keys: StepKeys, reset: bool = False) -> Iterator[PlannedNode]:
         """
         Walk one step of the graph: each node in the order it runs, with the S3 keys it's planned
-        to read, by the step they come from, and to write. Nothing is looked up in S3 or
-        calculated. Executing and describing a step are each a walk.
+        to read, by the step they come from, and to write. It looks nothing up in S3 and calculates
+        nothing.
 
-        Planned keys are what a step would read and write, not what a run did: temporal fuel's
-        key is decided when it runs, a node whose inputs don't exist writes nothing, and danger
-        rating writes nothing when no station has one. A run's manifest records what it did.
+        A run can differ from its plan: temporal fuel's key is decided when it runs, a node whose
+        inputs don't exist writes nothing, and danger rating writes nothing when no station has
+        one. The run's manifest records what it did.
 
         :param step_keys: The step's keys, from ``raster_keys_for`` or ``StepKeys.for_run``
         :param reset: Whether nodes reading their previous value are reset from stations instead
@@ -249,9 +249,8 @@ class RasterGraph:
         provided: RasterKeys | None = None,
     ) -> GraphResult:
         """
-        Run the run's step of the graph: walk it, producing each node whose inputs exist, and
-        trace each node in the run's manifest: the seeds it read and the rasters it wrote, or the
-        seeds it was missing as the run's failure.
+        Run one step of the graph for ``context``: walk it, produce each node whose inputs exist,
+        and trace each node in the run's manifest (``trace_node``).
 
         :param context: The run, which sets when the step is, tracks each node's jobs and
             records them in the run's manifest

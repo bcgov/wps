@@ -1,6 +1,6 @@
 """
-What a node of a raster graph is: the rasters it reads and writes, how it checks it fits in its
-graph, and how it runs in a step, checking its inputs exist and recording the seeds it reads.
+A node of a raster graph: the rasters it reads and writes, how it checks it fits in its graph,
+and how it runs in a step once its inputs exist.
 """
 
 import enum
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class DerivedRaster(enum.Enum):
-    """Rasters derived from static rasters and stations: not weather, FWI or FBP parameters."""
+    """Derived rasters that aren't weather, FWI or FBP parameters, such as FMC and danger rating."""
 
     FMC = "fmc"
     TEMPORAL_FUEL = "temporal_fuel"
@@ -147,10 +147,10 @@ class NodeOutput:
     raster: Raster
 
 
-# a node is compared by identity, so an input's node is that exact node, not one like it
+# nodes compare by identity, so an input's node is the exact node that writes it
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Node(ABC):
-    """Rasters a run produces: the inputs they depend on, and how they're produced."""
+    """Rasters a run produces together, with the inputs they depend on and how they're produced."""
 
     same_step_inputs: tuple[NodeOutput, ...] = ()
     """Outputs of earlier nodes in the step being calculated."""
@@ -209,8 +209,8 @@ class Node(ABC):
         :param earlier: The nodes listed before it in its graph, which run before it
         :param daily_nodes: The daily graph's nodes, which its latest daily inputs are outputs of
         """
-        # it reads only its own previous value, and only when it can be reset from stations
-        # instead, for when there's none
+        # a node can read only its own previous value, and only if it can be reset from stations
+        # when there's no previous value to read
         previous_step_others = [
             raster for raster in self.previous_step_inputs if raster not in self.writes
         ]

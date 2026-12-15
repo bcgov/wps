@@ -1,8 +1,8 @@
 """
 Tracing a raster graph's run in its manifest. ``RasterGraph.execute`` traces each node once it's
-run, so graph-level facts are recorded in one place: the seeds each node read, the rasters it
-wrote or reused from an earlier run, and the seeds a skipped node was missing. What only a node's
-step knows, such as the static and Julian date rasters it read, is recorded by that step.
+run: the seeds it read and the rasters it wrote or reused from an earlier run, or the seeds it was
+missing if it was skipped. A node's step records what only it knows, such as the static and
+Julian date rasters it read.
 """
 
 from wps_sfms.raster_graph.node import (
@@ -12,14 +12,14 @@ from wps_sfms.raster_graph.node import (
     StepRun,
 )
 
-# the step a run's missing seeds are recorded under in its manifest, named when only FWI had seeds
+# the manifest step missing seeds are recorded under; the name dates from when only FWI had seeds
 SEED_CHECK_STEP = "fwi_seed_check"
 
 
 def trace_node(step: StepRun, planned: PlannedNode, result: NodeResult) -> None:
     """
-    Record what running a node read and wrote in the run's manifest: the seeds it read and the
-    rasters it wrote, or the seeds it was missing as the run's failure.
+    Record a node's run in the run's manifest: the seeds it read and the rasters it wrote or
+    reused, or, when it was skipped for missing seeds, those seeds as the run's failure.
 
     :param step: The step it ran in
     :param planned: The node, with the keys the graph's walk planned for it

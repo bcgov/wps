@@ -18,17 +18,16 @@ actuals, or forecasts for a forecast past its first day (``StepKeys.for_run``). 
 its previous value can instead be reset from station observations, when there's no previous value
 or it needs correcting; it then has no previous step inputs.
 
-Each node checks itself: when its graph is defined, that its inputs are ones it can have and are
-written by the nodes before it (``Node.check``), and when a step runs, that its inputs exist
-(``Node.run``). It records the seeds it reads in the run's manifest, or the seeds it's missing as
-the run's failure. A node whose inputs don't exist is skipped, and so are the nodes that read it.
+A node checks it fits in its graph when the graph is defined: its inputs are ones it can have,
+written by the nodes before it (``Node.check``). When a step runs, a node whose inputs don't exist
+is skipped (``PlannedNode.run``), and so are the nodes that read it.
 
-A graph is a definition with no time in it. ``raster_keys_for`` gives the keys a step at a given
-time reads and writes, so a job can check what exists before running anything. ``walk`` goes down
-a step's nodes in order with the keys each reads and writes, and a step is walked to run it
-(``execute``) or to print what it would read and write, to debug (``describe``). What a run did
-read and write is traced in its manifest (``SFMSRunManifest``). Which steps to run is the job's:
-the hourly catch-up window, the forecast days in order.
+A graph has no time in it. ``raster_keys_for`` gives the keys a step at a given time reads and
+writes, so a job can check what exists before running anything. ``walk`` goes through a step's
+nodes in order with the keys each reads and writes. ``execute`` walks a step to run it, tracing
+what each node read and wrote in the run's manifest (``SFMSRunManifest``), and ``describe`` walks
+it to print what it would read and write, for debugging. The job decides which steps to run, such
+as the hourly catch-up window or the forecast days in order.
 """
 
 from wps_sfms.raster_graph.graph import GraphResult, RasterGraph, StepKeys
