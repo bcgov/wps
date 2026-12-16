@@ -16,14 +16,9 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.raster_graph.node import (
-    Node,
-    PlannedNode,
-    Raster,
-    RasterKeys,
-    StepContext,
-)
+from wps_sfms.raster_graph.node import Node, PlannedNode, StepContext
 from wps_sfms.raster_graph.trace import trace_node
+from wps_sfms.rasters import Raster, RasterKeys
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 

@@ -16,7 +16,8 @@ from wps_shared.utils.s3_client import S3Client
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
-from wps_sfms.run_context import FWIKeys, SFMSRunContext, WeatherKeys
+from wps_sfms.rasters import FWIKeys, WeatherKeys
+from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 logger = logging.getLogger(__name__)

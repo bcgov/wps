@@ -13,7 +13,7 @@ The schema is versioned: every manifest records the ``version`` it was written w
 import logging
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
 from wps_shared.run_type import RunType
@@ -28,10 +28,8 @@ from wps_shared.sfms.raster_addresser import (
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.raster_inputs import FoliarMoistureContentInputs
+from wps_sfms.rasters import RasterKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-
-if TYPE_CHECKING:
-    from wps_sfms.raster_graph.node import RasterKeys
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +188,7 @@ class SFMSRunManifest(BaseModel):
         self.input.fmc_raster = fmc_key
         self.reused.fmc_raster = fmc_key
 
-    def record_seed_rasters(self, seed_keys: "RasterKeys") -> None:
+    def record_seed_rasters(self, seed_keys: RasterKeys) -> None:
         """Record the seed rasters the run read: previous step and latest daily inputs."""
         self.input.seed_rasters.update(
             {param.value: self._object_store_key(key) for param, key in seed_keys.items()}

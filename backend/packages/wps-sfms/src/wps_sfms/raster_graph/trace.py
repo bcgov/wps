@@ -5,12 +5,8 @@ missing if it was skipped. A node's step records what only it knows, such as the
 Julian date rasters it read.
 """
 
-from wps_sfms.raster_graph.node import (
-    DerivedRaster,
-    NodeResult,
-    PlannedNode,
-    StepContext,
-)
+from wps_sfms.raster_graph.node import NodeResult, PlannedNode, StepContext
+from wps_sfms.rasters import DerivedRaster
 
 # the manifest step missing seeds are recorded under; the name dates from when only FWI had seeds
 SEED_CHECK_FAILURE = "fwi_seed_check"

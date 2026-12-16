@@ -18,7 +18,8 @@ from datetime import UTC, datetime
 
 from aiohttp import ClientSession
 from wps_sfms.raster_graph import HOURLY_GRAPH
-from wps_sfms.run_context import FWIKeys, SFMSRunContext
+from wps_sfms.rasters import FWIKeys
+from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year

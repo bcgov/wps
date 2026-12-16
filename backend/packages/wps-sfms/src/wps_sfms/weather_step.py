@@ -23,7 +23,8 @@ from wps_sfms.processors.idw import Interpolator, RasterProcessor
 from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
-from wps_sfms.run_context import SFMSRunContext, WeatherKeys
+from wps_sfms.rasters import WeatherKeys
+from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
 

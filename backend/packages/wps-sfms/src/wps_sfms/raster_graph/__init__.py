@@ -32,8 +32,8 @@ decides which steps to run, such as the hourly catch-up window or the forecast d
 
 from wps_sfms.raster_graph.graph import GraphResult, RasterGraph, StepKeys
 from wps_sfms.raster_graph.graphs import DAILY_GRAPH, HOURLY_GRAPH
-from wps_sfms.raster_graph.node import DerivedRaster, Raster, RasterKeys
 from wps_sfms.raster_graph.trace import SEED_CHECK_FAILURE
+from wps_sfms.rasters import DerivedRaster, Raster, RasterKeys
 
 __all__ = [
     "DAILY_GRAPH",

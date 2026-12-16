@@ -3,7 +3,6 @@ A node of a raster graph: the rasters it reads and writes, how it checks it fits
 and how it runs in a step once its inputs exist.
 """
 
-import enum
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
@@ -14,33 +13,17 @@ from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import (
-    FBPParameter,
-    FWIParameter,
     S3Key,
-    SFMSInterpolatedWeatherParameter,
 )
 from wps_shared.utils.s3_client import S3Client
 
+from wps_sfms.rasters import Raster, RasterKeys
 from wps_sfms.run_context import SFMSRunContext
 
 if TYPE_CHECKING:
     from wps_sfms.raster_graph.graph import StepKeys
 
 logger = logging.getLogger(__name__)
-
-
-class DerivedRaster(enum.Enum):
-    """Derived rasters that aren't weather, FWI or FBP parameters, such as FMC and danger rating."""
-
-    FMC = "fmc"
-    TEMPORAL_FUEL = "temporal_fuel"
-    DANGER_RATING = "danger_rating"
-
-
-Raster = SFMSInterpolatedWeatherParameter | FWIParameter | FBPParameter | DerivedRaster
-
-RasterKeys = Mapping[Raster, S3Key]
-"""S3 key of each of a step's rasters."""
 
 
 def raster_names(rasters: Iterable[Raster]) -> str:

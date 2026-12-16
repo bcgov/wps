@@ -7,7 +7,7 @@ stored on the context, so steps don't depend on each other through it.
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TypeVar
@@ -19,10 +19,8 @@ from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
-    FWIParameter,
     GDALPath,
     S3Key,
-    SFMSInterpolatedWeatherParameter,
 )
 from wps_shared.utils.s3_client import S3Client
 
@@ -32,12 +30,6 @@ from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
-
-WeatherKeys = Mapping[SFMSInterpolatedWeatherParameter, S3Key]
-"""The object store keys of the weather rasters a run interpolated, by parameter."""
-
-FWIKeys = Mapping[FWIParameter, S3Key]
-"""The object store keys of FWI index rasters, by parameter."""
 
 
 @dataclass(frozen=True)

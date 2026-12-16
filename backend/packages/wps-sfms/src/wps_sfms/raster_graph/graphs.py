@@ -22,7 +22,6 @@ from wps_sfms.processors.fwi_calculators import (
     ISICalculator,
 )
 from wps_sfms.raster_graph.graph import RasterGraph
-from wps_sfms.raster_graph.node import DerivedRaster
 from wps_sfms.raster_graph.nodes import (
     DangerRating,
     FoliarMoistureContent,
@@ -32,6 +31,7 @@ from wps_sfms.raster_graph.nodes import (
     TemporalFuel,
     Weather,
 )
+from wps_sfms.rasters import DerivedRaster
 
 # the daily graph's nodes
 

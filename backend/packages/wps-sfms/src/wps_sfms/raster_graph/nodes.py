@@ -28,16 +28,9 @@ from wps_sfms.processors.fwi_calculators import (
 )
 from wps_sfms.processors.idw import Interpolator
 from wps_sfms.raster_graph.graph import StepKeys
-from wps_sfms.raster_graph.node import (
-    DerivedRaster,
-    Node,
-    NodeInputs,
-    Produced,
-    Raster,
-    RasterKeys,
-    raster_names,
-)
+from wps_sfms.raster_graph.node import Node, NodeInputs, Produced, raster_names
 from wps_sfms.raster_inputs import FWIInputs
+from wps_sfms.rasters import DerivedRaster, Raster, RasterKeys
 from wps_sfms.run_context import ResolvedRaster
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
 from wps_sfms.weather_step import interpolate_raster, interpolate_weather
