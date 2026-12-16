@@ -41,12 +41,11 @@ import { fillStationGrassCuringForward, simulateFireWeatherIndices } from 'featu
 import { cloneDeep, groupBy, isEqual, isNull, isUndefined } from 'lodash'
 import { DateTime } from 'luxon'
 import type React from 'react'
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import type { AppDispatch } from '@/app/store'
 import MorecastAboutDataContent from '@/features/moreCast2/components/MorecastAboutDataContent'
 import { setRequiredInputEmpty } from '@/features/moreCast2/slices/validInputSlice'
-import { adjustStationTemperatures } from '../temperatureAdjustment'
 
 export interface ColumnClickHandlerProps {
   colDef: GridColDef | null
@@ -146,36 +145,16 @@ const SHOW_HIDE_COLUMNS_LOCAL_STORAGE_KEY = 'showHideColumnsModel'
 
 const storedDraftForecast = new MorecastDraftForecast(localStorage)
 
-export interface ElevationAdjustmentHandle {
-  applyElevationAdjustment: (
-    stationCode: number,
-    model: string,
-    adjustmentCelsius: number,
-    overwriteExisting?: boolean
-  ) => string
-}
-
 interface TabbedDataGridProps {
-  onForecastStationChange?: (stationCode: number) => void
-  ref?: React.Ref<ElevationAdjustmentHandle>
   fromTo: DateRange
   setFromTo: React.Dispatch<React.SetStateAction<DateRange>>
   fetchWeatherIndeterminates: () => void
   modelElevationData: ModelElevationData
-  onCompareElevations: (stationCode: number) => void
 }
 
 export type handleShowHideChangeType = (weatherParam: keyof MoreCastParams, columnName: string, value: boolean) => void
 
-const TabbedDataGrid = ({
-  ref,
-  fromTo,
-  setFromTo,
-  fetchWeatherIndeterminates,
-  modelElevationData,
-  onCompareElevations,
-  onForecastStationChange
-}: TabbedDataGridProps) => {
+const TabbedDataGrid = ({ fromTo, setFromTo, fetchWeatherIndeterminates, modelElevationData }: TabbedDataGridProps) => {
   // store
   const dispatch: AppDispatch = useDispatch()
   const selectedStations = useSelector(selectSelectedStations)
@@ -238,24 +217,6 @@ const TabbedDataGrid = ({
     },
     [allRows]
   )
-
-  // elevation adjustment
-  const applyElevationAdjustment: ElevationAdjustmentHandle['applyElevationAdjustment'] = useCallback(
-    (stationCode, model, adjustmentCelsius, overwriteExisting = false) => {
-      const result = adjustStationTemperatures(visibleRows, stationCode, model, adjustmentCelsius, overwriteExisting)
-      if (result.rows.length) {
-        // include observations and subsequent days so indices keep their starting values
-        const changedRows = new Map(result.rows.map(row => [row.id, row]))
-        const stationRows = visibleRows.filter(row => row.stationCode === stationCode)
-        updateColumnHelper(stationRows.map(row => changedRows.get(row.id) ?? row))
-      }
-
-      return result.message
-    },
-    [visibleRows, updateColumnHelper]
-  )
-
-  useImperativeHandle(ref, () => ({ applyElevationAdjustment }), [applyElevationAdjustment])
 
   // forecast editing
   // persistence carries the latest observation through the remaining forecast days
@@ -714,7 +675,6 @@ const TabbedDataGrid = ({
       <ThemeProvider theme={gridTheme}>
         {forecastSummaryVisible ? (
           <ForecastSummaryDataGrid
-            onForecastStationChange={onForecastStationChange}
             loading={loading}
             rows={visibleRows}
             columnClickHandlerProps={columnClickHandlerProps}
@@ -723,7 +683,6 @@ const TabbedDataGrid = ({
           />
         ) : (
           <ForecastDataGrid
-            onForecastStationChange={onForecastStationChange}
             loading={loading}
             columnClickHandlerProps={columnClickHandlerProps}
             columnVisibilityModel={columnVisibilityModel}
@@ -733,7 +692,6 @@ const TabbedDataGrid = ({
             columnGroupingModel={columnGroupingModel}
             allMoreCast2Rows={visibleRows}
             modelElevationData={modelElevationData}
-            onCompareElevations={onCompareElevations}
             processRowUpdate={processRowUpdate}
           />
         )}
