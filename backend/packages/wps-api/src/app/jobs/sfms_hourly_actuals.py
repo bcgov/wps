@@ -17,7 +17,7 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.raster_graph import HOURLY_GRAPH, Target, TargetKeys
+from wps_sfms.raster_graph import HOURLY_GRAPH, Target
 from wps_sfms.rasters import FWIKeys
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -46,6 +46,16 @@ def lookback(current_hour: datetime) -> list[datetime]:
     return [current_hour - HOURLY_CADENCE.step * back for back in reversed(range(LOOKBACK_HOURS))]
 
 
+def fwi_output_keys(hour: datetime, raster_addresser: SFMSNGRasterAddresser) -> list[str]:
+    """The keys an actual run of ``hour`` writes its FWI indices to, as its walk plans them."""
+    return [
+        key
+        for planned in HOURLY_GRAPH.walk(Target(hour, RunType.ACTUAL), raster_addresser)
+        for raster, key in planned.output_keys.items()
+        if isinstance(raster, FWIParameter)
+    ]
+
+
 def hours_to_calculate(
     hours: list[datetime], existing: set[str], raster_addresser: SFMSNGRasterAddresser
 ) -> list[datetime]:
@@ -59,10 +69,7 @@ def hours_to_calculate(
     :return: The hours to calculate, oldest first, empty when every hour has its indices
     """
     for index, hour in enumerate(hours):
-        output_keys = TargetKeys(
-            HOURLY_GRAPH.cadence, Target(hour, RunType.ACTUAL), raster_addresser
-        ).output_keys_for(HOURLY_GRAPH.writes_of(FWIParameter))
-        if not all(key in existing for key in output_keys.values()):
+        if not all(key in existing for key in fwi_output_keys(hour, raster_addresser)):
             return hours[index:]
     return []
 
@@ -190,10 +197,10 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
         logger.info("Calculating hours %s to %s", hours[0].isoformat(), hours[-1].isoformat())
 
         # with no complete hour before the first, there's no FFMC to calculate forward from
-        previous_hour = Target(HOURLY_CADENCE.previous(hours[0]), RunType.ACTUAL)
-        reset_from_stations = not await TargetKeys(
-            HOURLY_GRAPH.cadence, previous_hour, raster_addresser
-        ).is_complete(s3_client, HOURLY_GRAPH.writes_of(FWIParameter))
+        previous_hour = HOURLY_CADENCE.previous(hours[0])
+        reset_from_stations = not await s3_client.all_objects_exist(
+            *fwi_output_keys(previous_hour, raster_addresser)
+        )
         async with ClientSession() as client_session:
             wfwx_api = WfwxApi(client_session)
             for hour in hours:

@@ -18,9 +18,8 @@ from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.julian_rasters import ensure_julian_archives, read_julian_rasters
 from wps_sfms.processors.temporal_fuel import publish_temporal_fuel_raster
-from wps_sfms.raster_graph.graph import TargetKeys
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
-from wps_sfms.rasters import DerivedRaster, Raster
+from wps_sfms.rasters import DerivedRaster
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
@@ -32,10 +31,6 @@ class TemporalFuel(Node):
     name = "temporal_fuel"
     writes = (DerivedRaster.TEMPORAL_FUEL,)
     job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
-
-    def planned_output_key(self, raster: Raster, keys: TargetKeys) -> S3Key | None:
-        # a version of the date's fuel grid is reused, or the next version built
-        return None
 
     async def produce(
         self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs

@@ -1,7 +1,7 @@
 """
 The kinds of node the raster graphs are made of, one module each, holding everything the node does:
 what it reads and writes, and how it produces its rasters. A node names the keys it writes with
-the addresser, the same functions the graph's walk plans them with (``TargetKeys.output_key``), so
+the addresser, the same functions the graph's walk plans them with (``target.output_key``), so
 a run writes where ``describe`` says it will.
 """
 

@@ -7,21 +7,15 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.cadence import Cadence
-from wps_shared.sfms.raster_addresser import (
-    S3Key,
-)
+from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.rasters import Raster, RasterKeys
 from wps_sfms.run_context import SFMSRunContext
-
-if TYPE_CHECKING:
-    from wps_sfms.raster_graph.graph import TargetKeys
 
 logger = logging.getLogger(__name__)
 
@@ -236,13 +230,6 @@ class Node(ABC):
     def unproduced_inputs(self, produced_keys: RasterKeys) -> list[Raster]:
         """Its same step inputs that no earlier node of the step produced."""
         return [raster for raster in self.same_step_rasters if raster not in produced_keys]
-
-    def planned_output_key(self, raster: Raster, keys: "TargetKeys") -> S3Key | None:
-        """
-        The key a step will write ``raster`` to, or None when that's only decided when the node
-        runs.
-        """
-        return keys.output_key(raster)
 
 
 @dataclass(frozen=True)

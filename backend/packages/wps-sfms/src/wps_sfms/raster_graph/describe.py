@@ -11,7 +11,8 @@ from datetime import UTC, datetime
 
 from wps_shared.run_type import RunType
 
-from wps_sfms.raster_graph.graph import RasterGraph, Target, TargetKeys
+from wps_sfms.raster_graph.graph import RasterGraph
+from wps_sfms.raster_graph.target import Target, seed_run_type
 from wps_sfms.raster_graph.graphs import DAILY_GRAPH, HOURLY_GRAPH
 from wps_sfms.raster_graph.node import PlannedKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -30,10 +31,10 @@ def describe(graph: RasterGraph, target: Target, raster_addresser: SFMSNGRasterA
           writes isi                                           .../isi_20250704.tif
     """
     when = target.target_datetime.strftime("%Y-%m-%d %H:%M UTC")
-    seed_run_type = TargetKeys(graph.cadence, target, raster_addresser).seed_run_type
+    seeded_from = seed_run_type(graph.cadence, target)
     lines = [
         f"{graph.cadence.name} {target.run_type.value} for {when}, "
-        f"seeded from {seed_run_type.value}s" + (", reset from stations" if target.reset else "")
+        f"seeded from {seeded_from.value}s" + (", reset from stations" if target.reset else "")
     ]
     for planned in graph.walk(target, raster_addresser):
         lines.append("")

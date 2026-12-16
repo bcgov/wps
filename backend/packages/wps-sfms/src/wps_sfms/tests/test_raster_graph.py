@@ -23,7 +23,6 @@ from wps_sfms.processors.fwi_calculators import (
 )
 from wps_sfms.raster_graph import (
     Target,
-    TargetKeys,
     DAILY_GRAPH,
     HOURLY_GRAPH,
     SEED_CHECK_FAILURE,
@@ -32,6 +31,7 @@ from wps_sfms.raster_graph import (
     RasterGraph,
 )
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
+from wps_sfms.raster_graph.target import output_key, seed_run_type
 from wps_sfms.raster_graph.nodes import FWIEquation, StationReset, Weather
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import FMC_KEY, WEATHER_KEYS, a_run, station_weather
@@ -460,24 +460,6 @@ def test_latest_daily_keys_are_todays_from_20_utc(graph, hour: int, expected):
     } == expected
 
 
-@pytest.mark.anyio
-@pytest.mark.parametrize("existing", [3, 2], ids=["all three indices", "ISI missing"])
-async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
-    addresser = SFMSNGRasterAddresser()
-    when = datetime(2025, 7, 4, 3, tzinfo=timezone.utc)
-    present = {
-        addresser.get_index_key(when, param, RunType.ACTUAL, HOURLY_CADENCE)
-        for param in (FWIParameter.FFMC, FWIParameter.FWI, FWIParameter.ISI)[:existing]
-    }
-    s3_client = MagicMock()
-    s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= present)
-
-    keys = TargetKeys(HOURLY_GRAPH.cadence, Target(when, RunType.ACTUAL), addresser)
-    complete = await keys.is_complete(s3_client, HOURLY_GRAPH.writes_of(FWIParameter))
-
-    assert complete is (existing == 3)
-
-
 def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
     target = Target(
         datetime(2025, 7, 5, 20, tzinfo=timezone.utc),
@@ -486,14 +468,16 @@ def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
     )
 
     seeds = walked_seed_keys(DAILY_GRAPH, target)
-    keys = TargetKeys(DAILY_CADENCE, target, SFMSNGRasterAddresser())
 
     assert seeds[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
-    assert keys.output_key(FWIParameter.FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
+    assert (
+        output_key(DAILY_CADENCE, target, SFMSNGRasterAddresser(), FWIParameter.FFMC)
+        == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
+    )
 
 
 @pytest.mark.parametrize(
-    "run_type,seed_actual_date,seed_run_type",
+    "run_type,seed_actual_date,expected",
     [
         (RunType.ACTUAL, None, RunType.ACTUAL),
         (RunType.FORECAST, date(2025, 7, 4), RunType.ACTUAL),
@@ -503,13 +487,13 @@ def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
     ids=["an actual", "a forecast's first day", "a later forecast day", "a forecast"],
 )
 def test_only_an_actual_or_a_forecasts_first_day_seeds_from_actuals(
-    run_type, seed_actual_date, seed_run_type
+    run_type, seed_actual_date, expected
 ):
     target = Target(
         datetime(2025, 7, 5, 20, tzinfo=timezone.utc), run_type, seed_actual_date=seed_actual_date
     )
 
-    assert TargetKeys(DAILY_CADENCE, target, SFMSNGRasterAddresser()).seed_run_type == seed_run_type
+    assert seed_run_type(DAILY_CADENCE, target) == expected
 
 
 # running a graph's FWI
