@@ -20,7 +20,7 @@ previous value or it needs correcting; it then has no previous step inputs.
 
 A node checks it fits in its graph when the graph is defined: its inputs are ones it can have,
 written by the nodes before it (``Node.check``). When a step runs, a node whose inputs don't exist
-is skipped (``PlannedNode.run``), and so are the nodes that read it.
+is skipped (``PlannedNode.find_missing_inputs``), and so are the nodes that read it.
 
 A graph has no time in it. A ``Target`` names a step and how it's run: its datetime, run type,
 the actual date a forecast is calculated forward from, and whether it's reset. ``RasterGraph.walk``

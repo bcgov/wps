@@ -261,39 +261,44 @@ class PlannedNode:
             if not await s3_client.all_objects_exist(key)
         ]
 
-    async def run(
-        self,
-        run_context: SFMSRunContext,
-        cadence: Cadence,
-        station_weather: Sequence[SFMSStationWeather],
-        produced_keys: RasterKeys,
-    ) -> NodeResult:
+    async def find_missing_inputs(
+        self, s3_client: S3Client, produced_keys: RasterKeys
+    ) -> NodeResult | None:
         """
-        Produce the node from its planned keys if its inputs exist, or skip it.
+        The inputs it can't run without: same step inputs the step's earlier nodes didn't produce,
+        then seeds that don't exist.
 
-        :param run_context: The run it's part of
-        :param cadence: The cadence of the graph producing it
-        :param station_weather: The step's station observations
+        :param s3_client: Client the seeds are looked up with
         :param produced_keys: The rasters the step's earlier nodes produced
-        :return: The rasters it wrote, or why it was skipped
+        :return: A skipped result naming them, or None when every input exists
         """
         node = self.node
         unproduced = node.unproduced_inputs(produced_keys)
         if unproduced:
             logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
             return NodeResult(unproduced_inputs=tuple(unproduced))
-
-        missing_seeds = await self.find_missing_seeds(run_context.s3_client)
+        missing_seeds = await self.find_missing_seeds(s3_client)
         if missing_seeds:
             logger.warning("Skipping %s: missing seeds %s", node.name, ", ".join(missing_seeds))
             return NodeResult(missing_seeds=tuple(missing_seeds))
+        return None
 
-        inputs = NodeInputs(
-            # what earlier nodes wrote, which for temporal fuel is only known once it's run
-            same_step_keys={raster: produced_keys[raster] for raster in node.same_step_rasters},
+    def resolve_inputs(
+        self, produced_keys: RasterKeys, station_weather: Sequence[SFMSStationWeather]
+    ) -> NodeInputs:
+        """
+        Its inputs at the keys they were actually produced at: a same step input's key is what
+        its earlier node wrote, which for temporal fuel is only known once it's run.
+
+        :param produced_keys: The rasters the step's earlier nodes produced
+        :param station_weather: The step's station observations
+        """
+        return NodeInputs(
+            same_step_keys={
+                raster: produced_keys[raster] for raster in self.node.same_step_rasters
+            },
             previous_step_keys=self.previous_step_keys,
             latest_daily_keys=self.latest_daily_keys,
             station_weather=station_weather,
             reset_from_stations=self.reset_from_stations,
         )
-        return NodeResult(await node.produce(run_context, cadence, inputs))

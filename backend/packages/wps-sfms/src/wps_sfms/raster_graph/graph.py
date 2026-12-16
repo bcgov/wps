@@ -12,7 +12,7 @@ from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import S3Key
 
-from wps_sfms.raster_graph.node import Node, PlannedNode
+from wps_sfms.raster_graph.node import Node, NodeResult, PlannedNode
 from wps_sfms.raster_graph.target import (
     Target,
     latest_daily_key,
@@ -117,11 +117,12 @@ class RasterGraph:
             for planned in self.walk(run_context.target, run_context.raster_addresser):
                 node = planned.node
                 if all(raster in produced_keys for raster in node.writes):
-                    logger.info("Skipping %s: its rasters already exist", node.name)
+                    logger.info("Not running %s: its rasters were provided", node.name)
                     continue
-                result = await planned.run(
-                    run_context, self.cadence, station_weather, produced_keys
-                )
+                result = await planned.find_missing_inputs(run_context.s3_client, produced_keys)
+                if result is None:
+                    inputs = planned.resolve_inputs(produced_keys, station_weather)
+                    result = NodeResult(await node.produce(run_context, self.cadence, inputs))
                 trace_node(run_context, self.cadence, planned, result)
                 if result.skipped:
                     skipped.append(node.name)
