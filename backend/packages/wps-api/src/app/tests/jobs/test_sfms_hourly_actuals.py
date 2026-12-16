@@ -51,7 +51,7 @@ def s3_with_complete_hours(
     existing |= {
         addresser.get_index_key(hour, param, RunType.ACTUAL, HOURLY_CADENCE)
         for hour in complete_hours
-        for param in HOURLY_GRAPH.writes_of(FWIParameter)
+        for param in (FWIParameter.FFMC, FWIParameter.ISI, FWIParameter.FWI)
     }
     if daily_bui:
         existing |= {

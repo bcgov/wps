@@ -9,7 +9,7 @@ from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
 
 from wps_sfms.processors.idw import RasterProcessor
-from wps_sfms.raster_graph import DAILY_GRAPH, HOURLY_GRAPH
+from wps_sfms.raster_graph import graphs
 from wps_sfms.raster_graph.nodes.weather import interpolate_weather
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import (
@@ -20,8 +20,8 @@ from wps_sfms.tests.run_test_utils import (
 # manifest keys strip this bucket's GDAL prefix
 pytestmark = pytest.mark.usefixtures("some_bucket")
 
-DAILY_JOBS = DAILY_GRAPH.node("weather").interpolation_jobs
-HOURLY_JOBS = HOURLY_GRAPH.node("weather").interpolation_jobs
+DAILY_JOBS = graphs.weather.interpolation_jobs
+HOURLY_JOBS = graphs.hourly_weather.interpolation_jobs
 
 
 def stub_weather_addresser(addresser: MagicMock) -> None:

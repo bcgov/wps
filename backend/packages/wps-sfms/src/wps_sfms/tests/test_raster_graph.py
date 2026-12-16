@@ -30,6 +30,7 @@ from wps_sfms.raster_graph import (
     Raster,
     RasterGraph,
 )
+from wps_sfms.raster_graph import graphs
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
 from wps_sfms.raster_graph.target import output_key, seed_run_type
 from wps_sfms.raster_graph.nodes import FWIEquation, StationReset, Weather
@@ -37,7 +38,7 @@ from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import FMC_KEY, WEATHER_KEYS, a_run, station_weather
 
 FFMC_RESET = StationReset(SFMSRunLogJobName.FFMC_INTERPOLATION, build_ffmc_field)
-HOURLY_WEATHER = Weather(interpolation_jobs=HOURLY_GRAPH.node("weather").interpolation_jobs)
+HOURLY_WEATHER = Weather(interpolation_jobs=graphs.hourly_weather.interpolation_jobs)
 
 
 def ffmc(**overrides) -> FWIEquation:
@@ -78,7 +79,7 @@ def hourly_fwi(isi_node: FWIEquation) -> FWIEquation:
         calculator=FWIFinalCalculator(),
         job_name=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
         same_step_inputs=isi_node.outputs(FWIParameter.ISI),
-        latest_daily_inputs=DAILY_GRAPH.node("bui").outputs(FWIParameter.BUI),
+        latest_daily_inputs=graphs.bui.outputs(FWIParameter.BUI),
     )
 
 
@@ -144,11 +145,11 @@ def test_every_node_reading_its_previous_value_can_be_reset_from_stations(graph)
 
 
 @pytest.mark.parametrize(
-    "node",
-    ["fmc", "weather", "danger_rating", "temporal_fuel"],
+    "no_inputs",
+    [graphs.fmc, graphs.weather, graphs.danger_rating, graphs.temporal_fuel],
+    ids=lambda node: node.name,
 )
-def test_the_nodes_with_no_inputs_are_made_from_stations_and_static_rasters(node):
-    no_inputs = DAILY_GRAPH.node(node)
+def test_the_nodes_with_no_inputs_are_made_from_stations_and_static_rasters(no_inputs):
 
     assert no_inputs.same_step_inputs == ()
     assert no_inputs.previous_step_inputs == ()
@@ -187,7 +188,7 @@ def test_an_input_is_a_raster_its_node_writes():
 
 
 def test_each_same_step_input_names_the_node_it_comes_from():
-    isi_node = DAILY_GRAPH.node("isi")
+    isi_node = graphs.isi
 
     assert [(i.node.name, i.raster) for i in isi_node.same_step_inputs] == [
         ("ffmc", FWIParameter.FFMC),
@@ -239,7 +240,7 @@ def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
         WeatherParameter.WIND_SPEED: "wind_speed.tif",
     }
 
-    assert DAILY_GRAPH.node("ffmc").unproduced_inputs(produced_keys) == [
+    assert graphs.ffmc.unproduced_inputs(produced_keys) == [
         WeatherParameter.RH,
         WeatherParameter.PRECIP,
     ]
@@ -824,7 +825,7 @@ async def test_the_daily_graph_feeds_fbp_this_steps_fuel_fmc_wind_ffmc_and_bui(d
     result = await DAILY_GRAPH.execute(run, stations)
 
     daily_steps["weather"].assert_awaited_once_with(
-        run, stations, DAILY_CADENCE, DAILY_GRAPH.node("weather").interpolation_jobs
+        run, stations, DAILY_CADENCE, graphs.weather.interpolation_jobs
     )
     daily_steps["danger_rating"].assert_awaited_once_with(run, stations)
     _, fuel, fmc, weather_keys, fwi_keys = daily_steps["primary_fbp"].await_args.args

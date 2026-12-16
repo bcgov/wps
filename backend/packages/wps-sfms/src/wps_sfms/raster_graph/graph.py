@@ -57,18 +57,6 @@ class RasterGraph:
         for position, node in enumerate(self.nodes):
             node.check(earlier=self.nodes[:position], daily_nodes=daily_nodes)
 
-    def node(self, name: str) -> Node:
-        for node in self.nodes:
-            if node.name == name:
-                return node
-        raise KeyError(name)
-
-    def writes_of[R: Raster](self, kind: type[R]) -> tuple[R, ...]:
-        """The rasters of one kind the graph writes, e.g. its FWI indices."""
-        return tuple(
-            raster for node in self.nodes for raster in node.writes if isinstance(raster, kind)
-        )
-
     def walk(
         self, target: Target, raster_addresser: SFMSNGRasterAddresser
     ) -> Iterator[PlannedNode]:
