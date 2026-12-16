@@ -1,4 +1,4 @@
-FROM postgres:16
+FROM postgres:19
 
 # Set the locale
 ENV LC_ALL en_US.UTF-8
