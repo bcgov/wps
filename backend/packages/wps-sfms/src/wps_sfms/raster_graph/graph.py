@@ -139,8 +139,11 @@ class StepKeys:
                 return addresser.get_fbp_key(step, raster, run_type)
             case DerivedRaster.DANGER_RATING:
                 return addresser.get_danger_rating_key(step, run_type)
-            case DerivedRaster.FMC | DerivedRaster.TEMPORAL_FUEL:
-                raise ValueError(f"{raster.value}'s node plans its own key")
+            case DerivedRaster.FMC:
+                # FMC depends on the date alone, so it's shared by every run on the date
+                return addresser.get_fmc_key(step.date())
+            case DerivedRaster.TEMPORAL_FUEL:
+                raise ValueError("temporal fuel's key is decided when it runs")
 
     def output_keys_for(self, rasters: Iterable[Raster]) -> dict[Raster, S3Key]:
         """The keys the step writes ``rasters`` to, e.g. ``graph.writes_of(FWIParameter)``."""

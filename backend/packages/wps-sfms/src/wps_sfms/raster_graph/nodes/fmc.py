@@ -2,12 +2,10 @@
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
-from wps_shared.sfms.raster_addresser import S3Key
 
 from wps_sfms.processors.foliar_moisture_content import FoliarMoistureContentProcessor
-from wps_sfms.raster_graph.graph import StepKeys
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
-from wps_sfms.rasters import DerivedRaster, Raster
+from wps_sfms.rasters import DerivedRaster
 from wps_sfms.run_context import SFMSRunContext
 
 
@@ -17,10 +15,6 @@ class FoliarMoistureContent(Node):
     name = "fmc"
     writes = (DerivedRaster.FMC,)
     job_names = (SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,)
-
-    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
-        # FMC depends on the date alone, so it's shared by every run on the date
-        return step_keys.raster_addresser.get_fmc_key(step_keys.target_datetime.date())
 
     async def produce(self, inputs: NodeInputs) -> Produced:
         return await calculate_fmc(inputs.run_context)
