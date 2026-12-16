@@ -80,6 +80,7 @@ const TestGrid = () => {
       setFromTo={vi.fn()}
       fetchWeatherIndeterminates={vi.fn()}
       modelElevationData={elevations}
+      onCompareElevations={vi.fn()}
     />
   )
 }
@@ -135,9 +136,13 @@ describe('station sections', () => {
     vi.restoreAllMocks()
   })
 
-  it('labels model elevations with tooltips, including unavailable elevations', async () => {
+  it('labels the terrain action and model elevations with tooltips, including unavailable elevations', async () => {
     renderGrid()
-    await screen.findByRole('button', { name: 'Station metadata for Alpha station' })
+    const terrain = await screen.findByRole('button', { name: 'Compare model elevations for Alpha station' })
+    await userEvent.hover(terrain)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Forecast by elevation')
+    await userEvent.unhover(terrain)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
     const header = stationHeader('Alpha station')
     for (const model of ['HRDPS', 'ECMWF']) {
       const elevation = header.querySelector<HTMLElement>(`[data-field="temp${model}"] span`)!
@@ -153,7 +158,6 @@ describe('station sections', () => {
     await screen.findByRole('button', { name: 'Station metadata for Alpha station' })
     const row = stationHeader('Alpha station')
     expect(container.querySelectorAll('.modelElevationRow')).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: /Compare model elevations/ })).not.toBeInTheDocument()
     expect(screen.getAllByText('Alpha station')).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /hide children|see children/ })).not.toBeInTheDocument()
     expect(row).toHaveTextContent('Elevation: 900 m')

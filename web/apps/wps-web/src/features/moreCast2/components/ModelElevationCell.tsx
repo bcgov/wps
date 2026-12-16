@@ -1,4 +1,5 @@
-import { Box, Tooltip, Typography } from '@mui/material'
+import TerrainIcon from '@mui/icons-material/Terrain'
+import { Box, IconButton, Tooltip, Typography } from '@mui/material'
 import { formatElevation, type ModelElevationRow } from '../modelElevation'
 import StationInfoTooltip from './StationInfoTooltip'
 
@@ -8,9 +9,17 @@ interface ModelElevationCellProps {
   value: string
   model?: string
   hasFocus?: boolean
+  onCompareElevations?: (stationCode: number) => void
 }
 
-const ModelElevationCell = ({ row, field, value, model, hasFocus = false }: ModelElevationCellProps) => {
+const ModelElevationCell = ({
+  row,
+  field,
+  value,
+  model,
+  hasFocus = false,
+  onCompareElevations
+}: ModelElevationCellProps) => {
   if (field === 'stationName') {
     return (
       <Box
@@ -39,6 +48,27 @@ const ModelElevationCell = ({ row, field, value, model, hasFocus = false }: Mode
           <Typography component="span" variant="caption" sx={{ lineHeight: '16px' }}>
             Elevation: {formatElevation(row.stationElevation)}
           </Typography>
+          {onCompareElevations && (
+            <Tooltip title="Forecast by elevation" describeChild>
+              <IconButton
+                size="small"
+                aria-label={`Compare model elevations for ${row.stationName}`}
+                tabIndex={hasFocus ? 0 : -1}
+                sx={{ p: 0, width: 16, height: 16 }}
+                onClick={event => {
+                  event.stopPropagation()
+                  onCompareElevations(row.stationCode)
+                }}
+                onDoubleClick={event => event.stopPropagation()}
+                onKeyDown={event => {
+                  // keep grid keyboard handling from stealing the comparison button action
+                  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+                }}
+              >
+                <TerrainIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
       </Box>
     )

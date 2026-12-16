@@ -7,6 +7,7 @@ import { Provider } from 'react-redux'
 import { vi } from 'vitest'
 
 const modelElevationData = { latestRuns: {}, stationElevations: new Map() }
+const onCompareElevations = vi.fn()
 
 const FROM_TO: DateRange = {}
 const SET_FROM_TO: React.Dispatch<React.SetStateAction<DateRange>> = vi.fn()
@@ -44,6 +45,7 @@ describe('TabbedDataGrid', () => {
       <Provider store={store}>
         <TabbedDataGrid
           modelElevationData={modelElevationData}
+          onCompareElevations={onCompareElevations}
           fromTo={FROM_TO}
           setFromTo={SET_FROM_TO}
           fetchWeatherIndeterminates={vi.fn()}
@@ -64,6 +66,7 @@ describe('TabbedDataGrid', () => {
       <Provider store={store}>
         <TabbedDataGrid
           modelElevationData={modelElevationData}
+          onCompareElevations={onCompareElevations}
           fromTo={FROM_TO}
           setFromTo={SET_FROM_TO}
           fetchWeatherIndeterminates={fetchWeatherIndeterminatesMock}
@@ -87,6 +90,7 @@ describe('TabbedDataGrid', () => {
       <Provider store={store}>
         <TabbedDataGrid
           modelElevationData={modelElevationData}
+          onCompareElevations={onCompareElevations}
           fromTo={FROM_TO}
           setFromTo={SET_FROM_TO}
           fetchWeatherIndeterminates={fetchWeatherIndeterminatesMock}
@@ -110,6 +114,7 @@ describe('TabbedDataGrid', () => {
       <Provider store={store}>
         <TabbedDataGrid
           modelElevationData={modelElevationData}
+          onCompareElevations={onCompareElevations}
           fromTo={FROM_TO}
           setFromTo={SET_FROM_TO}
           fetchWeatherIndeterminates={fetchWeatherIndeterminatesMock}
