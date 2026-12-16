@@ -1,8 +1,8 @@
 """
 Tracing a raster graph's run in its manifest. ``RasterGraph.execute`` traces each node once it's
 run: the seeds it read and the rasters it wrote or reused from an earlier run, or the seeds it was
-missing if it was skipped. A node records what only it knows, such as the static and
-Julian date rasters it read.
+missing if it was skipped, and the static rasters FMC is calculated from. Other nodes record
+what only they know, such as the static and Julian date rasters they read.
 """
 
 from wps_sfms.raster_graph.node import NodeResult, PlannedNode, StepContext
@@ -37,6 +37,13 @@ def trace_node(step: StepContext, planned: PlannedNode, result: NodeResult) -> N
         match raster:
             case DerivedRaster.FMC:
                 manifest.record_fmc_raster(key)
+                # only a run that calculates FMC reads its static inputs
+                addresser = step.run_context.raster_addresser
+                manifest.record_fmc_static_inputs(
+                    addresser.get_elevation_key(),
+                    addresser.get_latitude_key(),
+                    addresser.get_longitude_key(),
+                )
             case DerivedRaster.TEMPORAL_FUEL:
                 manifest.record_temporal_fuel_raster(key)
             case DerivedRaster.DANGER_RATING:

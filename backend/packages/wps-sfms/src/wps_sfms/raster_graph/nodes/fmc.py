@@ -48,6 +48,4 @@ async def calculate_fmc(context: SFMSRunContext) -> Produced:
     # only the first run to process a date calculates its FMC; later runs reuse it
     if target_date in fmc_keys.reused_keys:
         return Produced(reused={DerivedRaster.FMC: fmc_keys.reused_keys[target_date]})
-    # only a run that calculates FMC reads its static inputs
-    context.manifest.record_fmc_static_inputs(fmc_inputs)
     return Produced(written={DerivedRaster.FMC: fmc_keys.processed_keys[target_date]})

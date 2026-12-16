@@ -107,6 +107,9 @@ def make_mock_daily_sfms_dependencies(
     addresser.get_aspect_key.side_effect = lambda: "sfms_ng/static/bc_aspect.tif"
     addresser.get_dem_key.side_effect = lambda: "/vsis3/test-bucket/sfms/static/bc_elevation.tif"
     addresser.get_mask_key.side_effect = lambda: "/vsis3/test-bucket/sfms/static/bc_mask.tif"
+    addresser.get_elevation_key.side_effect = lambda: "sfms_ng/static/bc_elevation.tif"
+    addresser.get_latitude_key.side_effect = lambda: "sfms_ng/static/latitude.tif"
+    addresser.get_longitude_key.side_effect = lambda: "sfms_ng/static/longitude.tif"
     addresser.get_weather_key.side_effect = raster_key
     addresser.get_index_key.side_effect = raster_key
     addresser.get_fbp_key.side_effect = raster_key
@@ -134,9 +137,6 @@ def make_mock_daily_sfms_dependencies(
 
     fmc_inputs = MagicMock()
     fmc_inputs.output_keys.__getitem__.side_effect = fmc_key
-    fmc_inputs.elevation_key = "/vsis3/test-bucket/sfms_ng/static/bc_elevation.tif"
-    fmc_inputs.latitude_key = "/vsis3/test-bucket/sfms_ng/static/latitude.tif"
-    fmc_inputs.longitude_key = "/vsis3/test-bucket/sfms_ng/static/longitude.tif"
     addresser.get_fmc_inputs.return_value = fmc_inputs
     fmc_processor = MagicMock(spec=FoliarMoistureContentProcessor)
     # every date's FMC raster is processed rather than reused

@@ -27,7 +27,6 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.raster_inputs import FoliarMoistureContentInputs
 from wps_sfms.rasters import RasterKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -159,14 +158,12 @@ class SFMSRunManifest(BaseModel):
         self.input.fuel_raster.temporal = fuel_key
         self.reused.fuel_raster = fuel_key
 
-    def record_fmc_static_inputs(self, fmc_inputs: FoliarMoistureContentInputs) -> None:
+    def record_fmc_static_inputs(
+        self, elevation_key: str, latitude_key: str, longitude_key: str
+    ) -> None:
         """Record the static rasters used to calculate FMC."""
         self.record_static_rasters(
-            {
-                "elevation": fmc_inputs.elevation_key,
-                "latitude": fmc_inputs.latitude_key,
-                "longitude": fmc_inputs.longitude_key,
-            }
+            {"elevation": elevation_key, "latitude": latitude_key, "longitude": longitude_key}
         )
 
     def record_fmc_raster(self, key: str) -> None:

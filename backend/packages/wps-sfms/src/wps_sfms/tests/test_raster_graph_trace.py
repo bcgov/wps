@@ -58,7 +58,7 @@ def test_weather_is_traced_by_parameter():
     assert manifest(step).output.weather == {"temperature": temperature_key}
 
 
-def test_a_built_fmc_raster_is_an_input_and_an_output():
+def test_a_built_fmc_raster_is_an_input_and_an_output_read_from_static_rasters():
     step = a_step()
 
     trace_node(
@@ -69,6 +69,11 @@ def test_a_built_fmc_raster_is_an_input_and_an_output():
     assert traced.input.fmc_raster == FMC_KEY
     assert traced.output.fmc_raster == FMC_KEY
     assert traced.reused.fmc_raster is None
+    assert traced.input.static_rasters == {
+        "elevation": "sfms_ng/static/bc_elevation.tif",
+        "latitude": "sfms_ng/static/latitude.tif",
+        "longitude": "sfms_ng/static/longitude.tif",
+    }
 
 
 def test_a_reused_fmc_raster_is_an_input_but_not_an_output():
@@ -82,6 +87,8 @@ def test_a_reused_fmc_raster_is_an_input_but_not_an_output():
     assert traced.input.fmc_raster == FMC_KEY
     assert traced.output.fmc_raster is None
     assert traced.reused.fmc_raster == FMC_KEY
+    # only a run that calculates FMC reads its static inputs
+    assert traced.input.static_rasters == {}
 
 
 def test_a_built_fuel_grid_is_an_input_and_an_output():

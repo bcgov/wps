@@ -75,7 +75,9 @@ def record_everything(manifest: SFMSRunManifest) -> None:
         longitude_key="/vsis3/some bucket/sfms_ng/static/longitude.tif",
         output_keys={FOR_DATE: "sfms_ng/static/fmc/2026/10/13/fmc_20261013.tif"},
     )
-    manifest.record_fmc_static_inputs(fmc_inputs)
+    manifest.record_fmc_static_inputs(
+        fmc_inputs.elevation_key, fmc_inputs.latitude_key, fmc_inputs.longitude_key
+    )
     # an earlier run calculated the date's FMC, so this one reuses it
     manifest.record_reused_fmc_raster(fmc_inputs.output_keys[FOR_DATE])
     for weather_param in SFMSInterpolatedWeatherParameter:

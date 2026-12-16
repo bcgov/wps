@@ -40,21 +40,9 @@ async def test_calculating_fmc_records_its_failure(mocker: MockerFixture, tracke
 
     assert run.manifest.failed_step == SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT.value
     # nothing is recorded until it's known whether it calculated or reused FMC
-    assert run.manifest.input.static_rasters == {}
     assert run.manifest.input.fmc_raster is None
     assert run.manifest.output.fmc_raster is None
     assert run.manifest.reused.fmc_raster is None
-
-
-def fmc_addresser() -> MagicMock:
-    """An addresser giving FMC's static inputs."""
-    addresser = MagicMock()
-    addresser.get_fmc_inputs.return_value = MagicMock(
-        elevation_key="sfms_ng/static/bc_elevation.tif",
-        latitude_key="sfms_ng/static/latitude.tif",
-        longitude_key="sfms_ng/static/longitude.tif",
-    )
-    return addresser
 
 
 @pytest.mark.anyio
@@ -67,7 +55,7 @@ async def test_fmc_is_calculated_from_its_static_inputs(mocker: MockerFixture, t
             processed_keys={date(2025, 7, 4): FMC_KEY}, reused_keys={}
         )
     )
-    run = a_run(addresser=fmc_addresser())
+    run = a_run()
 
     fmc = await calculate_fmc(run)
 
@@ -75,12 +63,6 @@ async def test_fmc_is_calculated_from_its_static_inputs(mocker: MockerFixture, t
     run.raster_addresser.get_fmc_inputs.assert_called_once_with(
         [date(2025, 7, 4)], run.base_fuel_raster_path
     )
-    # the calculation read the static inputs, and the raster graph traces the raster itself
-    assert run.manifest.input.static_rasters == {
-        "elevation": "sfms_ng/static/bc_elevation.tif",
-        "latitude": "sfms_ng/static/latitude.tif",
-        "longitude": "sfms_ng/static/longitude.tif",
-    }
 
 
 @pytest.mark.anyio
@@ -94,10 +76,8 @@ async def test_fmc_reuses_an_existing_raster(mocker: MockerFixture, tracked_jobs
             processed_keys={}, reused_keys={date(2025, 7, 4): FMC_KEY}
         )
     )
-    run = a_run(addresser=fmc_addresser())
+    run = a_run()
 
     fmc = await calculate_fmc(run)
 
     assert fmc == Produced(reused={DerivedRaster.FMC: FMC_KEY})
-    # a reused raster's static inputs weren't read by this run
-    assert run.manifest.input.static_rasters == {}
