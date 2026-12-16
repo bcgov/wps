@@ -9,15 +9,16 @@ import SidePanelToggle from '@wps/ui/SidePanelToggle'
 import { MORE_CAST_DOC_TITLE, MORE_CAST_NAME } from '@wps/utils/constants'
 import { type RootState, selectAuthentication, selectStationGroups, selectStationGroupsMembers } from 'app/rootReducer'
 import type { AppDispatch } from 'app/store'
+import ModelElevationComparisonPanel from 'features/moreCast2/components/ModelElevationComparisonPanel'
 import StationPanel from 'features/moreCast2/components/StationPanel'
-import TabbedDataGrid from 'features/moreCast2/components/TabbedDataGrid'
+import TabbedDataGrid, { type ElevationAdjustmentHandle } from 'features/moreCast2/components/TabbedDataGrid'
 import { getModelElevationData } from 'features/moreCast2/modelElevation'
 import { getWeatherIndeterminates, selectAllMoreCast2Rows } from 'features/moreCast2/slices/dataSlice'
 import { selectedStationsChanged, selectSelectedStations } from 'features/moreCast2/slices/selectedStationsSlice'
 import { getDefaultDateRange } from 'features/moreCast2/util'
 import { isEmpty } from 'lodash'
 import { DateTime } from 'luxon'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 
 export const Root = styled('div')({
@@ -62,7 +63,11 @@ const MoreCast2Page = () => {
   const { idir } = useSelector(selectAuthentication)
   const selectedStations = useSelector(selectSelectedStations)
   const morecast2Rows = useSelector(selectAllMoreCast2Rows)
+  const actuals = useSelector((state: RootState) => state.weatherIndeterminates.actuals)
   const modelPredictions = useSelector((state: RootState) => state.weatherIndeterminates.predictions)
+
+  // refs
+  const gridRef = useRef<ElevationAdjustmentHandle>(null)
 
   // state
   const [selectedStationGroup, setSelectedStationGroup] = useState<StationGroup>()
@@ -70,6 +75,7 @@ const MoreCast2Page = () => {
   const [fromTo, setFromTo] = useState<DateRange>(() => getDefaultDateRange())
   const [selectedGroupsMembers, setSelectedGroupsMembers] = useState([...members])
   const [sidePanelCollapsed, setSidePanelCollapsed] = useState(false)
+  const [comparisonStationCode, setComparisonStationCode] = useState<number | null>(null)
 
   // derived data
   const modelElevationData = useMemo(() => {
@@ -77,6 +83,16 @@ const MoreCast2Page = () => {
     const modelRows = morecast2Rows.filter(row => stationCodes.has(row.stationCode))
     return getModelElevationData(modelRows, modelPredictions, selectedStations)
   }, [morecast2Rows, modelPredictions, selectedStations])
+  const comparisonStation = selectedStations.find(station => station.station_code === comparisonStationCode)
+
+  const comparisonStationData = comparisonStation
+    ? {
+        stationCode: comparisonStation.station_code,
+        stationName: comparisonStation.display_label,
+        stationElevation: comparisonStation.elevation ?? null,
+        modelElevations: modelElevationData.stationElevations.get(comparisonStation.station_code)?.modelElevations ?? {}
+      }
+    : null
 
   // callbacks
   const fetchWeatherIndeterminates = useCallback(() => {
@@ -87,11 +103,30 @@ const MoreCast2Page = () => {
     }
   }, [dispatch, members, fromTo.startDate, fromTo.endDate])
 
+  const handleApplyElevationAdjustment = (model: string, adjustmentCelsius: number, overwriteExisting: boolean) =>
+    gridRef.current?.applyElevationAdjustment(comparisonStationCode!, model, adjustmentCelsius, overwriteExisting) ??
+    'Forecast data is unavailable.'
+
+  const handleForecastStationChange = useCallback((stationCode: number) => {
+    setComparisonStationCode(current => (current === null ? null : stationCode))
+  }, [])
+
   const handleToggleSidePanel = useCallback(() => {
     setSidePanelCollapsed(current => !current)
   }, [])
 
+  const handleCompareElevations = useCallback((stationCode: number) => {
+    setComparisonStationCode(stationCode)
+    setSidePanelCollapsed(false)
+  }, [])
+
+  const handleCloseComparison = () => setComparisonStationCode(null)
+
   // effects
+  useEffect(() => {
+    if (!comparisonStation) setComparisonStationCode(null)
+  }, [comparisonStation])
+
   useEffect(() => {
     document.title = MORE_CAST_DOC_TITLE
     dispatch(fetchStationGroups())
@@ -123,7 +158,7 @@ const MoreCast2Page = () => {
       <Content>
         <SidePanel id="morecast-side-panel" style={sidePanelCollapsed ? { display: 'none' } : undefined}>
           {/* keep the selector mounted so closing restores its selection and scroll position */}
-          <Box sx={{ display: 'flex', flex: 1, minHeight: 0 }}>
+          <Box sx={{ display: 'flex', flex: 1, minHeight: 0, visibility: comparisonStation ? 'hidden' : 'visible' }}>
             <StationPanel
               idir={idir}
               loading={groupsLoading}
@@ -133,6 +168,13 @@ const MoreCast2Page = () => {
               stationGroupMembers={selectedGroupsMembers}
             />
           </Box>
+          <ModelElevationComparisonPanel
+            referenceWeather={{ actuals, predictions: modelPredictions }}
+            key={comparisonStationCode ?? 'closed'}
+            onApply={handleApplyElevationAdjustment}
+            station={comparisonStationData}
+            onClose={handleCloseComparison}
+          />
         </SidePanel>
         <SidePanelToggle
           collapsed={sidePanelCollapsed}
@@ -141,10 +183,13 @@ const MoreCast2Page = () => {
         />
         <Observations>
           <TabbedDataGrid
+            ref={gridRef}
             fromTo={fromTo}
             setFromTo={setFromTo}
             fetchWeatherIndeterminates={fetchWeatherIndeterminates}
             modelElevationData={modelElevationData}
+            onCompareElevations={handleCompareElevations}
+            onForecastStationChange={handleForecastStationChange}
           />
         </Observations>
       </Content>

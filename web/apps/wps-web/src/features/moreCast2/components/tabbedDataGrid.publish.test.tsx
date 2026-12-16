@@ -30,6 +30,7 @@ vi.mock('@wps/api/moreCast2API', async importOriginal => ({
 }))
 
 const modelElevationData = { latestRuns: {}, stationElevations: new Map() }
+const onCompareElevations = vi.fn()
 
 const timestamp = DateTime.utc(2030, 7, 4, 20)
 const skipped: WF1SkippedForecast[] = [
@@ -99,6 +100,7 @@ const renderPublishing = async (refresh = vi.fn(), testStore = createPublishingS
     <Provider store={testStore}>
       <TabbedDataGrid
         modelElevationData={modelElevationData}
+        onCompareElevations={onCompareElevations}
         fromTo={{}}
         setFromTo={vi.fn()}
         fetchWeatherIndeterminates={refresh}
@@ -216,6 +218,7 @@ describe('MoreCast publishing', () => {
       <Provider store={testStore}>
         <TabbedDataGrid
           modelElevationData={modelElevationData}
+          onCompareElevations={onCompareElevations}
           fromTo={{}}
           setFromTo={vi.fn()}
           fetchWeatherIndeterminates={refresh}
@@ -276,6 +279,7 @@ describe('MoreCast publishing', () => {
       <Provider store={store}>
         <TabbedDataGrid
           modelElevationData={modelElevationData}
+          onCompareElevations={onCompareElevations}
           fromTo={{}}
           setFromTo={vi.fn()}
           fetchWeatherIndeterminates={vi.fn()}
