@@ -24,7 +24,7 @@ from wps_sfms.processors.fwi_calculators import (
 from wps_sfms.raster_graph import (
     DAILY_GRAPH,
     HOURLY_GRAPH,
-    SEED_CHECK_STEP,
+    SEED_CHECK_FAILURE,
     DerivedRaster,
     RasterGraph,
 )
@@ -421,7 +421,7 @@ def test_a_latest_daily_input_is_from_a_node_of_the_daily_graph(daily_graph):
     ids=["daily", "hourly after 20 UTC", "hourly at midnight", "hourly at 20 UTC"],
 )
 def test_seed_keys_are_the_previous_step_and_latest_daily_inputs(graph, when: datetime, expected):
-    keys = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()
+    keys = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seeds()
 
     assert keys == expected
 
@@ -459,7 +459,7 @@ def test_latest_daily_keys_are_todays_from_20_utc(graph, hour: int, expected):
 
     step = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser())
 
-    assert step.latest_daily_keys() == expected
+    assert step.latest_daily_seeds() == expected
 
 
 @pytest.mark.anyio
@@ -486,7 +486,7 @@ def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
         when, RunType.FORECAST, SFMSNGRasterAddresser(), seed_run_type=RunType.ACTUAL
     )
 
-    assert step.seed_keys()[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
+    assert step.seeds()[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
     assert step.output_key(FWIParameter.FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
 
 
@@ -620,7 +620,7 @@ async def test_daily_fwi_is_skipped_when_seeds_are_missing(fwi_processor):
     fwi_processor.calculate_index.assert_not_awaited()
     assert run.manifest.input.seed_rasters == {}
     assert run.manifest.output.fwi == {}
-    assert run.manifest.failed_step == SEED_CHECK_STEP
+    assert run.manifest.failed_step == SEED_CHECK_FAILURE
 
 
 @pytest.mark.anyio
@@ -721,7 +721,7 @@ async def test_only_hourly_fwi_is_skipped_when_the_daily_bui_is_missing(
         SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
         SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
     ]
-    assert run.manifest.failed_step == SEED_CHECK_STEP
+    assert run.manifest.failed_step == SEED_CHECK_FAILURE
 
 
 @pytest.mark.anyio
@@ -766,7 +766,7 @@ async def test_an_hourly_reset_still_resets_ffmc_when_the_daily_bui_is_missing(
         SFMSRunLogJobName.HOURLY_FFMC_INTERPOLATION,
         SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
     ]
-    assert run.manifest.failed_step == SEED_CHECK_STEP
+    assert run.manifest.failed_step == SEED_CHECK_FAILURE
 
 
 # running the whole daily graph
@@ -849,7 +849,7 @@ async def test_a_missing_seed_skips_only_the_nodes_that_depend_on_it(daily_steps
         FWIParameter.DC,
         FWIParameter.BUI,
     }
-    assert run.manifest.failed_step == SEED_CHECK_STEP
+    assert run.manifest.failed_step == SEED_CHECK_FAILURE
 
 
 @pytest.mark.anyio

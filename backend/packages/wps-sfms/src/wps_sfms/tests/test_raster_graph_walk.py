@@ -39,7 +39,7 @@ def test_the_walks_seeds_are_the_steps_seeds(graph, step_keys):
     for node in graph.walk(step_keys):
         seeds.update(node.seed_keys)
 
-    assert seeds == step_keys.seed_keys()
+    assert seeds == step_keys.seeds()
 
 
 def test_a_reset_node_reads_no_previous_value():

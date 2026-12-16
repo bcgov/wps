@@ -102,19 +102,16 @@ class StepKeys:
             latest_daily, self.seed_run_type, raster.value, DAILY_CADENCE
         )
 
-    def previous_step_keys(self) -> dict[Raster, S3Key]:
-        """The keys of every node's previous step inputs."""
-        return {
-            raster: self.previous_step_key(raster) for raster in self.graph.previous_step_inputs
-        }
-
-    def latest_daily_keys(self) -> dict[Raster, S3Key]:
+    def latest_daily_seeds(self) -> dict[Raster, S3Key]:
         """The keys of every node's latest daily inputs, e.g. the daily BUI hourly FWI reads."""
         return {raster: self.latest_daily_key(raster) for raster in self.graph.latest_daily_inputs}
 
-    def seed_keys(self) -> dict[Raster, S3Key]:
+    def seeds(self) -> dict[Raster, S3Key]:
         """The keys of every node's seeds: its previous step and latest daily inputs."""
-        return self.previous_step_keys() | self.latest_daily_keys()
+        previous_step_seeds = {
+            raster: self.previous_step_key(raster) for raster in self.graph.previous_step_inputs
+        }
+        return previous_step_seeds | self.latest_daily_seeds()
 
     async def missing_seeds(self, s3_client: S3Client) -> list[str]:
         """
@@ -125,7 +122,7 @@ class StepKeys:
         """
         return [
             f"{raster.value}={key}"
-            for raster, key in self.seed_keys().items()
+            for raster, key in self.seeds().items()
             if not await s3_client.all_objects_exist(key)
         ]
 
@@ -135,13 +132,13 @@ class StepKeys:
             self.target_datetime, self.run_type, raster.value, self.graph.cadence
         )
 
-    def output_keys(self, rasters: Iterable[Raster]) -> dict[Raster, S3Key]:
+    def output_keys_for(self, rasters: Iterable[Raster]) -> dict[Raster, S3Key]:
         """The keys the step writes ``rasters`` to, e.g. ``graph.writes_of(FWIParameter)``."""
         return {raster: self.output_key(raster) for raster in rasters}
 
     async def is_complete(self, s3_client: S3Client, rasters: Iterable[Raster]) -> bool:
         """Whether every one of ``rasters`` the step writes exists."""
-        return await s3_client.all_objects_exist(*self.output_keys(rasters).values())
+        return await s3_client.all_objects_exist(*self.output_keys_for(rasters).values())
 
 
 @dataclass(frozen=True)
@@ -217,13 +214,11 @@ class RasterGraph:
         :param step_keys: The step's keys, from ``raster_keys_for`` or ``StepKeys.for_run``
         :param reset: Whether nodes reading their previous value are reset from stations instead
         """
-        planned_outputs: dict[Raster, S3Key | None] = {}
+        planned_keys: dict[Raster, S3Key | None] = {}
         for node in self.nodes:
             planned = PlannedNode(
                 node,
-                same_step_keys={
-                    raster: planned_outputs[raster] for raster in node.same_step_rasters
-                },
+                same_step_keys={raster: planned_keys[raster] for raster in node.same_step_rasters},
                 previous_step_keys={
                     raster: step_keys.previous_step_key(raster)
                     for raster in node.previous_step_inputs_for(reset)
@@ -236,7 +231,7 @@ class RasterGraph:
                     raster: node.planned_output_key(raster, step_keys) for raster in node.writes
                 },
             )
-            planned_outputs.update(planned.output_keys)
+            planned_keys.update(planned.output_keys)
             yield planned
 
     async def execute(

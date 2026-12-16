@@ -6,7 +6,7 @@ import pytest
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
-from wps_sfms.raster_graph import DAILY_GRAPH, SEED_CHECK_STEP, DerivedRaster, StepKeys
+from wps_sfms.raster_graph import DAILY_GRAPH, SEED_CHECK_FAILURE, DerivedRaster, StepKeys
 from wps_sfms.raster_graph.node import NodeResult, PlannedNode, Produced, StepContext
 from wps_sfms.raster_graph.trace import trace_node
 from wps_sfms.run_manifest import SFMSRunManifest
@@ -124,7 +124,7 @@ def test_missing_seeds_are_the_runs_failure_and_nothing_is_read_or_written():
 
     traced = manifest(step)
     assert traced.status == "failed"
-    assert traced.failed_step == SEED_CHECK_STEP
+    assert traced.failed_step == SEED_CHECK_FAILURE
     assert f"ffmc={YESTERDAYS_FFMC}" in traced.failure_message
     assert traced.input.seed_rasters == {}
     assert traced.output.fwi == {}

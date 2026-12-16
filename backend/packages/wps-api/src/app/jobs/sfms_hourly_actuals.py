@@ -60,7 +60,7 @@ def hours_to_calculate(
     for index, hour in enumerate(hours):
         output_keys = HOURLY_GRAPH.raster_keys_for(
             hour, RunType.ACTUAL, raster_addresser
-        ).output_keys(HOURLY_GRAPH.writes_of(FWIParameter))
+        ).output_keys_for(HOURLY_GRAPH.writes_of(FWIParameter))
         if not all(key in existing for key in output_keys.values()):
             return hours[index:]
     return []
@@ -118,7 +118,7 @@ async def run_sfms_hourly_actual(
     }
     weather_complete = all(key in existing for key in weather_keys.values())
     step_keys = HOURLY_GRAPH.raster_keys_for(hour, RunType.ACTUAL, raster_addresser)
-    daily_bui_keys = step_keys.latest_daily_keys().values()
+    daily_bui_keys = step_keys.latest_daily_seeds().values()
     has_daily_bui = all(key in existing for key in daily_bui_keys)
     if weather_complete and not has_daily_bui:
         # nothing to do until the daily BUI exists, so no run is started for the hour

@@ -13,7 +13,7 @@ from wps_sfms.raster_graph.node import (
 )
 
 # the manifest step missing seeds are recorded under; the name dates from when only FWI had seeds
-SEED_CHECK_STEP = "fwi_seed_check"
+SEED_CHECK_FAILURE = "fwi_seed_check"
 
 
 def trace_node(step: StepContext, planned: PlannedNode, result: NodeResult) -> None:
@@ -33,7 +33,7 @@ def trace_node(step: StepContext, planned: PlannedNode, result: NodeResult) -> N
             f"{', '.join(result.missing_seeds)}"
         )
         # the first failure is kept, so a node that failed earlier stays the run's failed step
-        manifest.record_failure(SEED_CHECK_STEP, RuntimeError(message))
+        manifest.record_failure(SEED_CHECK_FAILURE, RuntimeError(message))
     if result.skipped:
         return
     manifest.record_seed_rasters(planned.seed_keys)
