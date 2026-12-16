@@ -1,5 +1,6 @@
 """
-The kinds of node the raster graphs are made of, each knowing how it produces its rasters.
+The FWI nodes: each index calculated by its equation, or for FFMC, DMC and DC, interpolated from
+station observations on a reset.
 """
 
 import logging
@@ -9,31 +10,16 @@ from dataclasses import dataclass
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.schemas.sfms import SFMSStationWeather
-from wps_shared.sfms.raster_addresser import (
-    FBPParameter,
-    FWIParameter,
-    S3Key,
-    SFMSInterpolatedWeatherParameter,
-)
+from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
-from wps_sfms.danger_rating_step import interpolate_danger_rating
-from wps_sfms.fbp_step import calculate_primary_fbp
-from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.interpolation.field import (
-    ScalarField,
-)
+from wps_sfms.interpolation.field import ScalarField
 from wps_sfms.processors.fwi import FWIProcessor
-from wps_sfms.processors.fwi_calculators import (
-    FWICalculator,
-)
+from wps_sfms.processors.fwi_calculators import FWICalculator
 from wps_sfms.processors.idw import Interpolator
-from wps_sfms.raster_graph.graph import StepKeys
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced, raster_names
+from wps_sfms.raster_graph.nodes.weather import interpolate_raster
 from wps_sfms.raster_inputs import FWIInputs
-from wps_sfms.rasters import DerivedRaster, Raster, RasterKeys
-from wps_sfms.run_context import ResolvedRaster
-from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
-from wps_sfms.weather_step import interpolate_raster, interpolate_weather
+from wps_sfms.rasters import Raster, RasterKeys
 
 logger = logging.getLogger(__name__)
 
@@ -152,109 +138,13 @@ class FWIEquation(Node):
         )
         mask_path = context.raster_addresser.get_mask_key()
         context.manifest.record_static_rasters({"mask": mask_path})
-        output_key = context.raster_addresser.get_index_key(
-            context.datetime_to_process, self.fwi_param, context.run_type, inputs.cadence
-        )
         key = await interpolate_raster(
             context,
             self.station_reset.job_name,
             self.fwi_param,
-            output_key,
+            context.raster_addresser.get_index_key(
+                context.datetime_to_process, self.fwi_param, context.run_type, inputs.cadence
+            ),
             Interpolator(mask_path, self.station_reset.build_field(inputs.station_weather)),
         )
         return {self.fwi_param: key}
-
-
-@dataclass(frozen=True, kw_only=True, eq=False)
-class Weather(Node):
-    """Weather interpolated from station observations, at the graph's cadence."""
-
-    interpolation_jobs: tuple[SFMSRunLogJobName, ...]
-    """The job each weather parameter's interpolation is tracked as."""
-    name = "weather"
-    writes = tuple(SFMSInterpolatedWeatherParameter)
-
-    @property
-    def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
-        return self.interpolation_jobs
-
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        return Produced(
-            written=await interpolate_weather(
-                inputs.run_context, inputs.station_weather, inputs.cadence
-            )
-        )
-
-
-class FoliarMoistureContent(Node):
-    """Foliar moisture content, from static rasters on the base fuel grid."""
-
-    name = "fmc"
-    writes = (DerivedRaster.FMC,)
-    job_names = (SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,)
-
-    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
-        # FMC depends on the date alone, so it's shared by every run on the date
-        return step_keys.raster_addresser.get_fmc_key(step_keys.target_datetime.date())
-
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        return _produced(DerivedRaster.FMC, await calculate_fmc(inputs.run_context))
-
-
-class DangerRating(Node):
-    """Danger rating interpolated from the stations that have one."""
-
-    name = "danger_rating"
-    writes = (DerivedRaster.DANGER_RATING,)
-    job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
-
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        key = await interpolate_danger_rating(inputs.run_context, inputs.station_weather)
-        # None when no station has a danger rating, which the step has already reported
-        return Produced(written={} if key is None else {DerivedRaster.DANGER_RATING: key})
-
-
-class TemporalFuel(Node):
-    """The date's fuel types, with grass and deciduous fuels set by green-up and curing."""
-
-    name = "temporal_fuel"
-    writes = (DerivedRaster.TEMPORAL_FUEL,)
-    job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
-
-    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
-        # a version of the date's fuel grid is reused, or the next version built
-        return None
-
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        return _produced(
-            DerivedRaster.TEMPORAL_FUEL, await resolve_temporal_fuel(inputs.run_context)
-        )
-
-
-class PrimaryFBP(Node):
-    """Primary fire behaviour on the date's temporal fuel."""
-
-    name = "primary_fbp"
-    writes = tuple(FBPParameter)
-    job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
-
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        wind = (
-            SFMSInterpolatedWeatherParameter.WIND_SPEED,
-            SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
-        )
-        fbp_keys = await calculate_primary_fbp(
-            inputs.run_context,
-            inputs.same_step(DerivedRaster.TEMPORAL_FUEL),
-            inputs.same_step(DerivedRaster.FMC),
-            {raster: inputs.same_step(raster) for raster in wind},
-            {raster: inputs.same_step(raster) for raster in (FWIParameter.FFMC, FWIParameter.BUI)},
-        )
-        return Produced(written=fbp_keys)
-
-
-def _produced(raster: Raster, resolved: ResolvedRaster) -> Produced:
-    """A raster a node built, or reused from an earlier run."""
-    if resolved.reused:
-        return Produced(reused={raster: resolved.key})
-    return Produced(written={raster: resolved.key})

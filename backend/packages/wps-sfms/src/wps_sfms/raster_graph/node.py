@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+PlannedKeys = Mapping[Raster, S3Key | None]
+"""S3 key of each raster, None when it's only decided when the node writing it runs."""
+
+
 def raster_names(rasters: Iterable[Raster]) -> str:
     return ", ".join(raster.value for raster in rasters)
 
@@ -247,10 +251,6 @@ class Node(ABC):
         runs.
         """
         return step_keys.output_key(raster)
-
-
-PlannedKeys = Mapping[Raster, S3Key | None]
-"""S3 key of each raster, None when it's only decided when the node writing it runs."""
 
 
 @dataclass(frozen=True)

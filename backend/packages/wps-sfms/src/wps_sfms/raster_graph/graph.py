@@ -12,13 +12,16 @@ from wps_shared.run_type import RunType
 from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
+    FBPParameter,
+    FWIParameter,
     S3Key,
+    SFMSInterpolatedWeatherParameter,
 )
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.raster_graph.node import Node, PlannedNode, StepContext
 from wps_sfms.raster_graph.trace import trace_node
-from wps_sfms.rasters import Raster, RasterKeys
+from wps_sfms.rasters import DerivedRaster, Raster, RasterKeys
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -122,10 +125,22 @@ class StepKeys:
         ]
 
     def output_key(self, raster: Raster) -> S3Key:
-        """The key the step writes ``raster`` to."""
-        return self.raster_addresser.get_raster_key(
-            self.target_datetime, self.run_type, raster.value, self.graph.cadence
-        )
+        """
+        The key the step writes ``raster`` to, from the addresser function its node writes with, so
+        the plan and the run name it the same way.
+        """
+        addresser, step, run_type = self.raster_addresser, self.target_datetime, self.run_type
+        match raster:
+            case SFMSInterpolatedWeatherParameter():
+                return addresser.get_weather_key(step, raster, run_type, self.graph.cadence)
+            case FWIParameter():
+                return addresser.get_index_key(step, raster, run_type, self.graph.cadence)
+            case FBPParameter():
+                return addresser.get_fbp_key(step, raster, run_type)
+            case DerivedRaster.DANGER_RATING:
+                return addresser.get_danger_rating_key(step, run_type)
+            case DerivedRaster.FMC | DerivedRaster.TEMPORAL_FUEL:
+                raise ValueError(f"{raster.value}'s node plans its own key")
 
     def output_keys_for(self, rasters: Iterable[Raster]) -> dict[Raster, S3Key]:
         """The keys the step writes ``rasters`` to, e.g. ``graph.writes_of(FWIParameter)``."""

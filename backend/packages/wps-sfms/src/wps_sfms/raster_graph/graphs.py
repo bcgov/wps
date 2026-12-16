@@ -39,13 +39,13 @@ from wps_sfms.rasters import DerivedRaster
 fmc = FoliarMoistureContent()
 # no inputs: interpolated from the day's station observations
 weather = Weather(
-    interpolation_jobs=(
-        SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
-        SFMSRunLogJobName.RH_INTERPOLATION,
-        SFMSRunLogJobName.WIND_SPEED_INTERPOLATION,
-        SFMSRunLogJobName.WIND_DIRECTION_INTERPOLATION,
-        SFMSRunLogJobName.PRECIPITATION_INTERPOLATION,
-    )
+    interpolation_jobs={
+        WeatherParameter.TEMP: SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
+        WeatherParameter.RH: SFMSRunLogJobName.RH_INTERPOLATION,
+        WeatherParameter.WIND_SPEED: SFMSRunLogJobName.WIND_SPEED_INTERPOLATION,
+        WeatherParameter.WIND_DIRECTION: SFMSRunLogJobName.WIND_DIRECTION_INTERPOLATION,
+        WeatherParameter.PRECIP: SFMSRunLogJobName.PRECIPITATION_INTERPOLATION,
+    }
 )
 # no inputs: interpolated from the day's station observations
 danger_rating = DangerRating()
@@ -118,13 +118,13 @@ DAILY_GRAPH = RasterGraph(
 
 # no inputs: interpolated from the hour's station observations
 hourly_weather = Weather(
-    interpolation_jobs=(
-        SFMSRunLogJobName.HOURLY_TEMPERATURE_INTERPOLATION,
-        SFMSRunLogJobName.HOURLY_RH_INTERPOLATION,
-        SFMSRunLogJobName.HOURLY_WIND_SPEED_INTERPOLATION,
-        SFMSRunLogJobName.HOURLY_WIND_DIRECTION_INTERPOLATION,
-        SFMSRunLogJobName.HOURLY_PRECIPITATION_INTERPOLATION,
-    )
+    interpolation_jobs={
+        WeatherParameter.TEMP: SFMSRunLogJobName.HOURLY_TEMPERATURE_INTERPOLATION,
+        WeatherParameter.RH: SFMSRunLogJobName.HOURLY_RH_INTERPOLATION,
+        WeatherParameter.WIND_SPEED: SFMSRunLogJobName.HOURLY_WIND_SPEED_INTERPOLATION,
+        WeatherParameter.WIND_DIRECTION: SFMSRunLogJobName.HOURLY_WIND_DIRECTION_INTERPOLATION,
+        WeatherParameter.PRECIP: SFMSRunLogJobName.HOURLY_PRECIPITATION_INTERPOLATION,
+    }
 )
 hourly_ffmc = FWIEquation(
     calculator=HourlyFFMCCalculator(),

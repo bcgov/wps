@@ -26,16 +26,16 @@ from wps_sfms.raster_graph import (
     HOURLY_GRAPH,
     SEED_CHECK_FAILURE,
     DerivedRaster,
+    Raster,
     RasterGraph,
 )
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
 from wps_sfms.raster_graph.nodes import FWIEquation, StationReset, Weather
-from wps_sfms.run_context import ResolvedRaster
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import FMC_KEY, WEATHER_KEYS, a_run, station_weather
 
 FFMC_RESET = StationReset(SFMSRunLogJobName.FFMC_INTERPOLATION, build_ffmc_field)
-HOURLY_WEATHER = Weather(interpolation_jobs=HOURLY_GRAPH.node("weather").job_names)
+HOURLY_WEATHER = Weather(interpolation_jobs=HOURLY_GRAPH.node("weather").interpolation_jobs)
 
 
 def ffmc(**overrides) -> FWIEquation:
@@ -283,7 +283,13 @@ async def test_a_node_reports_its_missing_seeds_but_not_its_previous_value_on_a_
 
 def node_inputs(*, same_step_keys=None, previous_step_keys=None, reset=False) -> NodeInputs:
     return NodeInputs(
-        MagicMock(), DAILY_CADENCE, (), reset, same_step_keys or {}, previous_step_keys or {}, {}
+        MagicMock(),
+        DAILY_CADENCE,
+        (),
+        reset,
+        same_step_keys or {},
+        previous_step_keys or {},
+        latest_daily_keys={},
     )
 
 
@@ -515,6 +521,11 @@ DAILY_FWI = RasterGraph(
 GDAL = "/vsis3/some bucket/"
 
 
+def today(raster: Raster) -> str:
+    """The key of ``raster`` the daily actual step on 2025-07-04 writes."""
+    return f"sfms_ng/actual/2025/07/04/{raster.value}_20250704.tif"
+
+
 def stub_addresser(addresser: MagicMock) -> None:
     """Give an addresser realistic raster keys and FWI inputs."""
     real = SFMSNGRasterAddresser()
@@ -532,13 +543,13 @@ def stub_addresser(addresser: MagicMock) -> None:
 def fwi_processor(mocker: MockerFixture) -> MagicMock:
     processor = MagicMock()
     processor.calculate_index = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.nodes.FWIProcessor", return_value=processor)
+    mocker.patch("wps_sfms.raster_graph.nodes.fwi.FWIProcessor", return_value=processor)
     return processor
 
 
 @pytest.fixture
 def interpolator(mocker: MockerFixture) -> MagicMock:
-    interpolator = mocker.patch("wps_sfms.raster_graph.nodes.Interpolator").return_value
+    interpolator = mocker.patch("wps_sfms.raster_graph.nodes.fwi.Interpolator").return_value
     interpolator.process = AsyncMock()
     return interpolator
 
@@ -564,9 +575,6 @@ async def test_daily_fwi_records_seed_rasters_and_outputs(fwi_processor, tracked
     run = a_graph_run()
 
     result = await DAILY_FWI.execute(run, station_weather(), provided=WEATHER_KEYS)
-
-    def today(param: FWIParameter) -> str:
-        return f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif"
 
     assert result.keys_of(FWIParameter) == {param: today(param) for param in FWIParameter}
     assert result.missing_seeds == ()
@@ -631,9 +639,6 @@ async def test_a_daily_reset_derives_isi_bui_and_fwi_from_the_interpolated_codes
     run = a_graph_run(exists=False)
 
     result = await DAILY_FWI.execute(run, station_weather(), reset=True, provided=WEATHER_KEYS)
-
-    def today(param: FWIParameter) -> str:
-        return f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif"
 
     assert result.keys_of(FWIParameter) == {param: today(param) for param in FWIParameter}
     # FFMC, DMC and DC are reset from station weather, then ISI, BUI and FWI derive from them
@@ -774,27 +779,30 @@ async def test_an_hourly_reset_still_resets_ffmc_when_the_daily_bui_is_missing(
 
 @pytest.fixture
 def daily_steps(mocker: MockerFixture, fwi_processor, tracked_jobs) -> dict[str, AsyncMock]:
-    """Every daily node's step, stubbed to write the keys a real one would."""
-    module = "wps_sfms.raster_graph.nodes"
+    """What every daily node calls to produce its rasters, stubbed to return the keys it would."""
+    nodes = "wps_sfms.raster_graph.nodes"
     fbp_keys = {
         param: f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif" for param in FBPParameter
     }
     return {
         "fmc": mocker.patch(
-            f"{module}.calculate_fmc", AsyncMock(return_value=ResolvedRaster(FMC_KEY, reused=False))
+            f"{nodes}.fmc.calculate_fmc",
+            AsyncMock(return_value=Produced(written={DerivedRaster.FMC: FMC_KEY})),
         ),
         "weather": mocker.patch(
-            f"{module}.interpolate_weather", AsyncMock(return_value=WEATHER_KEYS)
+            f"{nodes}.weather.interpolate_weather", AsyncMock(return_value=WEATHER_KEYS)
         ),
         "danger_rating": mocker.patch(
-            f"{module}.interpolate_danger_rating", AsyncMock(return_value="danger.tif")
+            f"{nodes}.danger_rating.interpolate_danger_rating", AsyncMock(return_value="danger.tif")
         ),
         "temporal_fuel": mocker.patch(
-            f"{module}.resolve_temporal_fuel",
-            AsyncMock(return_value=ResolvedRaster("fuel/2025-07-04.tif", reused=False)),
+            f"{nodes}.temporal_fuel.resolve_temporal_fuel",
+            AsyncMock(
+                return_value=Produced(written={DerivedRaster.TEMPORAL_FUEL: "fuel/2025-07-04.tif"})
+            ),
         ),
         "primary_fbp": mocker.patch(
-            f"{module}.calculate_primary_fbp", AsyncMock(return_value=fbp_keys)
+            f"{nodes}.fbp.calculate_primary_fbp", AsyncMock(return_value=fbp_keys)
         ),
     }
 
@@ -806,7 +814,9 @@ async def test_the_daily_graph_feeds_fbp_this_steps_fuel_fmc_wind_ffmc_and_bui(d
 
     result = await DAILY_GRAPH.execute(run, stations)
 
-    daily_steps["weather"].assert_awaited_once_with(run, stations, DAILY_CADENCE)
+    daily_steps["weather"].assert_awaited_once_with(
+        run, stations, DAILY_CADENCE, DAILY_GRAPH.node("weather").interpolation_jobs
+    )
     daily_steps["danger_rating"].assert_awaited_once_with(run, stations)
     _, fuel, fmc, weather_keys, fwi_keys = daily_steps["primary_fbp"].await_args.args
     assert fuel == "fuel/2025-07-04.tif"

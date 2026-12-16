@@ -20,7 +20,6 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import (
     GDALPath,
-    S3Key,
 )
 from wps_shared.utils.s3_client import S3Client
 
@@ -30,14 +29,6 @@ from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
-
-
-@dataclass(frozen=True)
-class ResolvedRaster:
-    """A raster a run needed: built by the run, or reused from an earlier run that built it."""
-
-    key: S3Key
-    reused: bool
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""The temporal fuel step of an SFMS run."""
+"""The temporal fuel node: the date's fuel grid, set by green-up and curing."""
 
 import logging
 
@@ -17,12 +17,30 @@ from wps_shared.utils.time import get_utc_now
 
 from wps_sfms.julian_rasters import ensure_julian_archives, read_julian_rasters
 from wps_sfms.processors.temporal_fuel import publish_temporal_fuel_raster
-from wps_sfms.run_context import ResolvedRaster, SFMSRunContext
+from wps_sfms.raster_graph.graph import StepKeys
+from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
+from wps_sfms.rasters import DerivedRaster, Raster
+from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
 
 
-async def resolve_temporal_fuel(context: SFMSRunContext) -> ResolvedRaster:
+class TemporalFuel(Node):
+    """The date's fuel types, with grass and deciduous fuels set by green-up and curing."""
+
+    name = "temporal_fuel"
+    writes = (DerivedRaster.TEMPORAL_FUEL,)
+    job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
+
+    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
+        # a version of the date's fuel grid is reused, or the next version built
+        return None
+
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        return await resolve_temporal_fuel(inputs.run_context)
+
+
+async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
     """
     Resolve the date's temporal fuel raster from the base fuel grid and Julian rasters, creating
     a new version when needed.
@@ -33,14 +51,14 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> ResolvedRaster:
     replaced over time.
 
     :param context: The run's context
-    :return: Key of the temporal fuel raster, and whether an earlier run's was reused
+    :return: The temporal fuel raster, written by this run or reused from an earlier one
     """
     target_date = context.datetime_to_process.date()
     fuel_type_raster = context.fuel_type_raster
     raster_addresser = context.raster_addresser
     s3_client = context.s3_client
 
-    async def _resolve() -> ResolvedRaster:
+    async def _resolve() -> Produced:
         julian = await read_julian_rasters(s3_client, raster_addresser)
         # outside the date lock: concurrent runs would write identical bytes to the same keys
         await ensure_julian_archives(s3_client, julian)
@@ -60,7 +78,9 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> ResolvedRaster:
                     target_date,
                     existing.object_store_path,
                 )
-                return ResolvedRaster(S3Key(existing.object_store_path), reused=True)
+                return Produced(
+                    reused={DerivedRaster.TEMPORAL_FUEL: S3Key(existing.object_store_path)}
+                )
             # a grid is fully determined by its inputs, so a missing or altered one is rebuilt as
             # the next version, which the reuse query then prefers
 
@@ -93,7 +113,7 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> ResolvedRaster:
                     create_timestamp=get_utc_now(),
                 )
             )
-        return ResolvedRaster(output_key, reused=False)
+        return Produced(written={DerivedRaster.TEMPORAL_FUEL: output_key})
 
     return await context.track(SFMSRunLogJobName.TEMPORAL_FUEL, _resolve)
 

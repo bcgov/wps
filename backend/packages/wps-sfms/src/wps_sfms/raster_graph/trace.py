@@ -1,7 +1,7 @@
 """
 Tracing a raster graph's run in its manifest. ``RasterGraph.execute`` traces each node once it's
 run: the seeds it read and the rasters it wrote or reused from an earlier run, or the seeds it was
-missing if it was skipped. A node's step records what only it knows, such as the static and
+missing if it was skipped. A node records what only it knows, such as the static and
 Julian date rasters it read.
 """
 

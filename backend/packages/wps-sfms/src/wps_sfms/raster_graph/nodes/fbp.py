@@ -1,4 +1,4 @@
-"""The primary fire behaviour prediction step of an SFMS run."""
+"""The primary FBP node: same-day fire behaviour on the date's temporal fuel."""
 
 import logging
 
@@ -15,12 +15,35 @@ from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
+from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
-from wps_sfms.rasters import FWIKeys, WeatherKeys
+from wps_sfms.rasters import DerivedRaster, FWIKeys, WeatherKeys
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 logger = logging.getLogger(__name__)
+
+
+class PrimaryFBP(Node):
+    """Primary fire behaviour on the date's temporal fuel."""
+
+    name = "primary_fbp"
+    writes = tuple(FBPParameter)
+    job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
+
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        wind = (
+            SFMSInterpolatedWeatherParameter.WIND_SPEED,
+            SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
+        )
+        fbp_keys = await calculate_primary_fbp(
+            inputs.run_context,
+            inputs.same_step(DerivedRaster.TEMPORAL_FUEL),
+            inputs.same_step(DerivedRaster.FMC),
+            {raster: inputs.same_step(raster) for raster in wind},
+            {raster: inputs.same_step(raster) for raster in (FWIParameter.FFMC, FWIParameter.BUI)},
+        )
+        return Produced(written=fbp_keys)
 
 
 async def calculate_primary_fbp(

@@ -1,23 +1,45 @@
-"""Interpolate station danger ratings for one SFMS run."""
+"""The danger rating node: station danger ratings interpolated onto the fuel grid."""
 
 import logging
+from collections.abc import Sequence
 
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
-from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import S3Key
 
 from wps_sfms.interpolation.field import build_danger_rating_field
 from wps_sfms.processors.danger_rating import DangerRatingInterpolator
+from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
+from wps_sfms.rasters import DerivedRaster
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
 
 
+class DangerRating(Node):
+    """Danger rating interpolated from the stations that have one."""
+
+    name = "danger_rating"
+    writes = (DerivedRaster.DANGER_RATING,)
+    job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
+
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        key = await interpolate_danger_rating(inputs.run_context, inputs.station_weather)
+        # None when no station has a danger rating, which has already been reported
+        return Produced(written={} if key is None else {DerivedRaster.DANGER_RATING: key})
+
+
 async def interpolate_danger_rating(
-    context: SFMSRunContext, station_weather: list[SFMSDaily]
+    context: SFMSRunContext, station_weather: Sequence[SFMSStationWeather]
 ) -> S3Key | None:
-    """Publish the station danger rating raster and record it in the run manifest."""
+    """
+    Publish the station danger rating raster.
+
+    :param context: The run's context
+    :param station_weather: The run's station weather, some with a danger rating
+    :return: Key of the raster, or None when no station has a danger rating
+    """
     field = build_danger_rating_field(station_weather)
     if field.values.size == 0:
         message = (

@@ -146,51 +146,62 @@ def make_mock_daily_sfms_dependencies(
         return_value=FoliarMoistureContentKeys(processed_keys=processed_fmc_keys, reused_keys={})
     )
     fmc_processor_class = mocker.patch(
-        "wps_sfms.fmc_step.FoliarMoistureContentProcessor", return_value=fmc_processor
+        "wps_sfms.raster_graph.nodes.fmc.FoliarMoistureContentProcessor", return_value=fmc_processor
     )
 
     temp_processor = MagicMock(spec=TemperatureInterpolator)
     temp_processor.process = AsyncMock(return_value="temperature.tif")
-    mocker.patch("wps_sfms.weather_step.TemperatureInterpolator", return_value=temp_processor)
+    mocker.patch(
+        "wps_sfms.raster_graph.nodes.weather.TemperatureInterpolator", return_value=temp_processor
+    )
 
     rh_processor = MagicMock(spec=RHInterpolator)
     rh_processor.process = AsyncMock(return_value="relative_humidity.tif")
-    mocker.patch("wps_sfms.weather_step.RHInterpolator", return_value=rh_processor)
+    mocker.patch("wps_sfms.raster_graph.nodes.weather.RHInterpolator", return_value=rh_processor)
 
     wind_speed_processor = MagicMock(spec=WindSpeedInterpolator)
     wind_speed_processor.process = AsyncMock(return_value="wind_speed.tif")
-    mocker.patch("wps_sfms.weather_step.WindSpeedInterpolator", return_value=wind_speed_processor)
+    mocker.patch(
+        "wps_sfms.raster_graph.nodes.weather.WindSpeedInterpolator",
+        return_value=wind_speed_processor,
+    )
 
     wind_direction_processor = MagicMock(spec=WindDirectionInterpolator)
     wind_direction_processor.process = AsyncMock(return_value="wind_direction.tif")
     mocker.patch(
-        "wps_sfms.weather_step.WindDirectionInterpolator", return_value=wind_direction_processor
+        "wps_sfms.raster_graph.nodes.weather.WindDirectionInterpolator",
+        return_value=wind_direction_processor,
     )
 
     interpolation_processor = MagicMock(spec=Interpolator)
     interpolation_processor.process = AsyncMock(return_value="precipitation.tif")
     # the weather step interpolates precipitation, the FWI step Monday FFMC, DMC and DC
-    mocker.patch("wps_sfms.weather_step.Interpolator", return_value=interpolation_processor)
-    mocker.patch("wps_sfms.raster_graph.nodes.Interpolator", return_value=interpolation_processor)
+    mocker.patch(
+        "wps_sfms.raster_graph.nodes.weather.Interpolator", return_value=interpolation_processor
+    )
+    mocker.patch(
+        "wps_sfms.raster_graph.nodes.fwi.Interpolator", return_value=interpolation_processor
+    )
 
     danger_rating_processor = MagicMock(spec=DangerRatingInterpolator)
     danger_rating_processor.process = AsyncMock(return_value="danger_rating.tif")
     mocker.patch(
-        "wps_sfms.danger_rating_step.DangerRatingInterpolator",
+        "wps_sfms.raster_graph.nodes.danger_rating.DangerRatingInterpolator",
         return_value=danger_rating_processor,
     )
 
     fwi_processor = MagicMock(spec=FWIProcessor)
     fwi_processor.calculate_index = AsyncMock(return_value=None)
-    mocker.patch("wps_sfms.raster_graph.nodes.FWIProcessor", return_value=fwi_processor)
+    mocker.patch("wps_sfms.raster_graph.nodes.fwi.FWIProcessor", return_value=fwi_processor)
 
     primary_fbp_processor = MagicMock(spec=PrimaryFireBehaviourProcessor)
     primary_fbp_processor.process = AsyncMock(return_value=None)
     mocker.patch(
-        "wps_sfms.fbp_step.PrimaryFireBehaviourProcessor", return_value=primary_fbp_processor
+        "wps_sfms.raster_graph.nodes.fbp.PrimaryFireBehaviourProcessor",
+        return_value=primary_fbp_processor,
     )
     mocker.patch(
-        "wps_sfms.fbp_step.archive_grass_curing_raster",
+        "wps_sfms.raster_graph.nodes.fbp.archive_grass_curing_raster",
         new_callable=AsyncMock,
         return_value="sfms_ng/static/archive/percent_grass_curing/abc123.tif",
     )
@@ -209,7 +220,9 @@ def make_mock_daily_sfms_dependencies(
 
     # the job saves its run, and each tracked job commits its own run log rows
     mocker.patch(f"{module_path}.get_async_write_session_scope", _write_scope)
-    mocker.patch("wps_sfms.temporal_fuel_step.get_async_write_session_scope", _write_scope)
+    mocker.patch(
+        "wps_sfms.raster_graph.nodes.temporal_fuel.get_async_write_session_scope", _write_scope
+    )
     mocker.patch("wps_shared.db.crud.sfms_run.get_async_write_session_scope", _write_scope)
 
     # the temporal fuel step reuses an existing grid for each date, at a fixed path
@@ -217,21 +230,24 @@ def make_mock_daily_sfms_dependencies(
     julian.__iter__.side_effect = lambda: iter(())
     julian.hash_columns.return_value = {}
     mocker.patch(
-        "wps_sfms.temporal_fuel_step.read_julian_rasters",
+        "wps_sfms.raster_graph.nodes.temporal_fuel.read_julian_rasters",
         new_callable=AsyncMock,
         return_value=julian,
     )
-    mocker.patch("wps_sfms.temporal_fuel_step.ensure_julian_archives", new_callable=AsyncMock)
     mocker.patch(
-        "wps_sfms.temporal_fuel_step.lock_temporal_fuel_raster_date", new_callable=AsyncMock
+        "wps_sfms.raster_graph.nodes.temporal_fuel.ensure_julian_archives", new_callable=AsyncMock
     )
     mocker.patch(
-        "wps_sfms.temporal_fuel_step._stored_raster_matches",
+        "wps_sfms.raster_graph.nodes.temporal_fuel.lock_temporal_fuel_raster_date",
+        new_callable=AsyncMock,
+    )
+    mocker.patch(
+        "wps_sfms.raster_graph.nodes.temporal_fuel._stored_raster_matches",
         new_callable=AsyncMock,
         return_value=True,
     )
     find_temporal_fuel = mocker.patch(
-        "wps_sfms.temporal_fuel_step.get_matching_temporal_fuel_raster",
+        "wps_sfms.raster_graph.nodes.temporal_fuel.get_matching_temporal_fuel_raster",
         new_callable=AsyncMock,
         side_effect=lambda _session, target_date, *_args, **_hashes: MagicMock(
             object_store_path=f"temporal/{target_date}.tif"

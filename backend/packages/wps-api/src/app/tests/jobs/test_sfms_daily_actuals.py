@@ -164,7 +164,9 @@ class TestRunSfmsDailyActuals:
     async def test_missing_danger_ratings_do_not_stop_actuals(
         self, mock_dependencies: MockDailySFMSDeps, mocker: MockerFixture
     ):
-        chatops = mocker.patch("wps_sfms.danger_rating_step.send_chatops_notification")
+        chatops = mocker.patch(
+            "wps_sfms.raster_graph.nodes.danger_rating.send_chatops_notification"
+        )
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(
             return_value=create_mock_sfms_actuals()
         )

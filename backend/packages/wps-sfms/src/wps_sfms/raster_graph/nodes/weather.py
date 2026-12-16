@@ -1,11 +1,12 @@
-"""The weather interpolation step of an SFMS run."""
+"""The weather node: temperature, RH, wind and precipitation interpolated from stations."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
-from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE, Cadence
+from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import (
     FWIParameter,
     S3Key,
@@ -23,10 +24,34 @@ from wps_sfms.processors.idw import Interpolator, RasterProcessor
 from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
+from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
 from wps_sfms.rasters import WeatherKeys
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
+
+WeatherJobs = Mapping[SFMSInterpolatedWeatherParameter, SFMSRunLogJobName]
+"""The job each weather parameter's interpolation is tracked as."""
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class Weather(Node):
+    """Weather interpolated from station observations, at the graph's cadence."""
+
+    interpolation_jobs: WeatherJobs
+    """The job each weather parameter's interpolation is tracked as."""
+    name = "weather"
+    writes = tuple(SFMSInterpolatedWeatherParameter)
+
+    @property
+    def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
+        return tuple(self.interpolation_jobs.values())
+
+    async def produce(self, inputs: NodeInputs) -> Produced:
+        weather_keys = await interpolate_weather(
+            inputs.run_context, inputs.station_weather, inputs.cadence, self.interpolation_jobs
+        )
+        return Produced(written=weather_keys)
 
 
 async def interpolate_raster(
@@ -60,14 +85,16 @@ async def interpolate_raster(
 async def interpolate_weather(
     context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
-    cadence: Cadence = DAILY_CADENCE,
+    cadence: Cadence,
+    job_names: WeatherJobs,
 ) -> WeatherKeys:
     """
     Interpolate the run's weather rasters from its station weather.
 
     :param context: The run's context
     :param station_weather: The run's station weather
-    :param cadence: Whether the weather is daily or hourly, which sets raster keys and job names
+    :param cadence: Whether the weather is daily or hourly, which sets its raster keys
+    :param job_names: The job each weather raster's interpolation is tracked as
     :return: Keys of the temperature, RH, wind speed, wind direction and precipitation rasters
     """
     raster_addresser = context.raster_addresser
@@ -75,29 +102,21 @@ async def interpolate_weather(
     dem_path = raster_addresser.get_dem_key()
     context.manifest.record_static_rasters({"dem": dem_path, "mask": mask_path})
 
-    def weather_key(param: SFMSInterpolatedWeatherParameter) -> S3Key:
-        return raster_addresser.get_weather_key(
+    async def interpolate(
+        param: SFMSInterpolatedWeatherParameter, processor: RasterProcessor
+    ) -> S3Key:
+        output_key = raster_addresser.get_weather_key(
             context.datetime_to_process, param, context.run_type, cadence
         )
+        return await interpolate_raster(context, job_names[param], param, output_key, processor)
 
-    def weather_job_name(daily_name: SFMSRunLogJobName) -> SFMSRunLogJobName:
-        if cadence == HOURLY_CADENCE:
-            return SFMSRunLogJobName(f"hourly_{daily_name.value}")
-        return daily_name
-
-    temp_key = await interpolate_raster(
-        context,
-        weather_job_name(SFMSRunLogJobName.TEMPERATURE_INTERPOLATION),
+    temp_key = await interpolate(
         SFMSInterpolatedWeatherParameter.TEMP,
-        weather_key(SFMSInterpolatedWeatherParameter.TEMP),
         TemperatureInterpolator(mask_path, dem_path, build_temperature_field(station_weather)),
     )
     # RH is calculated from the dewpoint and the temperature just interpolated
-    rh_key = await interpolate_raster(
-        context,
-        weather_job_name(SFMSRunLogJobName.RH_INTERPOLATION),
+    rh_key = await interpolate(
         SFMSInterpolatedWeatherParameter.RH,
-        weather_key(SFMSInterpolatedWeatherParameter.RH),
         RHInterpolator(
             mask_path,
             dem_path,
@@ -105,25 +124,16 @@ async def interpolate_weather(
             build_dewpoint_field(station_weather),
         ),
     )
-    wind_speed_key = await interpolate_raster(
-        context,
-        weather_job_name(SFMSRunLogJobName.WIND_SPEED_INTERPOLATION),
+    wind_speed_key = await interpolate(
         SFMSInterpolatedWeatherParameter.WIND_SPEED,
-        weather_key(SFMSInterpolatedWeatherParameter.WIND_SPEED),
         WindSpeedInterpolator(mask_path, build_wind_speed_field(station_weather)),
     )
-    wind_direction_key = await interpolate_raster(
-        context,
-        weather_job_name(SFMSRunLogJobName.WIND_DIRECTION_INTERPOLATION),
+    wind_direction_key = await interpolate(
         SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
-        weather_key(SFMSInterpolatedWeatherParameter.WIND_DIRECTION),
         WindDirectionInterpolator(mask_path, build_wind_vector_field(station_weather)),
     )
-    precip_key = await interpolate_raster(
-        context,
-        weather_job_name(SFMSRunLogJobName.PRECIPITATION_INTERPOLATION),
+    precip_key = await interpolate(
         SFMSInterpolatedWeatherParameter.PRECIP,
-        weather_key(SFMSInterpolatedWeatherParameter.PRECIP),
         Interpolator(mask_path, build_precipitation_field(station_weather)),
     )
     return {
