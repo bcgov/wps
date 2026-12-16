@@ -35,7 +35,7 @@ class GraphResult:
     """S3 key of every raster the step produced or was given."""
     missing_seeds: tuple[str, ...] = ()
     """``raster=key`` of each seed that didn't exist."""
-    skipped: tuple[str, ...] = ()
+    skipped_nodes: tuple[str, ...] = ()
     """Names of the nodes that didn't run because an input didn't exist."""
 
     def keys_of[R: Raster](self, kind: type[R]) -> dict[R, S3Key]:
@@ -112,7 +112,7 @@ class RasterGraph:
         """
         produced_keys: dict[Raster, S3Key] = dict(provided or {})
         missing_seeds: list[str] = []
-        skipped: list[str] = []
+        skipped_nodes: list[str] = []
         try:
             for planned in self.walk(run_context.target, run_context.raster_addresser):
                 node = planned.node
@@ -125,7 +125,7 @@ class RasterGraph:
                     result = NodeResult(await node.produce(run_context, self.cadence, inputs))
                 trace_node(run_context, self.cadence, planned, result)
                 if result.skipped:
-                    skipped.append(node.name)
+                    skipped_nodes.append(node.name)
                     missing_seeds += result.missing_seeds
                 produced_keys.update(result.keys)
         except Exception as error:
@@ -136,5 +136,5 @@ class RasterGraph:
         await run_context.write_manifest(self.cadence)
 
         return GraphResult(
-            produced_keys, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped)
+            produced_keys, missing_seeds=tuple(missing_seeds), skipped_nodes=tuple(skipped_nodes)
         )

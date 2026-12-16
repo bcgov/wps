@@ -105,7 +105,7 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
         logger.info(
             "SFMS daily actuals completed for %s. %s skipped because seeds are unavailable",
             target_date.date(),
-            ", ".join(result.skipped),
+            ", ".join(result.skipped_nodes),
         )
     else:
         logger.info("SFMS daily actuals completed successfully for %s", target_date.date())

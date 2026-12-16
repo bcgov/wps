@@ -234,16 +234,22 @@ def test_a_graph_checks_each_nodes_inputs():
 # a node finds the same step inputs no earlier node produced
 
 
-def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
+@pytest.mark.anyio
+async def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
     produced_keys = {
         WeatherParameter.TEMP: "temperature.tif",
         WeatherParameter.WIND_SPEED: "wind_speed.tif",
     }
+    target = Target(datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL)
+    ffmc = next(
+        planned
+        for planned in DAILY_GRAPH.walk(target, SFMSNGRasterAddresser())
+        if planned.node is graphs.ffmc
+    )
 
-    assert graphs.ffmc.unproduced_inputs(produced_keys) == [
-        WeatherParameter.RH,
-        WeatherParameter.PRECIP,
-    ]
+    result = await ffmc.find_missing_inputs(MagicMock(), produced_keys)
+
+    assert result.unproduced_inputs == (WeatherParameter.RH, WeatherParameter.PRECIP)
 
 
 @pytest.mark.anyio
@@ -629,7 +635,7 @@ async def test_daily_fwi_is_skipped_when_seeds_are_missing(fwi_processor):
     result = await DAILY_FWI.execute(run, station_weather(), provided=WEATHER_KEYS)
 
     assert len(result.missing_seeds) == 3
-    assert result.skipped == ("ffmc", "dmc", "dc", "isi", "bui", "fwi")
+    assert result.skipped_nodes == ("ffmc", "dmc", "dc", "isi", "bui", "fwi")
     assert result.keys_of(FWIParameter) == {}
     fwi_processor.calculate_index.assert_not_awaited()
     assert run.manifest.input.seed_rasters == {}
@@ -729,7 +735,7 @@ async def test_only_hourly_fwi_is_skipped_when_the_daily_bui_is_missing(
 
     assert result.missing_seeds == ("bui=sfms_ng/actual/2025/07/04/bui_20250704.tif",)
     # FFMC and ISI don't read the daily BUI, so they're still calculated
-    assert result.skipped == ("fwi",)
+    assert result.skipped_nodes == ("fwi",)
     assert tracked_jobs == [
         SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
         SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
@@ -776,7 +782,7 @@ async def test_an_hourly_reset_still_resets_ffmc_when_the_daily_bui_is_missing(
     result = await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
 
     assert result.missing_seeds == ("bui=sfms_ng/actual/2025/07/03/bui_20250703.tif",)
-    assert result.skipped == ("fwi",)
+    assert result.skipped_nodes == ("fwi",)
     assert tracked_jobs == [
         SFMSRunLogJobName.HOURLY_FFMC_INTERPOLATION,
         SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
@@ -839,7 +845,7 @@ async def test_the_daily_graph_feeds_fbp_this_steps_fuel_fmc_wind_ffmc_and_bui(d
     assert set(fwi_keys) == {FWIParameter.FFMC, FWIParameter.BUI}
     assert result.keys[DerivedRaster.DANGER_RATING] == "danger.tif"
     assert set(result.keys_of(FBPParameter)) == set(FBPParameter)
-    assert result.skipped == ()
+    assert result.skipped_nodes == ()
 
 
 @pytest.mark.anyio
@@ -848,7 +854,7 @@ async def test_missing_seeds_skip_fwi_and_fbp_but_not_the_nodes_with_no_inputs(d
 
     result = await DAILY_GRAPH.execute(run, station_weather())
 
-    assert result.skipped == ("ffmc", "dmc", "dc", "isi", "bui", "fwi", "primary_fbp")
+    assert result.skipped_nodes == ("ffmc", "dmc", "dc", "isi", "bui", "fwi", "primary_fbp")
     # the nodes with no inputs don't depend on any seed
     for step in ("fmc", "weather", "danger_rating", "temporal_fuel"):
         daily_steps[step].assert_awaited_once()
@@ -863,7 +869,7 @@ async def test_a_missing_seed_skips_only_the_nodes_that_depend_on_it(daily_steps
 
     assert result.missing_seeds == ("ffmc=sfms_ng/actual/2025/07/03/ffmc_20250703.tif",)
     # ISI and FWI read FFMC, and FBP reads FFMC and BUI
-    assert result.skipped == ("ffmc", "isi", "fwi", "primary_fbp")
+    assert result.skipped_nodes == ("ffmc", "isi", "fwi", "primary_fbp")
     assert set(result.keys_of(FWIParameter)) == {
         FWIParameter.DMC,
         FWIParameter.DC,

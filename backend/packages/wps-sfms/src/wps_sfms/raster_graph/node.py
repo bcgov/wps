@@ -229,10 +229,6 @@ class Node(ABC):
                     f"write {raster_names(shared_writes)}"
                 )
 
-    def unproduced_inputs(self, produced_keys: RasterKeys) -> list[Raster]:
-        """Its same step inputs that no earlier node of the step produced."""
-        return [raster for raster in self.same_step_rasters if raster not in produced_keys]
-
 
 @dataclass(frozen=True)
 class PlannedNode:
@@ -273,7 +269,7 @@ class PlannedNode:
         :return: A skipped result naming them, or None when every input exists
         """
         node = self.node
-        unproduced = node.unproduced_inputs(produced_keys)
+        unproduced = [raster for raster in node.same_step_rasters if raster not in produced_keys]
         if unproduced:
             logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
             return NodeResult(unproduced_inputs=tuple(unproduced))
