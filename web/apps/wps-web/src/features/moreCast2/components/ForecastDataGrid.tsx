@@ -33,7 +33,6 @@ import {
   type ModelElevationData
 } from 'features/moreCast2/modelElevation'
 import React, { useCallback, useMemo } from 'react'
-import { isForecastRow } from '../util'
 
 const PREFIX = 'ForecastDataGrid'
 
@@ -95,7 +94,6 @@ const Root = styled('div')(({ theme }) => {
 })
 
 export interface ForecastDataGridProps {
-  onForecastStationChange?: (stationCode: number) => void
   loading: boolean
   columnClickHandlerProps: ColumnClickHandlerProps
   columnVisibilityModel: GridColumnVisibilityModel
@@ -109,7 +107,6 @@ export interface ForecastDataGridProps {
   columnGroupingModel: GridColumnGroupingModel
   allMoreCast2Rows: MoreCast2Row[]
   modelElevationData: ModelElevationData
-  onCompareElevations: (stationCode: number) => void
   processRowUpdate: (newRow: MoreCast2Row) => MoreCast2Row
 }
 
@@ -140,8 +137,7 @@ const isCellEditable = (params: GridCellParams<ForecastDisplayRow>) =>
 // elevation rows bypass weather getters and formatters because they contain station metadata
 const addElevationRowSupport = (
   column: GridColDef,
-  latestRuns: ModelElevationData['latestRuns'],
-  onCompareElevations: ForecastDataGridProps['onCompareElevations']
+  latestRuns: ModelElevationData['latestRuns']
 ): GridColDef<ForecastDisplayRow> => {
   const model = weatherModelsWithTooltips.find(model => model === column.headerName)
 
@@ -169,7 +165,6 @@ const addElevationRowSupport = (
             value={String(params.formattedValue ?? '')}
             model={model}
             hasFocus={params.hasFocus}
-            onCompareElevations={column.field === 'stationName' ? onCompareElevations : undefined}
           />
         )
       }
@@ -190,8 +185,6 @@ const ForecastDataGrid = ({
   columnGroupingModel,
   allMoreCast2Rows,
   modelElevationData,
-  onCompareElevations,
-  onForecastStationChange,
   processRowUpdate
 }: ForecastDataGridProps) => {
   // derived data
@@ -203,21 +196,12 @@ const ForecastDataGrid = ({
   const columns = useMemo(
     () =>
       DataGridColumns.getTabColumns(columnClickHandlerProps).map(column =>
-        addElevationRowSupport(column, modelElevationData.latestRuns, onCompareElevations)
+        addElevationRowSupport(column, modelElevationData.latestRuns)
       ),
-    [columnClickHandlerProps, modelElevationData.latestRuns, onCompareElevations]
+    [columnClickHandlerProps, modelElevationData.latestRuns]
   )
 
   // callbacks
-  const handleGridCellClick: GridEventListener<'cellClick'> = useCallback(
-    params => {
-      if (!isModelElevationRow(params.row) && isForecastRow(params.row)) {
-        onForecastStationChange?.(params.row.stationCode)
-      }
-    },
-    [onForecastStationChange]
-  )
-
   const handleGridDoubleClick: ForecastDataGridProps['onCellDoubleClickHandler'] = useCallback(
     (params, event, details) => {
       if (isModelElevationRow(params.row)) {
@@ -249,7 +233,6 @@ const ForecastDataGrid = ({
         slots={gridSlots}
         onColumnHeaderClick={handleColumnHeaderClick}
         onCellDoubleClick={handleGridDoubleClick}
-        onCellClick={handleGridCellClick}
         loading={loading}
         columns={columns}
         getRowClassName={getRowClassName}
