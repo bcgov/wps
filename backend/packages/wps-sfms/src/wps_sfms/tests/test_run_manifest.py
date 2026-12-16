@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
@@ -117,9 +118,15 @@ def test_records_keys_with_the_gdal_prefix_stripped(bucket):
 def test_key_uses_the_run_type_and_target_date_folder():
     manifest = a_manifest()
 
-    assert manifest.key() == (
+    assert manifest.key(DAILY_CADENCE) == (
         "sfms_ng/runs/actual/2026/10/13/target-2026-10-13_run-2026-10-13T20-45-00.000000Z.json"
     )
+
+
+def test_an_hourly_runs_key_is_in_the_hourly_folder():
+    manifest = a_manifest()
+
+    assert manifest.key(HOURLY_CADENCE).startswith("sfms_ng/runs/actual/hourly/2026/10/13/")
 
 
 def test_forecast_key_uses_the_forecast_date_folder():
@@ -132,7 +139,7 @@ def test_forecast_key_uses_the_forecast_date_folder():
     )
 
     # forecast runs process dates after the run datetime; the folder is the forecast date
-    assert manifest.key() == (
+    assert manifest.key(DAILY_CADENCE) == (
         "sfms_ng/runs/forecast/2026/10/14/target-2026-10-14_run-2026-10-13T20-45-00.000000Z.json"
     )
 
@@ -147,7 +154,7 @@ def test_key_rejects_non_utc_run_datetime():
     )
 
     with pytest.raises(AssertionError, match="is not in UTC"):
-        manifest.key()
+        manifest.key(DAILY_CADENCE)
 
 
 def test_manifest_json_follows_the_version_1_schema(bucket):
@@ -274,7 +281,7 @@ async def test_write_uploads_the_manifest_json(bucket):
     s3_client = MagicMock()
     s3_client.put_object = AsyncMock()
 
-    await manifest.write(s3_client)
+    await manifest.write(s3_client, DAILY_CADENCE)
 
     key = s3_client.put_object.await_args.kwargs["key"]
     body = s3_client.put_object.await_args.kwargs["body"]
@@ -298,7 +305,7 @@ async def test_failed_write_raises_and_leaves_the_manifest_running(bucket):
     s3_client.put_object = AsyncMock(side_effect=RuntimeError("s3 down"))
 
     with pytest.raises(RuntimeError, match="s3 down"):
-        await manifest.write(s3_client)
+        await manifest.write(s3_client, DAILY_CADENCE)
 
     # not marked successful, since nothing was written
     assert manifest.status == "running"

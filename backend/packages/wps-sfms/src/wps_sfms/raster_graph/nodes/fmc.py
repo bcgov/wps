@@ -2,6 +2,7 @@
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
+from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.processors.foliar_moisture_content import FoliarMoistureContentProcessor
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
@@ -16,8 +17,10 @@ class FoliarMoistureContent(Node):
     writes = (DerivedRaster.FMC,)
     job_names = (SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,)
 
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        return await calculate_fmc(inputs.run_context)
+    async def produce(
+        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+    ) -> Produced:
+        return await calculate_fmc(run_context)
 
 
 async def calculate_fmc(context: SFMSRunContext) -> Produced:
@@ -27,7 +30,7 @@ async def calculate_fmc(context: SFMSRunContext) -> Produced:
     :param context: The run's context
     :return: The FMC raster, written by this run or reused from the first run on the date
     """
-    target_date = context.datetime_to_process.date()
+    target_date = context.target.target_datetime.date()
     fmc_inputs = context.raster_addresser.get_fmc_inputs(
         [target_date], context.base_fuel_raster_path
     )

@@ -6,12 +6,12 @@ from dataclasses import dataclass
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
-from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import (
     FWIParameter,
     S3Key,
     SFMSInterpolatedWeatherParameter,
 )
+from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.interpolation.field import (
     build_dewpoint_field,
@@ -47,9 +47,11 @@ class Weather(Node):
     def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
         return tuple(self.interpolation_jobs.values())
 
-    async def produce(self, inputs: NodeInputs) -> Produced:
+    async def produce(
+        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+    ) -> Produced:
         weather_keys = await interpolate_weather(
-            inputs.run_context, inputs.station_weather, inputs.cadence, self.interpolation_jobs
+            run_context, inputs.station_weather, cadence, self.interpolation_jobs
         )
         return Produced(written=weather_keys)
 
@@ -97,6 +99,7 @@ async def interpolate_weather(
     :param interpolation_jobs: The job each weather raster's interpolation is tracked as
     :return: Keys of the temperature, RH, wind speed, wind direction and precipitation rasters
     """
+    target = context.target
     raster_addresser = context.raster_addresser
     mask_path = raster_addresser.get_mask_key()
     dem_path = raster_addresser.get_dem_key()
@@ -106,7 +109,7 @@ async def interpolate_weather(
         param: SFMSInterpolatedWeatherParameter, processor: RasterProcessor
     ) -> S3Key:
         output_key = raster_addresser.get_weather_key(
-            context.datetime_to_process, param, context.run_type, cadence
+            target.target_datetime, param, target.run_type, cadence
         )
         return await interpolate_raster(
             context, interpolation_jobs[param], param, output_key, processor

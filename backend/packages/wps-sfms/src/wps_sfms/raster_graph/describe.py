@@ -1,5 +1,5 @@
 """
-Describing a raster graph's step, for developers: each node in the order it runs, with the S3 keys
+Describing a raster graph's target, for developers: each node in the order it runs, with the S3 keys
 it's planned to read and write. Nothing is looked up in S3 or calculated.
 
     python -m wps_sfms.raster_graph.describe hourly 2026-08-17T21
@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 from wps_shared.run_type import RunType
 
-from wps_sfms.raster_graph.graph import RasterGraph, StepKeys
+from wps_sfms.raster_graph.graph import RasterGraph, Target, TargetKeys
 from wps_sfms.raster_graph.graphs import DAILY_GRAPH, HOURLY_GRAPH
 from wps_sfms.raster_graph.node import PlannedKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -19,22 +19,23 @@ from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 DECIDED_WHEN_IT_RUNS = "decided when it runs"
 
 
-def describe(graph: RasterGraph, step_keys: StepKeys, reset: bool = False) -> str:
+def describe(graph: RasterGraph, target: Target, raster_addresser: SFMSNGRasterAddresser) -> str:
     """
-    Walk one step, listing each node with what it reads, from which step and, for the same
-    step, which node writes it, and what it writes:
+    Walk ``target``'s step of ``graph``, listing each node with what it reads, from which step
+    and, for the same step, which node writes it, and what it writes:
 
         isi
           reads  ffmc               same step (ffmc)           .../ffmc_20250704.tif
                  wind_speed         same step (weather)        .../wind_speed_20250704.tif
           writes isi                                           .../isi_20250704.tif
     """
-    when = step_keys.target_datetime.strftime("%Y-%m-%d %H:%M UTC")
+    when = target.target_datetime.strftime("%Y-%m-%d %H:%M UTC")
+    seed_run_type = TargetKeys(graph.cadence, target, raster_addresser).seed_run_type
     lines = [
-        f"{graph.cadence.name} {step_keys.run_type.value} step at {when}, "
-        f"seeded from {step_keys.seed_run_type.value}s" + (", reset from stations" if reset else "")
+        f"{graph.cadence.name} {target.run_type.value} for {when}, "
+        f"seeded from {seed_run_type.value}s" + (", reset from stations" if target.reset else "")
     ]
-    for planned in graph.walk(step_keys, reset):
+    for planned in graph.walk(target, raster_addresser):
         lines.append("")
         lines.append(planned.node.name)
         reads = [
@@ -113,8 +114,8 @@ def main(argv: list[str] | None = None) -> None:
     target_datetime = (
         graph.cadence.step_for(args.step.date()) if graph is DAILY_GRAPH else args.step
     )
-    step_keys = graph.step_keys_for(target_datetime, args.run_type, SFMSNGRasterAddresser())
-    print(describe(graph, step_keys, args.reset))
+    target = Target(target_datetime, args.run_type, reset=args.reset)
+    print(describe(graph, target, SFMSNGRasterAddresser()))
 
 
 if __name__ == "__main__":

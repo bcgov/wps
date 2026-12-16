@@ -12,6 +12,7 @@ from wps_shared.sfms.raster_addresser import (
     SFMSInterpolatedWeatherParameter,
 )
 from wps_shared.utils.s3_client import S3Client
+from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
@@ -31,13 +32,15 @@ class PrimaryFBP(Node):
     writes = tuple(FBPParameter)
     job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
 
-    async def produce(self, inputs: NodeInputs) -> Produced:
+    async def produce(
+        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+    ) -> Produced:
         wind = (
             SFMSInterpolatedWeatherParameter.WIND_SPEED,
             SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
         )
         fbp_keys = await calculate_primary_fbp(
-            inputs.run_context,
+            run_context,
             inputs.same_step(DerivedRaster.TEMPORAL_FUEL),
             inputs.same_step(DerivedRaster.FMC),
             {raster: inputs.same_step(raster) for raster in wind},
@@ -76,8 +79,8 @@ async def calculate_primary_fbp(
         grass_curing_key = await archive_grass_curing_raster(context.s3_client, raster_addresser)
         context.manifest.record_static_rasters({"grass_curing": grass_curing_key})
         inputs = raster_addresser.get_primary_fire_behaviour_inputs(
-            context.datetime_to_process,
-            context.run_type,
+            context.target.target_datetime,
+            context.target.run_type,
             fuel_key=raster_addresser.gdal_path(temporal_fuel_key),
             percent_conifer_key=percent_conifer_path,
             grass_curing_key=raster_addresser.gdal_path(grass_curing_key),
@@ -93,7 +96,7 @@ async def calculate_primary_fbp(
             slope_key=raster_addresser.gdal_path(slope_key),
             aspect_key=raster_addresser.gdal_path(aspect_key),
         )
-        await PrimaryFireBehaviourProcessor(context.datetime_to_process).process(
+        await PrimaryFireBehaviourProcessor(context.target.target_datetime).process(
             context.s3_client, multi_wps_dataset_context, inputs
         )
         return inputs

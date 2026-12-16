@@ -7,6 +7,7 @@ from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import S3Key
+from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.interpolation.field import build_danger_rating_field
 from wps_sfms.processors.danger_rating import DangerRatingInterpolator
@@ -24,8 +25,10 @@ class DangerRating(Node):
     writes = (DerivedRaster.DANGER_RATING,)
     job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
 
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        key = await interpolate_danger_rating(inputs.run_context, inputs.station_weather)
+    async def produce(
+        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+    ) -> Produced:
+        key = await interpolate_danger_rating(run_context, inputs.station_weather)
         # None when no station has a danger rating, which has already been reported
         return Produced(written={} if key is None else {DerivedRaster.DANGER_RATING: key})
 
@@ -44,7 +47,7 @@ async def interpolate_danger_rating(
     if field.values.size == 0:
         message = (
             f"Could not generate SFMS danger rating raster for "
-            f"{context.run_type.value} {context.datetime_to_process.date()}"
+            f"{context.target.run_type.value} {context.target.target_datetime.date()}"
         )
         reason = ValueError("No stations have a danger rating")
         logger.warning("%s: %s", message, reason)
@@ -53,7 +56,7 @@ async def interpolate_danger_rating(
 
     mask_path = context.raster_addresser.get_mask_key()
     output_key = context.raster_addresser.get_danger_rating_key(
-        context.datetime_to_process, context.run_type
+        context.target.target_datetime, context.target.run_type
     )
     processor = DangerRatingInterpolator(mask_path, field)
 

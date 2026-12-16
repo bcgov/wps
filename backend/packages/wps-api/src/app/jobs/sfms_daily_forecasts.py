@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.raster_graph import DAILY_GRAPH
+from wps_sfms.raster_graph import DAILY_GRAPH, Target
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -81,13 +81,14 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
-        first_day = DAILY_GRAPH.step_keys_for(
-            datetimes_to_process[0],
-            RunType.FORECAST,
-            raster_addresser,
-            seed_run_type=RunType.ACTUAL,
+        first_day = Target(
+            datetimes_to_process[0], RunType.FORECAST, seed_actual_date=seed_actual_date
         )
-        missing_actual_seed_keys = await first_day.missing_seeds(s3_client)
+        missing_actual_seed_keys = [
+            seed
+            for planned in DAILY_GRAPH.walk(first_day, raster_addresser)
+            for seed in await planned.missing_seeds(s3_client)
+        ]
         if missing_actual_seed_keys:
             raise RuntimeError(
                 f"Missing actual seed rasters for {seed_actual_date}: "
@@ -131,29 +132,26 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     cadence=DAILY_CADENCE,
                 )
 
+            target = Target(
+                datetime_to_process, RunType.FORECAST, seed_actual_date=seed_actual_date
+            )
             ctx = SFMSRunContext.start(
-                datetime_to_process=datetime_to_process,
-                run_type=RunType.FORECAST,
-                sfms_run_id=sfms_run_id,
-                run_datetime=saved_run_datetime,
-                s3_client=s3_client,
-                raster_addresser=raster_addresser,
+                target,
+                sfms_run_id,
+                saved_run_datetime,
+                s3_client,
+                raster_addresser,
                 fuel_type_raster=fuel_type_raster,
-                seed_actual_date=seed_actual_date,
                 station_codes=station_codes,
             )
-            try:
-                result = await DAILY_GRAPH.execute(ctx, sfms_forecasts)
-                # the actual seeds were checked up front and each later date seeds from the one
-                # before it, so missing seeds here mean they changed mid-run
-                if result.missing_seeds:
-                    raise RuntimeError(
-                        f"Missing previous-day seeds for forecast {datetime_to_process.date()}"
-                    )
-                await ctx.write_manifest()
-            except Exception as error:
-                await ctx.write_manifest(error, step="daily_forecasts")
-                raise
+            result = await DAILY_GRAPH.execute(ctx, sfms_forecasts)
+            # the actual seeds were checked up front and each later date seeds from the one
+            # before it, so missing seeds here mean they changed mid-run. The run's manifest
+            # already records them as its failure.
+            if result.missing_seeds:
+                raise RuntimeError(
+                    f"Missing previous-day seeds for forecast {datetime_to_process.date()}"
+                )
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())
 

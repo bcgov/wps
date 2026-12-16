@@ -10,10 +10,10 @@ import asyncio
 import logging
 import os
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.raster_graph import DAILY_GRAPH
+from wps_sfms.raster_graph import DAILY_GRAPH, Target
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -85,27 +85,21 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
                 cadence=DAILY_CADENCE,
             )
 
+        target = Target(
+            datetime_to_process,
+            RunType.ACTUAL,
+            reset=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
+        )
         ctx = SFMSRunContext.start(
-            datetime_to_process=datetime_to_process,
-            run_type=RunType.ACTUAL,
-            sfms_run_id=sfms_run_id,
-            run_datetime=saved_run_datetime,
-            s3_client=s3_client,
-            raster_addresser=raster_addresser,
+            target,
+            sfms_run_id,
+            saved_run_datetime,
+            s3_client,
+            raster_addresser,
             fuel_type_raster=fuel_type_raster,
-            seed_actual_date=(datetime_to_process - timedelta(days=1)).date(),
             station_codes=station_codes,
         )
-        try:
-            result = await DAILY_GRAPH.execute(
-                ctx,
-                sfms_actuals,
-                reset=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
-            )
-            await ctx.write_manifest()
-        except Exception as error:
-            await ctx.write_manifest(error, step="daily_actuals")
-            raise
+        result = await DAILY_GRAPH.execute(ctx, sfms_actuals)
 
     if result.missing_seeds:
         logger.info(

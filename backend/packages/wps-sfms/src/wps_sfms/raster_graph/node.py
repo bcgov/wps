@@ -21,7 +21,7 @@ from wps_sfms.rasters import Raster, RasterKeys
 from wps_sfms.run_context import SFMSRunContext
 
 if TYPE_CHECKING:
-    from wps_sfms.raster_graph.graph import StepKeys
+    from wps_sfms.raster_graph.graph import TargetKeys
 
 logger = logging.getLogger(__name__)
 
@@ -36,18 +36,16 @@ def raster_names(rasters: Iterable[Raster]) -> str:
 
 @dataclass(frozen=True)
 class NodeInputs:
-    """What a node is produced from: the S3 keys of its inputs, by the step they're from."""
+    """What a node reads in a step: the S3 keys of its input rasters by the step they're from, and
+    the step's station observations."""
 
-    run_context: SFMSRunContext
-    """The run the step is part of, which tracks the node's jobs and records them."""
-    cadence: Cadence
-    station_weather: Sequence[SFMSStationWeather]
-    """The step's station observations."""
-    reset: bool
-    """Whether a node reading its previous value is reset from ``station_weather`` instead."""
     same_step_keys: RasterKeys
     previous_step_keys: RasterKeys
     latest_daily_keys: RasterKeys
+    station_weather: Sequence[SFMSStationWeather]
+    reset_from_stations: bool = False
+    """Whether it's calculated from ``station_weather`` instead of its previous value, as the
+    graph's walk decided."""
 
     def same_step(self, raster: Raster) -> S3Key:
         """The S3 key of a same step input, as an earlier node wrote it."""
@@ -63,7 +61,7 @@ class NodeInputs:
         if raster not in self.previous_step_keys:
             reason = (
                 "the node is reset from stations instead"
-                if self.reset
+                if self.reset_from_stations
                 else raster_names(self.previous_step_keys) or "there are none"
             )
             raise KeyError(f"{raster.value} isn't a previous step input: {reason}")
@@ -77,21 +75,6 @@ class NodeInputs:
                 f"{raster_names(self.latest_daily_keys) or 'there are none'}"
             )
         return self.latest_daily_keys[raster]
-
-
-@dataclass(frozen=True)
-class StepContext:
-    """What every node of a step shares while a run calculates it."""
-
-    run_context: SFMSRunContext
-    """The run the step is part of, which tracks each node's jobs and records them."""
-    cadence: Cadence
-    keys: "StepKeys"
-    """The S3 keys of the step's seeds and outputs."""
-    station_weather: Sequence[SFMSStationWeather]
-    """The step's station observations."""
-    reset: bool
-    """Whether nodes reading their previous value are reset from ``station_weather`` instead."""
 
 
 @dataclass(frozen=True)
@@ -176,8 +159,17 @@ class Node(ABC):
         """Every job the node is tracked as."""
 
     @abstractmethod
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        """Produce the node's rasters, giving the S3 key of each it wrote or reused."""
+    async def produce(
+        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+    ) -> Produced:
+        """
+        Produce the node's rasters, giving the S3 key of each it wrote or reused.
+
+        :param run_context: The run, whose target is the step it's produced for, which tracks
+            the node's jobs and records them
+        :param cadence: The cadence of the graph producing it
+        :param inputs: What it reads
+        """
 
     @property
     def resets_from_stations(self) -> bool:
@@ -245,12 +237,12 @@ class Node(ABC):
         """Its same step inputs that no earlier node of the step produced."""
         return [raster for raster in self.same_step_rasters if raster not in produced_keys]
 
-    def planned_output_key(self, raster: Raster, step_keys: "StepKeys") -> S3Key | None:
+    def planned_output_key(self, raster: Raster, keys: "TargetKeys") -> S3Key | None:
         """
         The key a step will write ``raster`` to, or None when that's only decided when the node
         runs.
         """
-        return step_keys.output_key(raster)
+        return keys.output_key(raster)
 
 
 @dataclass(frozen=True)
@@ -264,6 +256,8 @@ class PlannedNode:
     """Its previous step inputs, none when it's reset from stations."""
     latest_daily_keys: RasterKeys
     output_keys: PlannedKeys
+    reset_from_stations: bool = False
+    """Whether it's calculated from station observations instead of its previous value."""
 
     @property
     def seed_keys(self) -> RasterKeys:
@@ -278,11 +272,19 @@ class PlannedNode:
             if not await s3_client.all_objects_exist(key)
         ]
 
-    async def run(self, step: StepContext, produced_keys: RasterKeys) -> NodeResult:
+    async def run(
+        self,
+        run_context: SFMSRunContext,
+        cadence: Cadence,
+        station_weather: Sequence[SFMSStationWeather],
+        produced_keys: RasterKeys,
+    ) -> NodeResult:
         """
         Produce the node from its planned keys if its inputs exist, or skip it.
 
-        :param step: The step it's run in
+        :param run_context: The run it's part of
+        :param cadence: The cadence of the graph producing it
+        :param station_weather: The step's station observations
         :param produced_keys: The rasters the step's earlier nodes produced
         :return: The rasters it wrote, or why it was skipped
         """
@@ -292,19 +294,17 @@ class PlannedNode:
             logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
             return NodeResult(unproduced_inputs=tuple(unproduced))
 
-        missing_seeds = await self.missing_seeds(step.run_context.s3_client)
+        missing_seeds = await self.missing_seeds(run_context.s3_client)
         if missing_seeds:
             logger.warning("Skipping %s: missing seeds %s", node.name, ", ".join(missing_seeds))
             return NodeResult(missing_seeds=tuple(missing_seeds))
 
         inputs = NodeInputs(
-            step.run_context,
-            step.cadence,
-            step.station_weather,
-            step.reset,
             # what earlier nodes wrote, which for temporal fuel is only known once it's run
             same_step_keys={raster: produced_keys[raster] for raster in node.same_step_rasters},
             previous_step_keys=self.previous_step_keys,
             latest_daily_keys=self.latest_daily_keys,
+            station_weather=station_weather,
+            reset_from_stations=self.reset_from_stations,
         )
-        return NodeResult(await node.produce(inputs))
+        return NodeResult(await node.produce(run_context, cadence, inputs))

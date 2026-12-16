@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
 from wps_shared.run_type import RunType
-from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
+from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
@@ -99,21 +99,16 @@ class SFMSRunManifest(BaseModel):
     output: SFMSRunOutputs = Field(default_factory=SFMSRunOutputs)
     reused: SFMSRunReused = Field(default_factory=SFMSRunReused)
     _raster_addresser: SFMSNGRasterAddresser = PrivateAttr()
-    _cadence: Cadence = PrivateAttr()
 
-    def __init__(
-        self, raster_addresser: SFMSNGRasterAddresser, cadence: Cadence = DAILY_CADENCE, **data
-    ):
+    def __init__(self, raster_addresser: SFMSNGRasterAddresser, **data):
         """
         Create a run's manifest.
 
         :param raster_addresser: The run's addresser, which names the manifest's key and strips
             the GDAL prefix from the raster paths it records
-        :param cadence: The run's cadence, whose manifests are kept in their own folder
         """
         super().__init__(**data)
         self._raster_addresser = raster_addresser
-        self._cadence = cadence
 
     def _object_store_key(self, path: str) -> str:
         """The plain object store key for a plain key or a GDAL ``/vsis3/{bucket}/`` path."""
@@ -219,15 +214,25 @@ class SFMSRunManifest(BaseModel):
         else:
             raise ValueError(f"Unsupported raster output parameter: {parameter}")
 
-    def key(self) -> S3Key:
-        """The object store key this manifest is written to."""
+    def key(self, cadence: Cadence) -> S3Key:
+        """
+        The object store key this manifest is written to.
+
+        :param cadence: The cadence of the graph that ran it, whose manifests are kept in their own
+            folder
+        """
         return self._raster_addresser.get_run_manifest_key(
-            self.run_type, self.for_date, self.run_datetime, self._cadence
+            self.run_type, self.for_date, self.run_datetime, cadence
         )
 
-    async def write(self, s3_client: S3Client) -> None:
-        """Upload this terminal manifest to the object store."""
-        key = self.key()
+    async def write(self, s3_client: S3Client, cadence: Cadence) -> None:
+        """
+        Upload this terminal manifest to the object store.
+
+        :param s3_client: Client it's uploaded with
+        :param cadence: The cadence of the graph that ran it, which sets its folder
+        """
+        key = self.key(cadence)
         was_running = self.status == "running"
         if was_running:
             self.status = "success"

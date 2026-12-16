@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
-from wps_sfms.raster_graph import HOURLY_GRAPH, GraphResult, RasterGraph
+from wps_sfms.raster_graph import HOURLY_GRAPH, GraphResult, RasterGraph, Target
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import WEATHER_KEYS
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
@@ -245,15 +245,11 @@ def hour_run(mocker: MockerFixture, monkeypatch):
 
     mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
     save_run = mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
-    write_manifest = mocker.patch(
-        "wps_sfms.run_context.SFMSRunContext.write_manifest", new_callable=AsyncMock
-    )
     return {
         "save_run": save_run,
         "execute": mocker.patch.object(
             RasterGraph, "execute", autospec=True, return_value=GraphResult(FWI_KEYS)
         ),
-        "write_manifest": write_manifest,
     }
 
 
@@ -305,13 +301,9 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
     (graph, ctx, station_hourlies), kwargs = hour_run["execute"].await_args
     assert graph is HOURLY_GRAPH
     assert [hourly.code for hourly in station_hourlies] == [101, 102]
-    assert kwargs["reset"] is reset_from_stations
     # the hour has no weather yet, so the graph interpolates it
     assert kwargs["provided"] is None
-    assert ctx.datetime_to_process == CURRENT_HOUR
-    assert ctx.seed_actual_date == CURRENT_HOUR.date()
-    assert ctx.manifest.key().startswith("sfms_ng/runs/actual/hourly/2025/07/04/")
-    hour_run["write_manifest"].assert_awaited_once_with()
+    assert ctx.target == Target(CURRENT_HOUR, RunType.ACTUAL, reset=reset_from_stations)
 
 
 @pytest.mark.anyio
@@ -453,17 +445,6 @@ async def test_an_hour_missing_its_daily_bui_still_calculates_all_but_fwi(
     assert manifest["failed_step"] == "fwi_seed_check"
     # 21:00 is after 20:00 UTC, so it reads today's daily BUI
     assert f"bui={daily_bui}" in manifest["failure_message"]
-
-
-@pytest.mark.anyio
-async def test_a_failed_hour_records_the_failure_in_its_manifest(hour_run):
-    error = RuntimeError("boom")
-    hour_run["execute"].side_effect = error
-
-    with pytest.raises(RuntimeError, match="boom"):
-        await run_one_hour(False)
-
-    hour_run["write_manifest"].assert_awaited_once_with(error, step="hourly_actuals")
 
 
 def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):

@@ -22,6 +22,8 @@ from wps_sfms.processors.fwi_calculators import (
     ISICalculator,
 )
 from wps_sfms.raster_graph import (
+    Target,
+    TargetKeys,
     DAILY_GRAPH,
     HOURLY_GRAPH,
     SEED_CHECK_FAILURE,
@@ -100,7 +102,7 @@ class Stub(Node):
     def job_names(self):
         return (self.job_name,)
 
-    async def produce(self, inputs: NodeInputs) -> Produced:
+    async def produce(self, run_context, cadence, inputs: NodeInputs) -> Produced:
         return Produced()
 
 
@@ -132,21 +134,6 @@ class Stub(Node):
 )
 def test_nodes_run_in_the_order_of_the_fwi_system_then_fbp(graph, expected_order):
     assert [node.name for node in graph.nodes] == expected_order
-
-
-@pytest.mark.parametrize(
-    "graph,previous_step_inputs,latest_daily_inputs",
-    [
-        (DAILY_GRAPH, (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC), ()),
-        (HOURLY_GRAPH, (FWIParameter.FFMC,), (FWIParameter.BUI,)),
-    ],
-    ids=["daily", "hourly"],
-)
-def test_the_seeds_are_the_fwi_codes_and_for_hourly_the_daily_bui(
-    graph, previous_step_inputs, latest_daily_inputs
-):
-    assert graph.previous_step_inputs == previous_step_inputs
-    assert graph.latest_daily_inputs == latest_daily_inputs
 
 
 @pytest.mark.parametrize("graph", [DAILY_GRAPH, HOURLY_GRAPH], ids=["daily", "hourly"])
@@ -270,26 +257,23 @@ async def test_a_node_reports_its_missing_seeds_but_not_its_previous_value_on_a_
 ):
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(return_value=False)
-    step_keys = DAILY_GRAPH.step_keys_for(
-        datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL, SFMSNGRasterAddresser()
-    )
+    target = Target(datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL, reset=reset)
 
-    ffmc = next(p for p in DAILY_GRAPH.walk(step_keys, reset) if p.node.name == "ffmc")
+    walked = DAILY_GRAPH.walk(target, SFMSNGRasterAddresser())
+    ffmc = next(p for p in walked if p.node.name == "ffmc")
 
     missing = await ffmc.missing_seeds(s3_client)
 
     assert missing == expected
 
 
-def node_inputs(*, same_step_keys=None, previous_step_keys=None, reset=False) -> NodeInputs:
+def node_inputs(*, same_step_keys=None, previous_step_keys=None, reset_from_stations=False):
     return NodeInputs(
-        MagicMock(),
-        DAILY_CADENCE,
-        (),
-        reset,
         same_step_keys or {},
         previous_step_keys or {},
         latest_daily_keys={},
+        station_weather=(),
+        reset_from_stations=reset_from_stations,
     )
 
 
@@ -301,7 +285,9 @@ def test_a_node_can_only_look_up_its_inputs_from_the_step_they_come_from():
 
 
 def test_a_reset_has_no_previous_value_to_look_up():
-    inputs = node_inputs(same_step_keys={WeatherParameter.TEMP: "temperature.tif"}, reset=True)
+    inputs = node_inputs(
+        same_step_keys={WeatherParameter.TEMP: "temperature.tif"}, reset_from_stations=True
+    )
 
     with pytest.raises(
         KeyError, match="ffmc isn't a previous step input: the node is reset from stations instead"
@@ -387,6 +373,12 @@ def test_a_latest_daily_input_is_from_a_node_of_the_daily_graph(daily_graph):
 # keys a step reads and writes
 
 
+def walked_seed_keys(graph: RasterGraph, target: Target) -> dict:
+    """The seeds every node of ``target``'s step of ``graph`` reads, as the walk plans them."""
+    walked = graph.walk(target, SFMSNGRasterAddresser())
+    return {raster: key for planned in walked for raster, key in planned.seed_keys.items()}
+
+
 @pytest.mark.parametrize(
     "graph,when,expected",
     [
@@ -426,10 +418,8 @@ def test_a_latest_daily_input_is_from_a_node_of_the_daily_graph(daily_graph):
     ],
     ids=["daily", "hourly after 20 UTC", "hourly at midnight", "hourly at 20 UTC"],
 )
-def test_seed_keys_are_the_previous_step_and_latest_daily_inputs(graph, when: datetime, expected):
-    keys = graph.step_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()
-
-    assert keys == expected
+def test_the_seeds_are_the_fwi_codes_and_for_hourly_the_daily_bui(graph, when: datetime, expected):
+    assert walked_seed_keys(graph, Target(when, RunType.ACTUAL)) == expected
 
 
 @pytest.mark.anyio
@@ -444,9 +434,9 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda key: key != missing_key)
     datetime_to_process = datetime(2024, 7, 4, 20, tzinfo=timezone.utc)
 
-    step = DAILY_GRAPH.step_keys_for(datetime_to_process, RunType.ACTUAL, addresser)
+    walked = DAILY_GRAPH.walk(Target(datetime_to_process, RunType.ACTUAL), addresser)
 
-    missing = await step.missing_seeds(s3_client)
+    missing = [seed for planned in walked for seed in await planned.missing_seeds(s3_client)]
 
     assert missing == [f"{missing_param.value}={missing_key}"]
 
@@ -463,9 +453,11 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
 def test_latest_daily_keys_are_todays_from_20_utc(graph, hour: int, expected):
     when = datetime(2025, 7, 4, hour, tzinfo=timezone.utc)
 
-    step = graph.step_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser())
+    walked = graph.walk(Target(when, RunType.ACTUAL), SFMSNGRasterAddresser())
 
-    assert step.latest_daily_seed_keys() == expected
+    assert {
+        raster: key for planned in walked for raster, key in planned.latest_daily_keys.items()
+    } == expected
 
 
 @pytest.mark.anyio
@@ -480,28 +472,44 @@ async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= present)
 
-    step = HOURLY_GRAPH.step_keys_for(when, RunType.ACTUAL, addresser)
-    complete = await step.is_complete(s3_client, HOURLY_GRAPH.writes_of(FWIParameter))
+    keys = TargetKeys(HOURLY_GRAPH.cadence, Target(when, RunType.ACTUAL), addresser)
+    complete = await keys.is_complete(s3_client, HOURLY_GRAPH.writes_of(FWIParameter))
 
     assert complete is (existing == 3)
 
 
 def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
-    when = datetime(2025, 7, 5, 20, tzinfo=timezone.utc)
-    step = DAILY_GRAPH.step_keys_for(
-        when, RunType.FORECAST, SFMSNGRasterAddresser(), seed_run_type=RunType.ACTUAL
+    target = Target(
+        datetime(2025, 7, 5, 20, tzinfo=timezone.utc),
+        RunType.FORECAST,
+        seed_actual_date=date(2025, 7, 4),
     )
 
-    assert step.seed_keys()[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
-    assert step.output_key(FWIParameter.FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
+    seeds = walked_seed_keys(DAILY_GRAPH, target)
+    keys = TargetKeys(DAILY_CADENCE, target, SFMSNGRasterAddresser())
+
+    assert seeds[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
+    assert keys.output_key(FWIParameter.FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
 
 
-def test_a_step_reads_seeds_of_its_own_run_type_by_default():
-    step = DAILY_GRAPH.step_keys_for(
-        datetime(2025, 7, 5, 20, tzinfo=timezone.utc), RunType.ACTUAL, None
+@pytest.mark.parametrize(
+    "run_type,seed_actual_date,seed_run_type",
+    [
+        (RunType.ACTUAL, None, RunType.ACTUAL),
+        (RunType.FORECAST, date(2025, 7, 4), RunType.ACTUAL),
+        (RunType.FORECAST, date(2025, 7, 3), RunType.FORECAST),
+        (RunType.FORECAST, None, RunType.FORECAST),
+    ],
+    ids=["an actual", "a forecast's first day", "a later forecast day", "a forecast"],
+)
+def test_only_an_actual_or_a_forecasts_first_day_seeds_from_actuals(
+    run_type, seed_actual_date, seed_run_type
+):
+    target = Target(
+        datetime(2025, 7, 5, 20, tzinfo=timezone.utc), run_type, seed_actual_date=seed_actual_date
     )
 
-    assert step.seed_run_type == RunType.ACTUAL
+    assert TargetKeys(DAILY_CADENCE, target, SFMSNGRasterAddresser()).seed_run_type == seed_run_type
 
 
 # running a graph's FWI
@@ -533,6 +541,11 @@ def stub_addresser(addresser: MagicMock) -> None:
     addresser.get_index_key.side_effect = real.get_index_key
     addresser.gdal_path.side_effect = lambda key: f"{GDAL}{key}"
     addresser.get_mask_key.return_value = f"{GDAL}sfms/static/bc_mask.tif"
+    addresser.get_run_manifest_key.side_effect = real.get_run_manifest_key
+    # the static rasters a run that calculates FMC records
+    addresser.get_elevation_key.side_effect = real.get_elevation_key
+    addresser.get_latitude_key.side_effect = real.get_latitude_key
+    addresser.get_longitude_key.side_effect = real.get_longitude_key
     # the real FWI input builder, over the stubbed key helpers
     addresser.get_fwi_inputs.side_effect = lambda *args: SFMSNGRasterAddresser.get_fwi_inputs(
         addresser, *args
@@ -563,6 +576,8 @@ def a_graph_run(*, exists=True, **kwargs):
     s3_client.all_objects_exist = AsyncMock(
         side_effect=exists if callable(exists) else lambda *_keys: exists
     )
+    # executing a run writes its manifest
+    s3_client.put_object = AsyncMock()
     return a_run(addresser=addresser, s3_client=s3_client, **kwargs)
 
 
@@ -636,9 +651,9 @@ async def test_a_daily_reset_derives_isi_bui_and_fwi_from_the_interpolated_codes
     fwi_processor, interpolator, tracked_jobs
 ):
     # a reset reads no seeds, so it doesn't matter that they're missing
-    run = a_graph_run(exists=False)
+    run = a_graph_run(reset=True, exists=False)
 
-    result = await DAILY_FWI.execute(run, station_weather(), reset=True, provided=WEATHER_KEYS)
+    result = await DAILY_FWI.execute(run, station_weather(), provided=WEATHER_KEYS)
 
     assert result.keys_of(FWIParameter) == {param: today(param) for param in FWIParameter}
     # FFMC, DMC and DC are reset from station weather, then ISI, BUI and FWI derive from them
@@ -714,7 +729,9 @@ async def test_only_hourly_fwi_is_skipped_when_the_daily_bui_is_missing(
     fwi_processor, tracked_jobs
 ):
     run = a_graph_run(
-        exists=lambda key: "bui" not in key, hour=21, seed_actual_date=date(2025, 7, 4)
+        exists=lambda key: "bui" not in key,
+        hour=21,
+        seed_actual_date=date(2025, 7, 4),
     )
 
     result = await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
@@ -733,9 +750,9 @@ async def test_only_hourly_fwi_is_skipped_when_the_daily_bui_is_missing(
 async def test_an_hourly_reset_resets_ffmc_from_stations_and_reads_the_daily_bui(
     fwi_processor, interpolator, tracked_jobs
 ):
-    run = a_graph_run(hour=3, seed_actual_date=date(2025, 7, 4))
+    run = a_graph_run(reset=True, hour=3, seed_actual_date=date(2025, 7, 4))
 
-    result = await HOURLY_GRAPH.execute(run, station_weather(), reset=True, provided=WEATHER_KEYS)
+    result = await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
 
     def this_hour(param: FWIParameter) -> str:
         return f"sfms_ng/actual/hourly/2025/07/04/03/{param.value}_2025070403.tif"
@@ -761,9 +778,9 @@ async def test_an_hourly_reset_resets_ffmc_from_stations_and_reads_the_daily_bui
 async def test_an_hourly_reset_still_resets_ffmc_when_the_daily_bui_is_missing(
     fwi_processor, interpolator, tracked_jobs
 ):
-    run = a_graph_run(exists=False, hour=3, seed_actual_date=date(2025, 7, 4))
+    run = a_graph_run(reset=True, exists=False, hour=3, seed_actual_date=date(2025, 7, 4))
 
-    result = await HOURLY_GRAPH.execute(run, station_weather(), reset=True, provided=WEATHER_KEYS)
+    result = await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
 
     assert result.missing_seeds == ("bui=sfms_ng/actual/2025/07/03/bui_20250703.tif",)
     assert result.skipped == ("fwi",)
@@ -878,6 +895,40 @@ async def test_missing_seeds_are_recorded_after_the_nodes_that_run_before_fwi(da
         await DAILY_GRAPH.execute(run, station_weather())
 
     assert run.manifest.failed_step == "danger_rating"
+
+
+@pytest.mark.anyio
+async def test_a_run_writes_its_manifest_to_the_daily_folder(daily_steps):
+    run = a_graph_run()
+
+    await DAILY_GRAPH.execute(run, station_weather())
+
+    key = run.s3_client.put_object.await_args.kwargs["key"]
+    assert key.startswith("sfms_ng/runs/actual/2025/07/04/")
+    assert run.manifest.status == "success"
+
+
+@pytest.mark.anyio
+async def test_an_hourly_run_writes_its_manifest_to_the_hourly_folder(fwi_processor, tracked_jobs):
+    run = a_graph_run(hour=21, seed_actual_date=date(2025, 7, 4))
+
+    await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
+
+    key = run.s3_client.put_object.await_args.kwargs["key"]
+    assert key.startswith("sfms_ng/runs/actual/hourly/2025/07/04/")
+
+
+@pytest.mark.anyio
+async def test_a_failed_run_writes_its_manifest_with_the_failure_under_the_runs_name(daily_steps):
+    daily_steps["weather"].side_effect = RuntimeError("weather failed")
+    run = a_graph_run()
+
+    with pytest.raises(RuntimeError, match="weather failed"):
+        await DAILY_GRAPH.execute(run, station_weather())
+
+    run.s3_client.put_object.assert_awaited_once()
+    assert run.manifest.status == "failed"
+    assert run.manifest.failed_step == "daily_actuals"
 
 
 @pytest.mark.anyio

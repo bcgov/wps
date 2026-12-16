@@ -1,31 +1,40 @@
 """
-Tracing a raster graph's run in its manifest. ``RasterGraph.execute`` traces each node once it's
+Tracing a raster graph's run in its manifest. ``execute`` traces each node once it's
 run: the seeds it read and the rasters it wrote or reused from an earlier run, or the seeds it was
 missing if it was skipped, and the static rasters FMC is calculated from. Other nodes record
 what only they know, such as the static and Julian date rasters they read.
 """
 
-from wps_sfms.raster_graph.node import NodeResult, PlannedNode, StepContext
+from typing import TYPE_CHECKING
+
+from wps_sfms.raster_graph.node import NodeResult, PlannedNode
 from wps_sfms.rasters import DerivedRaster
+from wps_sfms.run_context import SFMSRunContext
+
+if TYPE_CHECKING:
+    from wps_sfms.raster_graph.graph import TargetKeys
 
 # the manifest step missing seeds are recorded under; the name dates from when only FWI had seeds
 SEED_CHECK_FAILURE = "fwi_seed_check"
 
 
-def trace_node(step: StepContext, planned: PlannedNode, result: NodeResult) -> None:
+def trace_node(
+    run_context: SFMSRunContext, keys: "TargetKeys", planned: PlannedNode, result: NodeResult
+) -> None:
     """
     Record a node's run in the run's manifest: the seeds it read and the rasters it wrote or
     reused, or, when it was skipped for missing seeds, those seeds as the run's failure.
 
-    :param step: The step it ran in
+    :param run_context: The run it's part of, whose manifest it's recorded in
+    :param keys: The keys of the run's target, in the graph it ran in
     :param planned: The node, with the keys the graph's walk planned for it
     :param result: What running it produced, or why it was skipped
     """
-    manifest = step.run_context.manifest
+    manifest = run_context.manifest
     if result.missing_seeds:
         message = (
-            f"Missing {step.keys.seed_run_type.value} seed rasters for {planned.node.name} in the "
-            f"{step.cadence.name} run at {step.run_context.datetime_to_process.isoformat()}: "
+            f"Missing {keys.seed_run_type.value} seed rasters for {planned.node.name} in the "
+            f"{keys.cadence.name} run at {keys.target.target_datetime.isoformat()}: "
             f"{', '.join(result.missing_seeds)}"
         )
         # the first failure is kept, so a node that failed earlier stays the run's failed step
@@ -38,7 +47,7 @@ def trace_node(step: StepContext, planned: PlannedNode, result: NodeResult) -> N
             case DerivedRaster.FMC:
                 manifest.record_fmc_raster(key)
                 # only a run that calculates FMC reads its static inputs
-                addresser = step.run_context.raster_addresser
+                addresser = run_context.raster_addresser
                 manifest.record_fmc_static_inputs(
                     addresser.get_elevation_key(),
                     addresser.get_latitude_key(),

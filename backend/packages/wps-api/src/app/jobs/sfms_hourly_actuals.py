@@ -17,7 +17,7 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.raster_graph import HOURLY_GRAPH
+from wps_sfms.raster_graph import HOURLY_GRAPH, Target, TargetKeys
 from wps_sfms.rasters import FWIKeys
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
@@ -59,8 +59,8 @@ def hours_to_calculate(
     :return: The hours to calculate, oldest first, empty when every hour has its indices
     """
     for index, hour in enumerate(hours):
-        output_keys = HOURLY_GRAPH.step_keys_for(
-            hour, RunType.ACTUAL, raster_addresser
+        output_keys = TargetKeys(
+            HOURLY_GRAPH.cadence, Target(hour, RunType.ACTUAL), raster_addresser
         ).output_keys_for(HOURLY_GRAPH.writes_of(FWIParameter))
         if not all(key in existing for key in output_keys.values()):
             return hours[index:]
@@ -118,8 +118,12 @@ async def run_sfms_hourly_actual(
         for param in SFMSInterpolatedWeatherParameter
     }
     weather_complete = all(key in existing for key in weather_keys.values())
-    step_keys = HOURLY_GRAPH.step_keys_for(hour, RunType.ACTUAL, raster_addresser)
-    daily_bui_keys = step_keys.latest_daily_seed_keys().values()
+    target = Target(hour, RunType.ACTUAL, reset=reset_from_stations)
+    daily_bui_keys = [
+        key
+        for planned in HOURLY_GRAPH.walk(target, raster_addresser)
+        for key in planned.latest_daily_keys.values()
+    ]
     has_daily_bui = all(key in existing for key in daily_bui_keys)
     if weather_complete and not has_daily_bui:
         # nothing to do until the daily BUI exists, so no run is started for the hour
@@ -145,30 +149,21 @@ async def run_sfms_hourly_actual(
         )
 
     ctx = SFMSRunContext.start(
-        datetime_to_process=hour,
-        run_type=RunType.ACTUAL,
-        sfms_run_id=sfms_run_id,
-        run_datetime=run_datetime,
-        s3_client=s3_client,
-        raster_addresser=raster_addresser,
+        target,
+        sfms_run_id,
+        run_datetime,
+        s3_client,
+        raster_addresser,
         fuel_type_raster=fuel_type_raster,
-        seed_actual_date=HOURLY_CADENCE.previous(hour).date(),
         station_codes=station_codes,
-        cadence=HOURLY_CADENCE,
     )
-    try:
-        result = await HOURLY_GRAPH.execute(
-            ctx,
-            station_hourlies,
-            reset=reset_from_stations,
-            # an hour's weather from an earlier run is reused rather than interpolated again
-            provided=weather_keys if weather_complete else None,
-        )
-        await ctx.write_manifest()
-        return None if result.missing_seeds else result.keys_of(FWIParameter)
-    except Exception as error:
-        await ctx.write_manifest(error, step="hourly_actuals")
-        raise
+    result = await HOURLY_GRAPH.execute(
+        ctx,
+        station_hourlies,
+        # an hour's weather from an earlier run is reused rather than interpolated again
+        provided=weather_keys if weather_complete else None,
+    )
+    return None if result.missing_seeds else result.keys_of(FWIParameter)
 
 
 async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
@@ -195,12 +190,10 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
         logger.info("Calculating hours %s to %s", hours[0].isoformat(), hours[-1].isoformat())
 
         # with no complete hour before the first, there's no FFMC to calculate forward from
-        previous_hour = HOURLY_GRAPH.step_keys_for(
-            HOURLY_CADENCE.previous(hours[0]), RunType.ACTUAL, raster_addresser
-        )
-        reset_from_stations = not await previous_hour.is_complete(
-            s3_client, HOURLY_GRAPH.writes_of(FWIParameter)
-        )
+        previous_hour = Target(HOURLY_CADENCE.previous(hours[0]), RunType.ACTUAL)
+        reset_from_stations = not await TargetKeys(
+            HOURLY_GRAPH.cadence, previous_hour, raster_addresser
+        ).is_complete(s3_client, HOURLY_GRAPH.writes_of(FWIParameter))
         async with ClientSession() as client_session:
             wfwx_api = WfwxApi(client_session)
             for hour in hours:

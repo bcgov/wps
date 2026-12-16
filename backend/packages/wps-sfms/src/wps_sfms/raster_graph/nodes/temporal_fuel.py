@@ -14,10 +14,11 @@ from wps_shared.db.models.temporal_fuel_raster import TemporalFuelRaster
 from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import get_utc_now
+from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.julian_rasters import ensure_julian_archives, read_julian_rasters
 from wps_sfms.processors.temporal_fuel import publish_temporal_fuel_raster
-from wps_sfms.raster_graph.graph import StepKeys
+from wps_sfms.raster_graph.graph import TargetKeys
 from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
 from wps_sfms.rasters import DerivedRaster, Raster
 from wps_sfms.run_context import SFMSRunContext
@@ -32,12 +33,14 @@ class TemporalFuel(Node):
     writes = (DerivedRaster.TEMPORAL_FUEL,)
     job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
 
-    def planned_output_key(self, raster: Raster, step_keys: StepKeys) -> S3Key | None:
+    def planned_output_key(self, raster: Raster, keys: TargetKeys) -> S3Key | None:
         # a version of the date's fuel grid is reused, or the next version built
         return None
 
-    async def produce(self, inputs: NodeInputs) -> Produced:
-        return await resolve_temporal_fuel(inputs.run_context)
+    async def produce(
+        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+    ) -> Produced:
+        return await resolve_temporal_fuel(run_context)
 
 
 async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
@@ -53,7 +56,7 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
     :param context: The run's context
     :return: The temporal fuel raster, written by this run or reused from an earlier one
     """
-    target_date = context.datetime_to_process.date()
+    target_date = context.target.target_datetime.date()
     fuel_type_raster = context.fuel_type_raster
     raster_addresser = context.raster_addresser
     s3_client = context.s3_client
