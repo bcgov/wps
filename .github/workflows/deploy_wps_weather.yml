@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Build and push WPS Weather image
-        uses: bcgov/actions/builder@01c3fa1c94c8ccea526ce718b40d8a93bb0a2279 # v0.16.0
+        uses: bcgov/actions/builder@92b2d30258fc67af14cdaa1b6ffddbf6dce86118 # v0.17.0
         with:
           package: wps-weather
           context: .
