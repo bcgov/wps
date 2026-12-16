@@ -31,9 +31,8 @@ const PercentileCalculatorPageWithDisclaimer: React.FunctionComponent<Props> = (
       </DialogTitle>
       <DialogContent dividers>
         <p id="warranty-disclaimer-description">
-          This 90th Percentile Forest Fire Weather Index (FWI) system software and related documentation is provided
-          as a public service by the Government of British Columbia, Box 9411, Victoria, British Columbia, Canada V8W
-          9V1.
+          This 90th Percentile Forest Fire Weather Index (FWI) system software and related documentation is provided as
+          a public service by the Government of British Columbia, Box 9411, Victoria, British Columbia, Canada V8W 9V1.
         </p>
         <p>
           This 90th Percentile Forest Fire Weather Index (FWI) system software and related documentation are provided
@@ -52,14 +51,19 @@ const PercentileCalculatorPageWithDisclaimer: React.FunctionComponent<Props> = (
         </p>
         <p>
           Limitation of Liabilities Under no circumstances will the Government of British Columbia be liable to any
-          person or business entity for any direct, indirect, special, incidental, consequential, or other damages
-          based on any use of this software and documentation or any other software to which this site is linked,
-          including, without limitation, any lost profits, business interruption, or loss of programs or information,
-          even if the Government of British Columbia has been specifically advised of the possibility of such damages.
+          person or business entity for any direct, indirect, special, incidental, consequential, or other damages based
+          on any use of this software and documentation or any other software to which this site is linked, including,
+          without limitation, any lost profits, business interruption, or loss of programs or information, even if the
+          Government of British Columbia has been specifically advised of the possibility of such damages.
         </p>
       </DialogContent>
       <DialogActions sx={{ justifyContent: 'center' }}>
-        <Button id="disclaimer-accept-button" data-testid="disclaimer-accept-button" variant="contained" onClick={handleClose}>
+        <Button
+          id="disclaimer-accept-button"
+          data-testid="disclaimer-accept-button"
+          variant="contained"
+          onClick={handleClose}
+        >
           Accept
         </Button>
       </DialogActions>
