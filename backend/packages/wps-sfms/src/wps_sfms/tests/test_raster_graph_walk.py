@@ -10,10 +10,10 @@ from wps_sfms.raster_graph import DAILY_GRAPH, HOURLY_GRAPH, DerivedRaster
 from wps_sfms.raster_graph.describe import describe
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
-DAILY_STEP = DAILY_GRAPH.raster_keys_for(
+DAILY_STEP = DAILY_GRAPH.step_keys_for(
     datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL, SFMSNGRasterAddresser()
 )
-HOURLY_STEP = HOURLY_GRAPH.raster_keys_for(
+HOURLY_STEP = HOURLY_GRAPH.step_keys_for(
     datetime(2025, 7, 4, 21, tzinfo=timezone.utc), RunType.ACTUAL, SFMSNGRasterAddresser()
 )
 
@@ -26,9 +26,9 @@ def test_a_node_reads_the_keys_the_earlier_nodes_are_planned_to_write():
     ffmc = planned(DAILY_GRAPH, DAILY_STEP, "ffmc")
     fbp = planned(DAILY_GRAPH, DAILY_STEP, "primary_fbp")
 
-    assert fbp.same_step_keys[FWIParameter.FFMC] == ffmc.output_keys[FWIParameter.FFMC]
+    assert fbp.planned_same_step_keys[FWIParameter.FFMC] == ffmc.output_keys[FWIParameter.FFMC]
     # temporal fuel's version is only decided when it runs
-    assert fbp.same_step_keys[DerivedRaster.TEMPORAL_FUEL] is None
+    assert fbp.planned_same_step_keys[DerivedRaster.TEMPORAL_FUEL] is None
 
 
 @pytest.mark.parametrize(
@@ -39,7 +39,7 @@ def test_the_walks_seeds_are_the_steps_seeds(graph, step_keys):
     for node in graph.walk(step_keys):
         seeds.update(node.seed_keys)
 
-    assert seeds == step_keys.seeds()
+    assert seeds == step_keys.seed_keys()
 
 
 def test_a_reset_node_reads_no_previous_value():

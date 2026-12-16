@@ -86,7 +86,7 @@ async def interpolate_weather(
     context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
     cadence: Cadence,
-    job_names: WeatherJobs,
+    interpolation_jobs: WeatherJobs,
 ) -> WeatherKeys:
     """
     Interpolate the run's weather rasters from its station weather.
@@ -94,7 +94,7 @@ async def interpolate_weather(
     :param context: The run's context
     :param station_weather: The run's station weather
     :param cadence: Whether the weather is daily or hourly, which sets its raster keys
-    :param job_names: The job each weather raster's interpolation is tracked as
+    :param interpolation_jobs: The job each weather raster's interpolation is tracked as
     :return: Keys of the temperature, RH, wind speed, wind direction and precipitation rasters
     """
     raster_addresser = context.raster_addresser
@@ -108,7 +108,9 @@ async def interpolate_weather(
         output_key = raster_addresser.get_weather_key(
             context.datetime_to_process, param, context.run_type, cadence
         )
-        return await interpolate_raster(context, job_names[param], param, output_key, processor)
+        return await interpolate_raster(
+            context, interpolation_jobs[param], param, output_key, processor
+        )
 
     temp_key = await interpolate(
         SFMSInterpolatedWeatherParameter.TEMP,

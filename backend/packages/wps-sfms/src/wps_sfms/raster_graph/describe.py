@@ -42,7 +42,7 @@ def describe(graph: RasterGraph, step_keys: StepKeys, reset: bool = False) -> st
                 (
                     node_output.raster.value,
                     f"same step ({node_output.node.name})",
-                    planned.same_step_keys[node_output.raster] or DECIDED_WHEN_IT_RUNS,
+                    planned.planned_same_step_keys[node_output.raster] or DECIDED_WHEN_IT_RUNS,
                 )
                 for node_output in planned.node.same_step_inputs
             ],
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> None:
     target_datetime = (
         graph.cadence.step_for(args.step.date()) if graph is DAILY_GRAPH else args.step
     )
-    step_keys = graph.raster_keys_for(target_datetime, args.run_type, SFMSNGRasterAddresser())
+    step_keys = graph.step_keys_for(target_datetime, args.run_type, SFMSNGRasterAddresser())
     print(describe(graph, step_keys, args.reset))
 
 

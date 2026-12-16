@@ -245,12 +245,12 @@ def test_a_graph_checks_each_nodes_inputs():
 
 
 def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
-    produced = {
+    produced_keys = {
         WeatherParameter.TEMP: "temperature.tif",
         WeatherParameter.WIND_SPEED: "wind_speed.tif",
     }
 
-    assert DAILY_GRAPH.node("ffmc").unproduced_inputs(produced) == [
+    assert DAILY_GRAPH.node("ffmc").unproduced_inputs(produced_keys) == [
         WeatherParameter.RH,
         WeatherParameter.PRECIP,
     ]
@@ -270,7 +270,7 @@ async def test_a_node_reports_its_missing_seeds_but_not_its_previous_value_on_a_
 ):
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(return_value=False)
-    step_keys = DAILY_GRAPH.raster_keys_for(
+    step_keys = DAILY_GRAPH.step_keys_for(
         datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL, SFMSNGRasterAddresser()
     )
 
@@ -427,7 +427,7 @@ def test_a_latest_daily_input_is_from_a_node_of_the_daily_graph(daily_graph):
     ids=["daily", "hourly after 20 UTC", "hourly at midnight", "hourly at 20 UTC"],
 )
 def test_seed_keys_are_the_previous_step_and_latest_daily_inputs(graph, when: datetime, expected):
-    keys = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seeds()
+    keys = graph.step_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser()).seed_keys()
 
     assert keys == expected
 
@@ -444,7 +444,7 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda key: key != missing_key)
     datetime_to_process = datetime(2024, 7, 4, 20, tzinfo=timezone.utc)
 
-    step = DAILY_GRAPH.raster_keys_for(datetime_to_process, RunType.ACTUAL, addresser)
+    step = DAILY_GRAPH.step_keys_for(datetime_to_process, RunType.ACTUAL, addresser)
 
     missing = await step.missing_seeds(s3_client)
 
@@ -463,9 +463,9 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
 def test_latest_daily_keys_are_todays_from_20_utc(graph, hour: int, expected):
     when = datetime(2025, 7, 4, hour, tzinfo=timezone.utc)
 
-    step = graph.raster_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser())
+    step = graph.step_keys_for(when, RunType.ACTUAL, SFMSNGRasterAddresser())
 
-    assert step.latest_daily_seeds() == expected
+    assert step.latest_daily_seed_keys() == expected
 
 
 @pytest.mark.anyio
@@ -480,7 +480,7 @@ async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: set(keys) <= present)
 
-    step = HOURLY_GRAPH.raster_keys_for(when, RunType.ACTUAL, addresser)
+    step = HOURLY_GRAPH.step_keys_for(when, RunType.ACTUAL, addresser)
     complete = await step.is_complete(s3_client, HOURLY_GRAPH.writes_of(FWIParameter))
 
     assert complete is (existing == 3)
@@ -488,16 +488,16 @@ async def test_a_step_is_complete_when_all_its_indices_exist(existing: int):
 
 def test_a_forecasts_first_day_writes_forecasts_from_actual_seeds():
     when = datetime(2025, 7, 5, 20, tzinfo=timezone.utc)
-    step = DAILY_GRAPH.raster_keys_for(
+    step = DAILY_GRAPH.step_keys_for(
         when, RunType.FORECAST, SFMSNGRasterAddresser(), seed_run_type=RunType.ACTUAL
     )
 
-    assert step.seeds()[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
+    assert step.seed_keys()[FWIParameter.FFMC] == "sfms_ng/actual/2025/07/04/ffmc_20250704.tif"
     assert step.output_key(FWIParameter.FFMC) == "sfms_ng/forecast/2025/07/05/ffmc_20250705.tif"
 
 
 def test_a_step_reads_seeds_of_its_own_run_type_by_default():
-    step = DAILY_GRAPH.raster_keys_for(
+    step = DAILY_GRAPH.step_keys_for(
         datetime(2025, 7, 5, 20, tzinfo=timezone.utc), RunType.ACTUAL, None
     )
 

@@ -100,16 +100,16 @@ class StepKeys:
             latest_daily, self.seed_run_type, raster.value, DAILY_CADENCE
         )
 
-    def latest_daily_seeds(self) -> dict[Raster, S3Key]:
+    def latest_daily_seed_keys(self) -> dict[Raster, S3Key]:
         """The keys of every node's latest daily inputs, e.g. the daily BUI hourly FWI reads."""
         return {raster: self.latest_daily_key(raster) for raster in self.graph.latest_daily_inputs}
 
-    def seeds(self) -> dict[Raster, S3Key]:
+    def seed_keys(self) -> dict[Raster, S3Key]:
         """The keys of every node's seeds: its previous step and latest daily inputs."""
-        previous_step_seeds = {
+        previous_step_seed_keys = {
             raster: self.previous_step_key(raster) for raster in self.graph.previous_step_inputs
         }
-        return previous_step_seeds | self.latest_daily_seeds()
+        return previous_step_seed_keys | self.latest_daily_seed_keys()
 
     async def missing_seeds(self, s3_client: S3Client) -> list[str]:
         """
@@ -120,7 +120,7 @@ class StepKeys:
         """
         return [
             f"{raster.value}={key}"
-            for raster, key in self.seeds().items()
+            for raster, key in self.seed_keys().items()
             if not await s3_client.all_objects_exist(key)
         ]
 
@@ -129,19 +129,20 @@ class StepKeys:
         The key the step writes ``raster`` to, from the addresser function its node writes with, so
         the plan and the run name it the same way.
         """
-        addresser, step, run_type = self.raster_addresser, self.target_datetime, self.run_type
+        addresser, target_datetime = self.raster_addresser, self.target_datetime
+        run_type, cadence = self.run_type, self.graph.cadence
         match raster:
             case SFMSInterpolatedWeatherParameter():
-                return addresser.get_weather_key(step, raster, run_type, self.graph.cadence)
+                return addresser.get_weather_key(target_datetime, raster, run_type, cadence)
             case FWIParameter():
-                return addresser.get_index_key(step, raster, run_type, self.graph.cadence)
+                return addresser.get_index_key(target_datetime, raster, run_type, cadence)
             case FBPParameter():
-                return addresser.get_fbp_key(step, raster, run_type)
+                return addresser.get_fbp_key(target_datetime, raster, run_type)
             case DerivedRaster.DANGER_RATING:
-                return addresser.get_danger_rating_key(step, run_type)
+                return addresser.get_danger_rating_key(target_datetime, run_type)
             case DerivedRaster.FMC:
                 # FMC depends on the date alone, so it's shared by every run on the date
-                return addresser.get_fmc_key(step.date())
+                return addresser.get_fmc_key(target_datetime.date())
             case DerivedRaster.TEMPORAL_FUEL:
                 raise ValueError("temporal fuel's key is decided when it runs")
 
@@ -192,7 +193,7 @@ class RasterGraph:
             dict.fromkeys(raster for node in self.nodes for raster in node.latest_daily_rasters)
         )
 
-    def raster_keys_for(
+    def step_keys_for(
         self,
         target_datetime: datetime,
         run_type: RunType,
@@ -224,14 +225,16 @@ class RasterGraph:
         inputs don't exist writes nothing, and danger rating writes nothing when no station has
         one. The run's manifest records what it did.
 
-        :param step_keys: The step's keys, from ``raster_keys_for`` or ``StepKeys.for_run``
+        :param step_keys: The step's keys, from ``step_keys_for`` or ``StepKeys.for_run``
         :param reset: Whether nodes reading their previous value are reset from stations instead
         """
         planned_keys: dict[Raster, S3Key | None] = {}
         for node in self.nodes:
             planned = PlannedNode(
                 node,
-                same_step_keys={raster: planned_keys[raster] for raster in node.same_step_rasters},
+                planned_same_step_keys={
+                    raster: planned_keys[raster] for raster in node.same_step_rasters
+                },
                 previous_step_keys={
                     raster: step_keys.previous_step_key(raster)
                     for raster in node.previous_step_inputs_for(reset)
@@ -272,20 +275,22 @@ class RasterGraph:
         step = StepContext(
             context, self.cadence, StepKeys.for_run(self, context), station_weather, reset
         )
-        produced: dict[Raster, S3Key] = dict(provided or {})
+        produced_keys: dict[Raster, S3Key] = dict(provided or {})
         missing_seeds: list[str] = []
         skipped: list[str] = []
 
         for planned in self.walk(step.keys, reset):
             node = planned.node
-            if all(raster in produced for raster in node.writes):
+            if all(raster in produced_keys for raster in node.writes):
                 logger.info("Skipping %s: its rasters already exist", node.name)
                 continue
-            result = await planned.run(step, produced)
+            result = await planned.run(step, produced_keys)
             trace_node(step, planned, result)
             if result.skipped:
                 skipped.append(node.name)
                 missing_seeds += result.missing_seeds
-            produced.update(result.keys)
+            produced_keys.update(result.keys)
 
-        return GraphResult(produced, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped))
+        return GraphResult(
+            produced_keys, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped)
+        )

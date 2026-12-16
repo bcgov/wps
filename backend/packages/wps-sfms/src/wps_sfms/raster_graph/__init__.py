@@ -22,7 +22,7 @@ A node checks it fits in its graph when the graph is defined: its inputs are one
 written by the nodes before it (``Node.check``). When a step runs, a node whose inputs don't exist
 is skipped (``PlannedNode.run``), and so are the nodes that read it.
 
-A graph has no time in it. ``raster_keys_for`` gives the keys a step at a given time reads and
+A graph has no time in it. ``step_keys_for`` gives the keys a step at a given time reads and
 writes, so a job can check what exists before running anything. ``walk`` goes through a step's
 nodes in order with the keys each reads and writes. ``execute`` walks a step to run it, tracing
 what each node read and wrote in the run's manifest (``SFMSRunManifest``). ``describe.py`` walks

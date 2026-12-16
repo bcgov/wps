@@ -241,9 +241,9 @@ class Node(ABC):
                     f"write {raster_names(shared_writes)}"
                 )
 
-    def unproduced_inputs(self, produced: RasterKeys) -> list[Raster]:
+    def unproduced_inputs(self, produced_keys: RasterKeys) -> list[Raster]:
         """Its same step inputs that no earlier node of the step produced."""
-        return [raster for raster in self.same_step_rasters if raster not in produced]
+        return [raster for raster in self.same_step_rasters if raster not in produced_keys]
 
     def planned_output_key(self, raster: Raster, step_keys: "StepKeys") -> S3Key | None:
         """
@@ -258,7 +258,7 @@ class PlannedNode:
     """A node of a step, with the S3 keys the graph's walk planned for it to read and write."""
 
     node: Node
-    same_step_keys: PlannedKeys
+    planned_same_step_keys: PlannedKeys
     """Its same step inputs, at the keys the earlier nodes writing them are planned to write."""
     previous_step_keys: RasterKeys
     """Its previous step inputs, none when it's reset from stations."""
@@ -278,16 +278,16 @@ class PlannedNode:
             if not await s3_client.all_objects_exist(key)
         ]
 
-    async def run(self, step: StepContext, produced: RasterKeys) -> NodeResult:
+    async def run(self, step: StepContext, produced_keys: RasterKeys) -> NodeResult:
         """
         Produce the node from its planned keys if its inputs exist, or skip it.
 
         :param step: The step it's run in
-        :param produced: The rasters the step's earlier nodes produced
+        :param produced_keys: The rasters the step's earlier nodes produced
         :return: The rasters it wrote, or why it was skipped
         """
         node = self.node
-        unproduced = node.unproduced_inputs(produced)
+        unproduced = node.unproduced_inputs(produced_keys)
         if unproduced:
             logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
             return NodeResult(unproduced_inputs=tuple(unproduced))
@@ -303,7 +303,7 @@ class PlannedNode:
             step.station_weather,
             step.reset,
             # what earlier nodes wrote, which for temporal fuel is only known once it's run
-            same_step_keys={raster: produced[raster] for raster in node.same_step_rasters},
+            same_step_keys={raster: produced_keys[raster] for raster in node.same_step_rasters},
             previous_step_keys=self.previous_step_keys,
             latest_daily_keys=self.latest_daily_keys,
         )
