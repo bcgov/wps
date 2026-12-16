@@ -49,11 +49,11 @@ class RasterGraph:
 
     cadence: Cadence
     nodes: tuple[Node, ...]
-    daily: "RasterGraph | None" = None
+    daily_graph: "RasterGraph | None" = None
     """The daily graph, for a graph with latest daily inputs."""
 
     def __post_init__(self):
-        daily_nodes = self.daily.nodes if self.daily else ()
+        daily_nodes = self.daily_graph.nodes if self.daily_graph else ()
         for position, node in enumerate(self.nodes):
             node.check(earlier=self.nodes[:position], daily_nodes=daily_nodes)
 
@@ -86,12 +86,10 @@ class RasterGraph:
         for node in self.nodes:
             planned = PlannedNode(
                 node,
-                planned_same_step_keys={
-                    raster: planned_keys[raster] for raster in node.same_step_rasters
-                },
+                same_step_keys={raster: planned_keys[raster] for raster in node.same_step_rasters},
                 previous_step_keys={
                     raster: previous_step_key(cadence, target, raster_addresser, raster)
-                    for raster in node.previous_step_inputs_for(target.reset)
+                    for raster in node.previous_step_inputs_for(target.reset_from_stations)
                 },
                 latest_daily_keys={
                     raster: latest_daily_key(cadence, target, raster_addresser, raster)
@@ -101,14 +99,14 @@ class RasterGraph:
                     raster: output_key(cadence, target, raster_addresser, raster)
                     for raster in node.writes
                 },
-                reset_from_stations=target.reset and node.resets_from_stations,
+                reset_from_stations=target.reset_from_stations and node.can_reset_from_stations,
             )
             planned_keys.update(planned.output_keys)
             yield planned
 
     async def execute(
         self,
-        context: SFMSRunContext,
+        run_context: SFMSRunContext,
         station_weather: Sequence[SFMSStationWeather],
         *,
         provided: RasterKeys | None = None,
@@ -118,7 +116,7 @@ class RasterGraph:
         trace each node in the run's manifest (``trace_node``), and write the manifest to this
         graph's cadence's folder, with the error if the run fails.
 
-        :param context: The run, which tracks each node's jobs and records them in its manifest
+        :param run_context: The run, which tracks each node's jobs and records them in its manifest
         :param station_weather: The step's station observations
         :param provided: Rasters of the step that already exist, so the nodes that write them
             aren't run, e.g. an hour's weather from an earlier run
@@ -128,23 +126,25 @@ class RasterGraph:
         missing_seeds: list[str] = []
         skipped: list[str] = []
         try:
-            for planned in self.walk(context.target, context.raster_addresser):
+            for planned in self.walk(run_context.target, run_context.raster_addresser):
                 node = planned.node
                 if all(raster in produced_keys for raster in node.writes):
                     logger.info("Skipping %s: its rasters already exist", node.name)
                     continue
-                result = await planned.run(context, self.cadence, station_weather, produced_keys)
-                trace_node(context, self.cadence, planned, result)
+                result = await planned.run(
+                    run_context, self.cadence, station_weather, produced_keys
+                )
+                trace_node(run_context, self.cadence, planned, result)
                 if result.skipped:
                     skipped.append(node.name)
                     missing_seeds += result.missing_seeds
                 produced_keys.update(result.keys)
         except Exception as error:
             # recorded under the run's name, e.g. daily_actuals, unless a node recorded it first
-            step = f"{self.cadence.name}_{context.target.run_type.value}s"
-            await context.write_manifest(self.cadence, error, step=step)
+            failed_step = f"{self.cadence.name}_{run_context.target.run_type.value}s"
+            await run_context.write_manifest(self.cadence, error, failed_step=failed_step)
             raise
-        await context.write_manifest(self.cadence)
+        await run_context.write_manifest(self.cadence)
 
         return GraphResult(
             produced_keys, missing_seeds=tuple(missing_seeds), skipped=tuple(skipped)

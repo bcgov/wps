@@ -23,23 +23,23 @@ class FoliarMoistureContent(Node):
         return await calculate_fmc(run_context)
 
 
-async def calculate_fmc(context: SFMSRunContext) -> Produced:
+async def calculate_fmc(run_context: SFMSRunContext) -> Produced:
     """
     Ensure the FMC raster for the run's date, from static rasters on the base fuel grid.
 
-    :param context: The run's context
+    :param run_context: The run's run_context
     :return: The FMC raster, written by this run or reused from the first run on the date
     """
-    target_date = context.target.target_datetime.date()
-    fmc_inputs = context.raster_addresser.get_fmc_inputs(
-        [target_date], context.base_fuel_raster_path
+    target_date = run_context.target.target_datetime.date()
+    fmc_inputs = run_context.raster_addresser.get_fmc_inputs(
+        [target_date], run_context.base_fuel_raster_path
     )
     # each forecast date reopens the static rasters; batch dates in one processor call
     # if FMC time matters
-    fmc_keys = await context.track(
+    fmc_keys = await run_context.track(
         SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
-        lambda: FoliarMoistureContentProcessor(context.raster_addresser).process(
-            context.s3_client, multi_wps_dataset_context, fmc_inputs
+        lambda: FoliarMoistureContentProcessor(run_context.raster_addresser).process(
+            run_context.s3_client, multi_wps_dataset_context, fmc_inputs
         ),
     )
     # only the first run to process a date calculates its FMC; later runs reuse it

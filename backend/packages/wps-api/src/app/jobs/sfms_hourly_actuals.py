@@ -125,7 +125,7 @@ async def run_sfms_hourly_actual(
         for param in SFMSInterpolatedWeatherParameter
     }
     weather_complete = all(key in existing for key in weather_keys.values())
-    target = Target(hour, RunType.ACTUAL, reset=reset_from_stations)
+    target = Target(hour, RunType.ACTUAL, reset_from_stations=reset_from_stations)
     daily_bui_keys = [
         key
         for planned in HOURLY_GRAPH.walk(target, raster_addresser)

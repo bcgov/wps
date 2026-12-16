@@ -66,7 +66,7 @@ class FWIEquation(Node):
         return (self.job_name, self.station_reset.job_name)
 
     @property
-    def resets_from_stations(self) -> bool:
+    def can_reset_from_stations(self) -> bool:
         return self.station_reset is not None
 
     def check(self, *, earlier: Sequence[Node] = (), daily_nodes: Sequence[Node] = ()) -> None:

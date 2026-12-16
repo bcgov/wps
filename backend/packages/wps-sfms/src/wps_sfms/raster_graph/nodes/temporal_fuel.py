@@ -38,7 +38,7 @@ class TemporalFuel(Node):
         return await resolve_temporal_fuel(run_context)
 
 
-async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
+async def resolve_temporal_fuel(run_context: SFMSRunContext) -> Produced:
     """
     Resolve the date's temporal fuel raster from the base fuel grid and Julian rasters, creating
     a new version when needed.
@@ -48,19 +48,19 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
     recorded hash. The Julian rasters are recorded by archive key, since the live Julian keys are
     replaced over time.
 
-    :param context: The run's context
+    :param run_context: The run's run_context
     :return: The temporal fuel raster, written by this run or reused from an earlier one
     """
-    target_date = context.target.target_datetime.date()
-    fuel_type_raster = context.fuel_type_raster
-    raster_addresser = context.raster_addresser
-    s3_client = context.s3_client
+    target_date = run_context.target.target_datetime.date()
+    fuel_type_raster = run_context.fuel_type_raster
+    raster_addresser = run_context.raster_addresser
+    s3_client = run_context.s3_client
 
     async def _resolve() -> Produced:
         julian = await read_julian_rasters(s3_client, raster_addresser)
         # outside the date lock: concurrent runs would write identical bytes to the same keys
         await ensure_julian_archives(s3_client, julian)
-        context.manifest.record_julian_rasters(
+        run_context.manifest.record_julian_rasters(
             {raster.name: raster.archive_key for raster in julian}
         )
 
@@ -95,7 +95,7 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
                 content_hash = await publish_temporal_fuel_raster(
                     s3_client,
                     target_date,
-                    base_fuel_key=context.base_fuel_raster_path,
+                    base_fuel_key=run_context.base_fuel_raster_path,
                     output_key=output_key,
                     julian=julian_datasets,
                 )
@@ -113,7 +113,7 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> Produced:
             )
         return Produced(written={DerivedRaster.TEMPORAL_FUEL: output_key})
 
-    return await context.track(SFMSRunLogJobName.TEMPORAL_FUEL, _resolve)
+    return await run_context.track(SFMSRunLogJobName.TEMPORAL_FUEL, _resolve)
 
 
 async def _stored_raster_matches(s3_client: S3Client, existing: TemporalFuelRaster) -> bool:

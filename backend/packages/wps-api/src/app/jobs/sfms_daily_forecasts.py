@@ -87,7 +87,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
         missing_actual_seed_keys = [
             seed
             for planned in DAILY_GRAPH.walk(first_day, raster_addresser)
-            for seed in await planned.missing_seeds(s3_client)
+            for seed in await planned.find_missing_seeds(s3_client)
         ]
         if missing_actual_seed_keys:
             raise RuntimeError(

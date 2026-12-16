@@ -138,7 +138,9 @@ def test_nodes_run_in_the_order_of_the_fwi_system_then_fbp(graph, expected_order
 
 @pytest.mark.parametrize("graph", [DAILY_GRAPH, HOURLY_GRAPH], ids=["daily", "hourly"])
 def test_every_node_reading_its_previous_value_can_be_reset_from_stations(graph):
-    assert all(node.resets_from_stations == bool(node.previous_step_inputs) for node in graph.nodes)
+    assert all(
+        node.can_reset_from_stations == bool(node.previous_step_inputs) for node in graph.nodes
+    )
 
 
 @pytest.mark.parametrize(
@@ -245,7 +247,7 @@ def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "reset,expected",
+    "reset_from_stations,expected",
     [
         (False, ["ffmc=sfms_ng/actual/2025/07/03/ffmc_20250703.tif"]),
         (True, []),
@@ -253,16 +255,20 @@ def test_a_node_reports_the_same_step_inputs_no_earlier_node_produced():
     ids=["calculated forward", "reset from stations"],
 )
 async def test_a_node_reports_its_missing_seeds_but_not_its_previous_value_on_a_reset(
-    reset, expected
+    reset_from_stations, expected
 ):
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(return_value=False)
-    target = Target(datetime(2025, 7, 4, 20, tzinfo=timezone.utc), RunType.ACTUAL, reset=reset)
+    target = Target(
+        datetime(2025, 7, 4, 20, tzinfo=timezone.utc),
+        RunType.ACTUAL,
+        reset_from_stations=reset_from_stations,
+    )
 
     walked = DAILY_GRAPH.walk(target, SFMSNGRasterAddresser())
     ffmc = next(p for p in walked if p.node.name == "ffmc")
 
-    missing = await ffmc.missing_seeds(s3_client)
+    missing = await ffmc.find_missing_seeds(s3_client)
 
     assert missing == expected
 
@@ -304,7 +310,7 @@ def test_a_node_listed_before_its_inputs_are_produced_is_rejected():
     nodes = (HOURLY_WEATHER, FFMC_NODE, hourly_fwi(isi_node), isi_node)
 
     with pytest.raises(ValueError, match="fwi reads isi from isi, which isn't listed before it"):
-        RasterGraph(HOURLY_CADENCE, nodes, daily=DAILY_GRAPH)
+        RasterGraph(HOURLY_CADENCE, nodes, daily_graph=DAILY_GRAPH)
 
 
 def test_each_job_is_tracked_by_one_node():
@@ -367,7 +373,7 @@ def test_a_latest_daily_input_is_from_a_node_of_the_daily_graph(daily_graph):
     with pytest.raises(
         ValueError, match="fwi reads the latest daily bui from bui, which isn't in the daily graph"
     ):
-        RasterGraph(HOURLY_CADENCE, nodes, daily=daily_graph)
+        RasterGraph(HOURLY_CADENCE, nodes, daily_graph=daily_graph)
 
 
 # keys a step reads and writes
@@ -436,7 +442,7 @@ async def test_missing_seeds_are_only_the_ones_that_dont_exist(missing_param: FW
 
     walked = DAILY_GRAPH.walk(Target(datetime_to_process, RunType.ACTUAL), addresser)
 
-    missing = [seed for planned in walked for seed in await planned.missing_seeds(s3_client)]
+    missing = [seed for planned in walked for seed in await planned.find_missing_seeds(s3_client)]
 
     assert missing == [f"{missing_param.value}={missing_key}"]
 
@@ -635,7 +641,7 @@ async def test_a_daily_reset_derives_isi_bui_and_fwi_from_the_interpolated_codes
     fwi_processor, interpolator, tracked_jobs
 ):
     # a reset reads no seeds, so it doesn't matter that they're missing
-    run = a_graph_run(reset=True, exists=False)
+    run = a_graph_run(reset_from_stations=True, exists=False)
 
     result = await DAILY_FWI.execute(run, station_weather(), provided=WEATHER_KEYS)
 
@@ -734,7 +740,7 @@ async def test_only_hourly_fwi_is_skipped_when_the_daily_bui_is_missing(
 async def test_an_hourly_reset_resets_ffmc_from_stations_and_reads_the_daily_bui(
     fwi_processor, interpolator, tracked_jobs
 ):
-    run = a_graph_run(reset=True, hour=3, seed_actual_date=date(2025, 7, 4))
+    run = a_graph_run(reset_from_stations=True, hour=3, seed_actual_date=date(2025, 7, 4))
 
     result = await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
 
@@ -762,7 +768,9 @@ async def test_an_hourly_reset_resets_ffmc_from_stations_and_reads_the_daily_bui
 async def test_an_hourly_reset_still_resets_ffmc_when_the_daily_bui_is_missing(
     fwi_processor, interpolator, tracked_jobs
 ):
-    run = a_graph_run(reset=True, exists=False, hour=3, seed_actual_date=date(2025, 7, 4))
+    run = a_graph_run(
+        reset_from_stations=True, exists=False, hour=3, seed_actual_date=date(2025, 7, 4)
+    )
 
     result = await HOURLY_GRAPH.execute(run, station_weather(), provided=WEATHER_KEYS)
 
@@ -868,8 +876,8 @@ async def test_missing_seeds_are_recorded_after_the_nodes_that_run_before_fwi(da
     # a node that runs before FWI fails first, so it stays the run's failed step
     error = RuntimeError("danger rating failed")
 
-    async def fail(context, _stations):
-        context.manifest.record_failure("danger_rating", error)
+    async def fail(run_context, _stations):
+        run_context.manifest.record_failure("danger_rating", error)
         raise error
 
     daily_steps["danger_rating"].side_effect = fail

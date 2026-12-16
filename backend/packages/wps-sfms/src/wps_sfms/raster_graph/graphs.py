@@ -155,5 +155,5 @@ hourly_fwi = FWIEquation(
 )
 
 HOURLY_GRAPH = RasterGraph(
-    HOURLY_CADENCE, (hourly_weather, hourly_ffmc, hourly_isi, hourly_fwi), daily=DAILY_GRAPH
+    HOURLY_CADENCE, (hourly_weather, hourly_ffmc, hourly_isi, hourly_fwi), daily_graph=DAILY_GRAPH
 )

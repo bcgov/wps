@@ -22,13 +22,13 @@ def test_a_node_reads_the_keys_the_earlier_nodes_are_planned_to_write():
     ffmc = planned(DAILY_GRAPH, DAILY_TARGET, "ffmc")
     fbp = planned(DAILY_GRAPH, DAILY_TARGET, "primary_fbp")
 
-    assert fbp.planned_same_step_keys[FWIParameter.FFMC] == ffmc.output_keys[FWIParameter.FFMC]
+    assert fbp.same_step_keys[FWIParameter.FFMC] == ffmc.output_keys[FWIParameter.FFMC]
     # temporal fuel's version is only decided when it runs
-    assert fbp.planned_same_step_keys[DerivedRaster.TEMPORAL_FUEL] is None
+    assert fbp.same_step_keys[DerivedRaster.TEMPORAL_FUEL] is None
 
 
 def test_a_reset_node_reads_no_previous_value():
-    target = Target(HOURLY_TARGET.target_datetime, RunType.ACTUAL, reset=True)
+    target = Target(HOURLY_TARGET.target_datetime, RunType.ACTUAL, reset_from_stations=True)
 
     assert planned(HOURLY_GRAPH, target, "ffmc").previous_step_keys == {}
 

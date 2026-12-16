@@ -114,12 +114,12 @@ class SFMSRunManifest(BaseModel):
         """The plain object store key for a plain key or a GDAL ``/vsis3/{bucket}/`` path."""
         return self._raster_addresser.s3_key(path)
 
-    def record_failure(self, step: str, error: Exception) -> None:
-        """Record the first step failure, without replacing an earlier failure cause."""
+    def record_failure(self, failed_step: str, error: Exception) -> None:
+        """Record the run's first failure as ``failed_step``, without replacing an earlier cause."""
         if self.status != "running":
             return
         self.status = "failed"
-        self.failed_step = step
+        self.failed_step = failed_step
         self.failure_type = type(error).__name__
         message = str(error).strip()
         self.failure_message = message[:512] if message else None

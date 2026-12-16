@@ -35,7 +35,7 @@ class Target:
     """Run type of the rasters it writes."""
     seed_actual_date: date | None = None
     """For a forecast, the latest actual date it's calculated forward from."""
-    reset: bool = False
+    reset_from_stations: bool = False
     """Whether the nodes reading their previous value are calculated from the step's station
     observations instead."""
 

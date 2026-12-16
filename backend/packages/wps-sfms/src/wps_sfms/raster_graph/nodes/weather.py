@@ -57,7 +57,7 @@ class Weather(Node):
 
 
 async def interpolate_raster(
-    context: SFMSRunContext,
+    run_context: SFMSRunContext,
     job_name: SFMSRunLogJobName,
     parameter: SFMSInterpolatedWeatherParameter | FWIParameter,
     output_key: S3Key,
@@ -66,7 +66,7 @@ async def interpolate_raster(
     """
     Interpolate one raster as a tracked job of the run.
 
-    :param context: The run's context
+    :param run_context: The run's run_context
     :param job_name: Job the interpolation is logged under
     :param parameter: Parameter the raster is recorded under in the manifest
     :param output_key: Key the raster is written to
@@ -76,16 +76,16 @@ async def interpolate_raster(
 
     async def _interpolate() -> None:
         s3_key = await processor.process(
-            context.s3_client, context.base_fuel_raster_path, output_key
+            run_context.s3_client, run_context.base_fuel_raster_path, output_key
         )
         logger.info("%s raster: %s", job_name.value, s3_key)
 
-    await context.track(job_name, _interpolate)
+    await run_context.track(job_name, _interpolate)
     return output_key
 
 
 async def interpolate_weather(
-    context: SFMSRunContext,
+    run_context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
     cadence: Cadence,
     interpolation_jobs: WeatherJobs,
@@ -93,17 +93,17 @@ async def interpolate_weather(
     """
     Interpolate the run's weather rasters from its station weather.
 
-    :param context: The run's context
+    :param run_context: The run's run_context
     :param station_weather: The run's station weather
     :param cadence: Whether the weather is daily or hourly, which sets its raster keys
     :param interpolation_jobs: The job each weather raster's interpolation is tracked as
     :return: Keys of the temperature, RH, wind speed, wind direction and precipitation rasters
     """
-    target = context.target
-    raster_addresser = context.raster_addresser
+    target = run_context.target
+    raster_addresser = run_context.raster_addresser
     mask_path = raster_addresser.get_mask_key()
     dem_path = raster_addresser.get_dem_key()
-    context.manifest.record_static_rasters({"dem": dem_path, "mask": mask_path})
+    run_context.manifest.record_static_rasters({"dem": dem_path, "mask": mask_path})
 
     async def interpolate(
         param: SFMSInterpolatedWeatherParameter, processor: RasterProcessor
@@ -112,7 +112,7 @@ async def interpolate_weather(
             target.target_datetime, param, target.run_type, cadence
         )
         return await interpolate_raster(
-            context, interpolation_jobs[param], param, output_key, processor
+            run_context, interpolation_jobs[param], param, output_key, processor
         )
 
     temp_key = await interpolate(

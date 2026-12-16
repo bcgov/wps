@@ -126,7 +126,7 @@ class SFMSRunContext:
             raise
 
     async def write_manifest(
-        self, cadence: Cadence, error: Exception | None = None, step: str = ""
+        self, cadence: Cadence, error: Exception | None = None, failed_step: str = ""
     ) -> None:
         """
         Upload the manifest tracing this run's inputs and outputs.
@@ -137,10 +137,10 @@ class SFMSRunContext:
 
         :param cadence: The cadence of the graph that ran it, which sets the manifest's folder
         :param error: The error the run failed with, if it failed
-        :param step: Step the error is recorded under, unless a step already recorded the failure
+        :param failed_step: What the error is recorded as failing, unless a failure already is
         """
         if error is not None:
-            self.manifest.record_failure(step, error)
+            self.manifest.record_failure(failed_step, error)
         try:
             await self.manifest.write(self.s3_client, cadence)
         except Exception as upload_error:

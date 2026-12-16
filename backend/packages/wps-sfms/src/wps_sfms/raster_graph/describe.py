@@ -34,7 +34,8 @@ def describe(graph: RasterGraph, target: Target, raster_addresser: SFMSNGRasterA
     seeded_from = seed_run_type(graph.cadence, target)
     lines = [
         f"{graph.cadence.name} {target.run_type.value} for {when}, "
-        f"seeded from {seeded_from.value}s" + (", reset from stations" if target.reset else "")
+        f"seeded from {seeded_from.value}s"
+        + (", reset from stations" if target.reset_from_stations else "")
     ]
     for planned in graph.walk(target, raster_addresser):
         lines.append("")
@@ -44,7 +45,7 @@ def describe(graph: RasterGraph, target: Target, raster_addresser: SFMSNGRasterA
                 (
                     node_output.raster.value,
                     f"same step ({node_output.node.name})",
-                    planned.planned_same_step_keys[node_output.raster] or DECIDED_WHEN_IT_RUNS,
+                    planned.same_step_keys[node_output.raster] or DECIDED_WHEN_IT_RUNS,
                 )
                 for node_output in planned.node.same_step_inputs
             ],
@@ -72,7 +73,7 @@ def _line(label: str, row: tuple[str, str, str]) -> str:
 GRAPHS = {"daily": DAILY_GRAPH, "hourly": HOURLY_GRAPH}
 
 
-def parse_step(value: str) -> datetime:
+def parse_target_datetime(value: str) -> datetime:
     """Parse a YYYY-MM-DD day or a YYYY-MM-DDTHH hour, in UTC."""
     for step_format in ("%Y-%m-%d", "%Y-%m-%dT%H"):
         try:
@@ -90,7 +91,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("graph", choices=GRAPHS)
     parser.add_argument(
         "step",
-        type=parse_step,
+        type=parse_target_datetime,
         help="Day for the daily graph (YYYY-MM-DD, its 20:00 UTC step), hour for the hourly "
         "graph (YYYY-MM-DDTHH, in UTC)",
     )
@@ -115,7 +116,7 @@ def main(argv: list[str] | None = None) -> None:
     target_datetime = (
         graph.cadence.step_for(args.step.date()) if graph is DAILY_GRAPH else args.step
     )
-    target = Target(target_datetime, args.run_type, reset=args.reset)
+    target = Target(target_datetime, args.run_type, reset_from_stations=args.reset)
     print(describe(graph, target, SFMSNGRasterAddresser()))
 
 

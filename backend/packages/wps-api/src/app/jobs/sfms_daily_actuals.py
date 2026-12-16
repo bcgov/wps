@@ -88,7 +88,7 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
         target = Target(
             datetime_to_process,
             RunType.ACTUAL,
-            reset=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
+            reset_from_stations=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
         )
         ctx = SFMSRunContext.start(
             target,

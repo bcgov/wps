@@ -44,7 +44,7 @@ def a_run(
     fuel_type_raster: MagicMock | None = None,
     seed_actual_date: date | None = None,
     hour: int = 20,
-    reset: bool = False,
+    reset_from_stations: bool = False,
 ) -> SFMSRunContext:
     """A run for one target date, tracing into a real manifest.
 
@@ -58,7 +58,7 @@ def a_run(
         datetime_to_process_for(for_date).replace(hour=hour),
         run_type,
         seed_actual_date=seed_actual_date or for_date - timedelta(days=1),
-        reset=reset,
+        reset_from_stations=reset_from_stations,
     )
     return SFMSRunContext.start(
         target,

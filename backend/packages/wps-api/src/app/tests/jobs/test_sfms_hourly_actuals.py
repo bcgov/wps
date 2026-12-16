@@ -303,7 +303,9 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
     assert [hourly.code for hourly in station_hourlies] == [101, 102]
     # the hour has no weather yet, so the graph interpolates it
     assert kwargs["provided"] is None
-    assert ctx.target == Target(CURRENT_HOUR, RunType.ACTUAL, reset=reset_from_stations)
+    assert ctx.target == Target(
+        CURRENT_HOUR, RunType.ACTUAL, reset_from_stations=reset_from_stations
+    )
 
 
 @pytest.mark.anyio

@@ -166,13 +166,15 @@ class Node(ABC):
         """
 
     @property
-    def resets_from_stations(self) -> bool:
+    def can_reset_from_stations(self) -> bool:
         """Whether it can be calculated from station observations instead of its previous value."""
         return False
 
-    def previous_step_inputs_for(self, reset: bool) -> tuple[Raster, ...]:
+    def previous_step_inputs_for(self, reset_from_stations: bool) -> tuple[Raster, ...]:
         """Its previous step inputs, none when it's reset from stations instead."""
-        return () if reset and self.resets_from_stations else self.previous_step_inputs
+        if reset_from_stations and self.can_reset_from_stations:
+            return ()
+        return self.previous_step_inputs
 
     def check(self, *, earlier: Sequence["Node"] = (), daily_nodes: Sequence["Node"] = ()) -> None:
         """
@@ -193,9 +195,9 @@ class Node(ABC):
                 f"{self.name} can only read its own previous value, not "
                 f"{raster_names(previous_step_others)}"
             )
-        if self.previous_step_inputs and not self.resets_from_stations:
+        if self.previous_step_inputs and not self.can_reset_from_stations:
             raise ValueError(f"{self.name} reads its previous value but has no station reset")
-        if self.resets_from_stations and not self.previous_step_inputs:
+        if self.can_reset_from_stations and not self.previous_step_inputs:
             raise ValueError(f"{self.name} has a station reset but doesn't read its previous value")
 
         for node_output in self.same_step_inputs:
@@ -237,7 +239,7 @@ class PlannedNode:
     """A node of a step, with the S3 keys the graph's walk planned for it to read and write."""
 
     node: Node
-    planned_same_step_keys: PlannedKeys
+    same_step_keys: PlannedKeys
     """Its same step inputs, at the keys the earlier nodes writing them are planned to write."""
     previous_step_keys: RasterKeys
     """Its previous step inputs, none when it's reset from stations."""
@@ -251,7 +253,7 @@ class PlannedNode:
         """The inputs it reads from other steps, which must exist before it runs."""
         return {**self.previous_step_keys, **self.latest_daily_keys}
 
-    async def missing_seeds(self, s3_client: S3Client) -> list[str]:
+    async def find_missing_seeds(self, s3_client: S3Client) -> list[str]:
         """``raster=key`` of each seed that doesn't exist."""
         return [
             f"{raster.value}={key}"
@@ -281,7 +283,7 @@ class PlannedNode:
             logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
             return NodeResult(unproduced_inputs=tuple(unproduced))
 
-        missing_seeds = await self.missing_seeds(run_context.s3_client)
+        missing_seeds = await self.find_missing_seeds(run_context.s3_client)
         if missing_seeds:
             logger.warning("Skipping %s: missing seeds %s", node.name, ", ".join(missing_seeds))
             return NodeResult(missing_seeds=tuple(missing_seeds))

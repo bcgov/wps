@@ -101,7 +101,7 @@ class TestSFMSRunContext:
         context = a_run(addresser=gdal_addresser(), s3_client=s3_client)
 
         await context.write_manifest(
-            DAILY_CADENCE, RuntimeError("job failed"), step="daily_actuals"
+            DAILY_CADENCE, RuntimeError("job failed"), failed_step="daily_actuals"
         )
 
         payload = json.loads(s3_client.put_object.await_args.kwargs["body"])

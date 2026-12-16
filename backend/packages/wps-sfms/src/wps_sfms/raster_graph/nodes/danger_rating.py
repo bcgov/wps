@@ -34,12 +34,12 @@ class DangerRating(Node):
 
 
 async def interpolate_danger_rating(
-    context: SFMSRunContext, station_weather: Sequence[SFMSStationWeather]
+    run_context: SFMSRunContext, station_weather: Sequence[SFMSStationWeather]
 ) -> S3Key | None:
     """
     Publish the station danger rating raster.
 
-    :param context: The run's context
+    :param run_context: The run's run_context
     :param station_weather: The run's station weather, some with a danger rating
     :return: Key of the raster, or None when no station has a danger rating
     """
@@ -47,25 +47,25 @@ async def interpolate_danger_rating(
     if field.values.size == 0:
         message = (
             f"Could not generate SFMS danger rating raster for "
-            f"{context.target.run_type.value} {context.target.target_datetime.date()}"
+            f"{run_context.target.run_type.value} {run_context.target.target_datetime.date()}"
         )
         reason = ValueError("No stations have a danger rating")
         logger.warning("%s: %s", message, reason)
         send_chatops_notification(message, reason, severity="warning")
         return None
 
-    mask_path = context.raster_addresser.get_mask_key()
-    output_key = context.raster_addresser.get_danger_rating_key(
-        context.target.target_datetime, context.target.run_type
+    mask_path = run_context.raster_addresser.get_mask_key()
+    output_key = run_context.raster_addresser.get_danger_rating_key(
+        run_context.target.target_datetime, run_context.target.run_type
     )
     processor = DangerRatingInterpolator(mask_path, field)
 
     async def _interpolate() -> None:
         await processor.process(
-            context.s3_client,
-            context.base_fuel_raster_path,
+            run_context.s3_client,
+            run_context.base_fuel_raster_path,
             output_key,
         )
 
-    await context.track(SFMSRunLogJobName.DANGER_RATING_INTERPOLATION, _interpolate)
+    await run_context.track(SFMSRunLogJobName.DANGER_RATING_INTERPOLATION, _interpolate)
     return output_key

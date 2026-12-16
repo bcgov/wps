@@ -50,7 +50,7 @@ class PrimaryFBP(Node):
 
 
 async def calculate_primary_fbp(
-    context: SFMSRunContext,
+    run_context: SFMSRunContext,
     temporal_fuel_key: S3Key,
     fmc_key: S3Key,
     weather_keys: WeatherKeys,
@@ -59,28 +59,30 @@ async def calculate_primary_fbp(
     """
     Calculate the same-day primary FBP products on the date's temporal fuel raster.
 
-    :param context: The run's context
+    :param run_context: The run's run_context
     :param temporal_fuel_key: The date's temporal fuel raster
     :param fmc_key: The run's FMC raster
     :param weather_keys: The run's weather rasters, of which it reads wind speed and direction
     :param fwi_keys: The run's index rasters, of which it reads FFMC and BUI
     :return: Key of each FBP raster
     """
-    raster_addresser = context.raster_addresser
+    raster_addresser = run_context.raster_addresser
     slope_key = raster_addresser.get_slope_key()
     aspect_key = raster_addresser.get_aspect_key()
-    context.manifest.record_static_rasters({"slope": slope_key, "aspect": aspect_key})
+    run_context.manifest.record_static_rasters({"slope": slope_key, "aspect": aspect_key})
 
     async def _calculate() -> PrimaryFireBehaviourInputs:
         percent_conifer_path = await _resolve_percent_conifer_path(
-            context.fuel_type_raster.year, raster_addresser, context.s3_client
+            run_context.fuel_type_raster.year, raster_addresser, run_context.s3_client
         )
-        context.manifest.record_percent_conifer_raster(percent_conifer_path)
-        grass_curing_key = await archive_grass_curing_raster(context.s3_client, raster_addresser)
-        context.manifest.record_static_rasters({"grass_curing": grass_curing_key})
+        run_context.manifest.record_percent_conifer_raster(percent_conifer_path)
+        grass_curing_key = await archive_grass_curing_raster(
+            run_context.s3_client, raster_addresser
+        )
+        run_context.manifest.record_static_rasters({"grass_curing": grass_curing_key})
         inputs = raster_addresser.get_primary_fire_behaviour_inputs(
-            context.target.target_datetime,
-            context.target.run_type,
+            run_context.target.target_datetime,
+            run_context.target.run_type,
             fuel_key=raster_addresser.gdal_path(temporal_fuel_key),
             percent_conifer_key=percent_conifer_path,
             grass_curing_key=raster_addresser.gdal_path(grass_curing_key),
@@ -96,12 +98,12 @@ async def calculate_primary_fbp(
             slope_key=raster_addresser.gdal_path(slope_key),
             aspect_key=raster_addresser.gdal_path(aspect_key),
         )
-        await PrimaryFireBehaviourProcessor(context.target.target_datetime).process(
-            context.s3_client, multi_wps_dataset_context, inputs
+        await PrimaryFireBehaviourProcessor(run_context.target.target_datetime).process(
+            run_context.s3_client, multi_wps_dataset_context, inputs
         )
         return inputs
 
-    inputs = await context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
+    inputs = await run_context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
     return dict(inputs.output_keys)
 
 
