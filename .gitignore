@@ -67,6 +67,7 @@ web/typings/
 
 # dotenv environment variables file
 .env
+*.ini
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
