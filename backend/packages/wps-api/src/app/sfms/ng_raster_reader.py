@@ -85,7 +85,8 @@ async def _grass_curing_key(s3_client: S3Client, for_date: Date, run_type: RunTy
             raise HTTPException(status_code=502, detail="Malformed SFMS NG run manifest") from error
         if manifest.for_date != for_date or manifest.run_type != run_type:
             raise HTTPException(
-                status_code=502, detail="SFMS NG run manifest does not match its key"
+                status_code=502,
+                detail="SFMS NG run manifest does not match its key",
             )
         if manifest.status != "success":
             continue

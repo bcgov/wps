@@ -72,27 +72,25 @@ for raster downloads and point sampling from the modernized SFMS. Use `run_type=
 `run_type=forecast`, with actual as the default. Each family provides
 `/{for_date}/{parameter}`, `/{for_date}/{parameter}/value`, and `/{for_date}/values`.
 The legacy `/api/sfms/daily-fwi` routes remain available for daily FWI and hourly FFMC.
+
 Hourly actuals are available under `/api/sfms/v1/hourly/{fwi,weather}` with
 `/{for_date}/{hour}/{parameter}`, `/{for_date}/{hour}/{parameter}/value`, and
-`/{for_date}/{hour}/values`. Supply both `for_date` and `hour` in UTC.
-`/2026-10-13/20` requests `2026-10-13T20:00:00Z`.
-Convert local times to UTC before constructing the URL. Hours range from 0 to 23.
-Hourly point responses combine the requested date and hour into `for_datetime`, for
-example `"2026-10-13T20:00:00Z"`. This identifies the target raster hour in UTC,
-distinct from the processing time. Daily point responses retain their `date` field.
-Only `run_type=actual` is supported and it is the default. Hourly FWI includes FFMC,
+`/{for_date}/{hour}/values`. Supply `for_date` and `hour` in UTC, with hours from 0 to 23.
+For `/2026-10-13/20`, point responses return `for_datetime="2026-10-13T20:00:00Z"`.
+Daily point responses use `date`.
+For hourly data, only `run_type=actual` is supported and it is the default. Hourly FWI includes FFMC,
 ISI, and FWI. Weather includes temperature, relative humidity, wind speed, wind
-direction, and precipitation. Weather may exist before FWI because FWI requires daily BUI.
-Hourly rasters may be overwritten by later runs. Requests read available rasters without
-requiring a successful manifest. Daily and hourly family requests return 200 with null
+direction, and precipitation.
+
+Daily and hourly family requests return 200 with null
 for missing rasters or required archived inputs and list those parameters in `unavailable`.
 Nodata, nonfinite samples, and coordinates outside the extent return null without an
-entry in `unavailable`. Other storage and manifest errors still fail the request.
+entry in `unavailable`. Other storage or upstream data errors still fail the request.
 
-FMC is shared by date across actual and forecast runs. Grass curing uses the archived
-input from the latest successful manifest for the requested date and run type.
-Daily output keys can be overwritten by later runs, so requests do not provide an
-atomic snapshot of a completed run.
+Rasters may be overwritten by later runs and do not form atomic snapshots. Hourly
+weather may arrive before FWI, which requires daily BUI.
+Daily FMC is shared by date across run types. Daily grass
+curing uses the latest successful run's archived input and is unavailable if none was recorded.
 
 The Directory title is `SFMS API`. The Product name is
 `SFMS API${DISPLAY_SUFFIX}`, and the dataset identifier is `psu-sfms-${SUFFIX}`.

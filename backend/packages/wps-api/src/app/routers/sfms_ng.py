@@ -57,12 +57,9 @@ HourlyRunType = Annotated[
     Literal["actual"], Query(description="Hourly output supports actuals only")
 ]
 _SOURCE_DESCRIPTION = """
-Source system: modernized SFMS. Select actuals or forecasts with `run_type`.
-The date identifies the target day, not the time the forecast was issued.
+Daily rasters from modernized SFMS. Select actuals or forecasts with `run_type`.
+The date identifies the target day.
 Daily output rasters can be overwritten by later runs and are not an atomic snapshot.
-FMC is shared by date across actual and forecast runs. Grass curing is the archived
-input recorded by the latest successful run for the requested date and run type.
-Grass curing is unavailable if that run has no recorded archived input.
 """
 _DOWNLOAD_DESCRIPTION = (
     _SOURCE_DESCRIPTION
@@ -73,33 +70,22 @@ Download the original GeoTIFF. Supports HTTP range requests with a 206 response.
 _VALUE_DESCRIPTION = (
     _SOURCE_DESCRIPTION
     + """
-Sample the raster at a WGS84 coordinate supplied through the `lat` and `lon` query
-parameters. Nodata and points outside the extent return `value: null`. A 404 means
-the raster or required archived input is unavailable.
+Sample at WGS84 `lat` and `lon`. Nodata, nonfinite samples, and points outside the
+extent return null. Missing rasters or required archived inputs return 404.
 """
 )
 _VALUES_DESCRIPTION = (
     _SOURCE_DESCRIPTION
     + """
-`/values` samples all parameters in this family at one WGS84 coordinate supplied
-through the `lat` and `lon` query parameters. A parameter is null in two cases:
-
-- Listed in `unavailable`: its raster or required archived input wasn't produced for the
-  date, for example a product added after the date was processed. It may appear once the
-  date is reprocessed.
-- Not listed in `unavailable`: the raster exists but has no value at the point, because the
-  pixel is nodata or the point is outside the raster extent. Asking again won't change it.
-
-A missing raster doesn't fail the request, so `/values` does not return 404.
+Sample all parameters in the family at WGS84 `lat` and `lon`. Missing rasters or
+required archived inputs return null and are listed in `unavailable`. Nodata,
+nonfinite samples, and points outside the extent return null without being listed in `unavailable`.
+Returns 200 even when all rasters are missing. Other storage or upstream data errors fail the request.
 """
 )
 _HOURLY_SOURCE_DESCRIPTION = """
-Source system: modernized SFMS hourly actuals. Supply both `for_date` and `hour` in UTC.
-`/2026-10-13/20` requests `2026-10-13T20:00:00Z`.
-Convert local times to UTC before constructing the URL.
-Only run_type=actual is supported. Weather may be available before FWI,
-which requires daily BUI. Rasters can be overwritten by later runs and requests do
-not provide an atomic snapshot or require a successful run manifest.
+Hourly actuals from modernized SFMS. Supply `for_date` and `hour` in UTC.
+Only `run_type=actual` is supported.
 """
 _HOURLY_DOWNLOAD_DESCRIPTION = (
     _HOURLY_SOURCE_DESCRIPTION
@@ -110,28 +96,22 @@ Download the original GeoTIFF. Supports HTTP range requests with a 206 response.
 _HOURLY_VALUE_DESCRIPTION = (
     _HOURLY_SOURCE_DESCRIPTION
     + """
-Sample at a WGS84 coordinate supplied through lat and lon. Nodata, nonfinite values,
-and points outside the extent return null. Missing rasters return 404.
-The response identifies the target raster hour with `for_datetime`, for example
-`2026-10-13T20:00:00Z`.
+Sample at WGS84 `lat` and `lon`. Nodata, nonfinite samples, and points outside the
+extent return null. Missing rasters return 404.
 """
 )
 _HOURLY_VALUES_DESCRIPTION = (
     _HOURLY_SOURCE_DESCRIPTION
     + """
-Sample all parameters in the family at a WGS84 coordinate supplied through lat and lon.
-A missing raster returns null and its parameter is listed in `unavailable`. A null
-parameter not listed there has no value at the point: nodata, a nonfinite sample,
-or outside the raster extent. The response is 200 even when every raster is missing.
-Other object store errors still fail the request. `/values` does not return 404.
-The response identifies the target raster hour with `for_datetime`, for example
-`2026-10-13T20:00:00Z`.
+Sample all parameters in the family at WGS84 `lat` and `lon`. Missing rasters return
+null and are listed in `unavailable`. Nodata, nonfinite samples, and points outside
+the extent return null without being listed in `unavailable`.
 """
 )
 _ERROR_RESPONSES = {
     404: {"description": "Raster or required archived input not found"},
     422: {"description": "Invalid date, parameter, run type, or coordinates"},
-    502: {"description": "Object store error or malformed run manifest"},
+    502: {"description": "Upstream storage error or invalid data"},
 }
 _VALUES_ERROR_RESPONSES = {422: _ERROR_RESPONSES[422], 502: _ERROR_RESPONSES[502]}
 _RASTER_RESPONSES = {

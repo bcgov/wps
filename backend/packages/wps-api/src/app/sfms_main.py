@@ -35,13 +35,15 @@ API_INFO = dedent("""
     accepts `actual` or `forecast` and defaults to `actual`.
 
     Hourly endpoints use /api/sfms/v1/hourly/{fwi,weather}/{for_date}/{hour}.
-    Supply both for_date and hour in UTC. /2026-10-13/20 requests 2026-10-13T20:00:00Z.
-    Convert local times to UTC before constructing the URL.
-    Hours range from 0 to 23 and only run_type=actual is supported.
+    Supply for_date and hour in UTC. Hours range from 0 to 23 and only run_type=actual
+    is supported. For /2026-10-13/20, point responses return for_datetime="2026-10-13T20:00:00Z".
     Append /{parameter} to download a raster, /{parameter}/value to sample one value,
-    or /values to sample a family. Weather may be available before FWI.
-    Hourly point responses identify the target hour with for_datetime in UTC, for example
-    "2026-10-13T20:00:00Z". This is the raster's target time, distinct from the processing time.
+    or /values to sample a family.
+
+    Rasters may be overwritten by later runs and do not form atomic snapshots.
+    Hourly weather may arrive before FWI, which requires daily BUI.
+    Daily FMC is shared across run types. Daily grass
+    curing uses the latest successful run's archived input and is unavailable if none was recorded.
 
     Example request:
 
