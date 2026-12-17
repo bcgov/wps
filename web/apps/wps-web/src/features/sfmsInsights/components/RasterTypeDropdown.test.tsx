@@ -12,7 +12,7 @@ describe('RasterTypeDropdown', () => {
   it('renders all raster type options', () => {
     render(<RasterTypeDropdown selectedRasterType="fwi" setSelectedRasterType={mockSetSelectedRasterType} />)
 
-    const dropdown = screen.getByLabelText('Raster Type')
+    const dropdown = screen.getByLabelText('Data layer')
     expect(dropdown).toBeInTheDocument()
   })
 

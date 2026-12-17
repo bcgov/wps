@@ -1,5 +1,15 @@
-import { FormControl, InputLabel, MenuItem, Select, type SelectChangeEvent } from '@mui/material'
+import { Box, MenuItem, Select, type SelectChangeEvent, Typography } from '@mui/material'
+import { CONTROL_FONT_SIZE, SUBHEADING_SX } from '@/features/sfmsInsights/components/sidePanelControlStyles'
 import { RASTER_CONFIG, type RasterType } from './map/rasterConfig'
+
+const SELECT_SX = {
+  height: 36,
+  width: '100%',
+  '& .MuiSelect-select': { fontSize: CONTROL_FONT_SIZE },
+  '& .MuiOutlinedInput-notchedOutline, &:hover .MuiOutlinedInput-notchedOutline': {
+    borderColor: 'primary.main'
+  }
+}
 
 interface RasterTypeDropdownProps {
   selectedRasterType: RasterType
@@ -22,22 +32,30 @@ const RasterTypeDropdown = ({
   }
 
   return (
-    <FormControl sx={{ minWidth: 200 }}>
-      <InputLabel id="raster-type-label">Raster Type</InputLabel>
+    <Box>
+      <Typography id="raster-type-label" sx={{ ...SUBHEADING_SX, mb: '6px' }}>
+        Data layer
+      </Typography>
       <Select
         labelId="raster-type-label"
         id="raster-type-select"
         value={selectedRasterType}
-        label="Raster Type"
         onChange={handleChange}
+        size="small"
+        sx={SELECT_SX}
       >
         {(Object.keys(RASTER_CONFIG) as RasterType[]).map(type => (
-          <MenuItem key={type} value={type} disabled={!rasterDataAvailable && type !== 'fuel'}>
+          <MenuItem
+            key={type}
+            value={type}
+            disabled={!rasterDataAvailable && type !== 'fuel'}
+            sx={{ fontSize: CONTROL_FONT_SIZE }}
+          >
             {RASTER_CONFIG[type].label}
           </MenuItem>
         ))}
       </Select>
-    </FormControl>
+    </Box>
   )
 }
 
