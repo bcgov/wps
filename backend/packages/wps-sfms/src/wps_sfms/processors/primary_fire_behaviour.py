@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from time import perf_counter
-from typing import Generator
+from typing import Generator, Mapping
 
 import numpy as np
 from cffdrs_vec.fbp import (
@@ -19,30 +19,22 @@ from cffdrs_vec.fbp import (
     vectorized_fire_behaviour_prediction_with_spread,
 )
 from wps_shared.geospatial.wps_dataset import WPSDataset
-from wps_shared.sfms.raster_addresser import FBPParameter, GDALPath
+from wps_shared.run_type import RunType
+from wps_shared.sfms.raster_addresser import FBPParameter, GDALPath, S3Key
 from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.fbp_fuel_types import NATIONAL_FUEL_TYPES, NODATA_FUEL_TYPE_CODE, CFFDRSFuelTypes
 from wps_sfms.fbp_input_validation import validate_grass_curing, validate_percent_conifer
 from wps_sfms.interpolation.common import SFMS_NO_DATA
-from wps_sfms.publish import publish_dataset
 from wps_sfms.raster_dependencies import GriddedRasterDependencies, MultiDatasetContext
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
-from wps_sfms.raster_output import create_masked_output_dataset, open_bc_mask_dataset
+from wps_sfms.raster_output import RasterOutput, publish_masked_rasters
 
 logger = logging.getLogger(__name__)
 
 MAX_GROUND_SLOPE_PERCENT = 70.0
 FIRE_AREA_TIME_HOURS = 0.5
-
-
-@dataclass(frozen=True)
-class _RasterOutput:
-    parameter: FBPParameter
-    values: np.ndarray
-    description: str
-    unit: str
 
 
 @dataclass(frozen=True)
@@ -55,45 +47,29 @@ class PrimaryFireBehaviourResult:
     fire_area_30min: np.ndarray
     nodata_value: float = SFMS_NO_DATA
 
-    def raster_outputs(self) -> tuple[_RasterOutput, ...]:
-        """Return the calculated arrays with their publication metadata."""
+    def raster_outputs(
+        self, output_keys: Mapping[FBPParameter, S3Key], run_type: RunType
+    ) -> tuple[RasterOutput, ...]:
+        """Return the calculated arrays with their output keys and band metadata."""
+
+        def output(
+            parameter: FBPParameter, values: np.ndarray, description: str, unit: str
+        ) -> RasterOutput:
+            return RasterOutput(
+                values=values,
+                output_key=output_keys[parameter],
+                label=f"{parameter.value.upper()} {run_type.value}",
+                description=description,
+                unit=unit,
+            )
+
         return (
-            _RasterOutput(
-                parameter=FBPParameter.SFC,
-                values=self.sfc,
-                description="surface_fuel_consumption",
-                unit="kg/m2",
-            ),
-            _RasterOutput(
-                parameter=FBPParameter.ROS,
-                values=self.ros,
-                description="rate_of_spread",
-                unit="m/min",
-            ),
-            _RasterOutput(
-                parameter=FBPParameter.HFI,
-                values=self.hfi,
-                description="head_fire_intensity",
-                unit="kW/m",
-            ),
-            _RasterOutput(
-                parameter=FBPParameter.TFC,
-                values=self.tfc,
-                description="total_fuel_consumption",
-                unit="kg/m2",
-            ),
-            _RasterOutput(
-                parameter=FBPParameter.CFB,
-                values=self.cfb,
-                description="crown_fraction_burned",
-                unit="fraction",
-            ),
-            _RasterOutput(
-                parameter=FBPParameter.FIRE_AREA_30MIN,
-                values=self.fire_area_30min,
-                description="fire_area_30min",
-                unit="ha",
-            ),
+            output(FBPParameter.SFC, self.sfc, "surface_fuel_consumption", "kg/m2"),
+            output(FBPParameter.ROS, self.ros, "rate_of_spread", "m/min"),
+            output(FBPParameter.HFI, self.hfi, "head_fire_intensity", "kW/m"),
+            output(FBPParameter.TFC, self.tfc, "total_fuel_consumption", "kg/m2"),
+            output(FBPParameter.CFB, self.cfb, "crown_fraction_burned", "fraction"),
+            output(FBPParameter.FIRE_AREA_30MIN, self.fire_area_30min, "fire_area_30min", "ha"),
         )
 
 
@@ -345,26 +321,9 @@ class PrimaryFireBehaviourProcessor:
                 self._validate_grids(datasets)
                 result = calculate_primary_fire_behaviour(datasets, NATIONAL_FUEL_TYPES)
 
-                with open_bc_mask_dataset() as mask:
-                    for output in result.raster_outputs():
-                        with create_masked_output_dataset(
-                            output.values,
-                            datasets.fuel,
-                            mask,
-                            result.nodata_value,
-                        ) as output_ds:
-                            output_band = output_ds.as_gdal_ds().GetRasterBand(1)
-                            output_band.SetDescription(output.description)
-                            output_band.SetUnitType(output.unit)
-                            published = await publish_dataset(
-                                s3_client=s3_client,
-                                dataset=output_ds,
-                                output_key=inputs.output_keys[output.parameter],
-                            )
-                            logger.info(
-                                "Stored %s %s: %s (COG: %s)",
-                                output.parameter.value.upper(),
-                                inputs.run_type.value,
-                                published.output_key,
-                                published.cog_key,
-                            )
+                await publish_masked_rasters(
+                    s3_client,
+                    datasets.fuel,
+                    result.raster_outputs(inputs.output_keys, inputs.run_type),
+                    result.nodata_value,
+                )

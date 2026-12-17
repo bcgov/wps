@@ -181,13 +181,13 @@ class TestRunSfmsDailyActuals:
     @pytest.mark.anyio
     async def test_logs_success_status(self, mock_dependencies: MockDailySFMSDeps):
         """Test that successful jobs are updated to success status."""
-        records = [MagicMock() for _ in range(15)]
+        records = [MagicMock() for _ in range(16)]
         mock_dependencies.db_session.get = AsyncMock(side_effect=records)
 
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
         await run_sfms_daily_actuals(target_date)
 
-        assert mock_dependencies.db_session.get.call_count == 15
+        assert mock_dependencies.db_session.get.call_count == 16
         for record in records:
             assert record.status == SFMSRunLogStatus.SUCCESS
             assert record.completed_at is not None
@@ -437,6 +437,7 @@ class TestFWIBranches:
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
+            SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
         ]
 
     @pytest.mark.anyio
@@ -463,6 +464,7 @@ class TestFWIBranches:
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
+            SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
         ]
 
 
@@ -549,3 +551,22 @@ class TestMain:
         chatops_spy.assert_called_once_with(
             "Encountered error running SFMS daily actuals", exception
         )
+
+
+class TestIgnitionProbability:
+    """Tests for where ignition probability runs in the job."""
+
+    @pytest.mark.anyio
+    async def test_an_ignition_probability_failure_fails_the_run_after_primary_fbp(
+        self, mock_dependencies: MockDailySFMSDeps
+    ):
+        mock_dependencies.ignition_probability_processor.process.side_effect = RuntimeError(
+            "ignition probability failed"
+        )
+        target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
+
+        with pytest.raises(RuntimeError, match="ignition probability failed"):
+            await run_sfms_daily_actuals(target_date)
+
+        # ignition probability runs last, so primary FBP has already published
+        mock_dependencies.primary_fbp_processor.process.assert_awaited_once()

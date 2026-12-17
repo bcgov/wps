@@ -361,6 +361,23 @@
       "console": "integratedTerminal"
     },
     {
+      // An April/May Monday: FFMC, DMC and DC are interpolated from stations, so the run
+      // needs no previous-day FWI rasters and always reaches FBP and ignition probability
+      "name": "SFMS Daily Actuals (FWI reset day)",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 5
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.jobs.sfms_daily_actuals",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["2026-05-25"],
+      "console": "integratedTerminal"
+    },
+    {
       "name": "Weather - ECCC Grib Consumer",
       "type": "debugpy",
       "request": "launch",

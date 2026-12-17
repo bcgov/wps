@@ -12,9 +12,9 @@ describe('getRasterTooltipData', () => {
   it.each((Object.keys(RASTER_CONFIG) as RasterType[]).filter(type => RASTER_CONFIG[type].group === 'fbp'))(
     'should preserve valid zero and NoData in %s',
     rasterType => {
-      // Zero is valid over combustible fuel; CFB formats it as a percentage.
+      // Zero is valid over combustible fuel; CFB and ignition probability format it as a percentage.
       expect(getRasterTooltipData(new Float32Array([0, 2, 255]), rasterType).value).toBe(
-        rasterType === 'cfb' ? '0%' : 0
+        rasterType === 'cfb' || rasterType === 'ignition_probability' ? '0%' : 0
       )
       // OpenLayers can return zero for a masked pixel; alpha 0 distinguishes it from valid zero.
       expect(getRasterTooltipData(new Float32Array([0, 2, 0]), rasterType).value).toBeNull()
@@ -127,6 +127,13 @@ describe('getRasterTooltipData', () => {
     [1, '100%']
   ])('should display CFB fraction %f as %s', (input, expected) => {
     expect(getRasterTooltipData(new Float32Array([input]), 'cfb')).toEqual({ value: expected, label: 'CFB' })
+  })
+
+  it('should display ignition probability values already stored as percentages', () => {
+    expect(getRasterTooltipData(new Float32Array([67.13]), 'ignition_probability')).toEqual({
+      value: '67%',
+      label: 'Wildfire Ignition Probability'
+    })
   })
 
   it('should show TFC/Fire Size, 30 minutes with one decimal and HFI as a whole number', () => {
