@@ -402,15 +402,27 @@ def test_main_api_does_not_serve_ng_rasters():
     assert client.get(f"{BASE_URL}/fwi/{FOR_DATE}/fwi").status_code == 404
 
 
-@pytest.mark.parametrize("family", FAMILIES)
-def test_openapi_values_documents_404_and_unavailable(family):
+@pytest.mark.parametrize(
+    "family,parameter_schema",
+    [
+        ("fwi", "DailyFWIParameter"),
+        ("fbp", "DailyFBPParameter"),
+        ("weather", "DailyWeatherParameter"),
+    ],
+)
+def test_openapi_values_documents_404_and_unavailable(family, parameter_schema):
     spec = sfms_main.api.openapi()
+    schemas = spec["components"]["schemas"]
     values = spec["paths"][f"/sfms/v1/daily/{family}/{{for_date}}/values"]["get"]
+    # Follow the $ref: the legacy sfms_fwi router has its own DailyFWIValuesResponse, so FastAPI
+    # publishes both under module-qualified names
+    response_ref = values["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    response_schema = schemas[response_ref.removeprefix("#/components/schemas/")]
+
     assert values["responses"]["404"]["description"] == (
         "No raster in this family was produced for the date"
     )
-    response_name = values["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
-    response_schema = spec["components"]["schemas"][response_name.rsplit("/", 1)[1]]
-    enum_name = response_schema["properties"]["unavailable"]["items"]["$ref"]
-    enum_schema = spec["components"]["schemas"][enum_name.rsplit("/", 1)[1]]
-    assert set(enum_schema["enum"]) == set(FAMILIES[family])
+    assert response_schema["properties"]["unavailable"]["items"] == {
+        "$ref": f"#/components/schemas/{parameter_schema}"
+    }
+    assert set(schemas[parameter_schema]["enum"]) == set(FAMILIES[family])
