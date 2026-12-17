@@ -109,7 +109,8 @@ through the `lat` and `lon` query parameters. A parameter is null in two cases:
 - Not listed in `unavailable`: the raster exists but has no value at the point, because the
   pixel is nodata or the point is outside the raster extent. Asking again won't change it.
 
-A missing raster doesn't fail the request, so `/values` does not return 404.
+A missing raster doesn't fail the request. `/values` returns 404 only when no parameter in
+the family was produced for the date, such as a date that hasn't been processed.
 """
 )
 _ERROR_RESPONSES = {
@@ -117,8 +118,11 @@ _ERROR_RESPONSES = {
     422: {"description": "Invalid date, parameter, run type, or coordinates"},
     502: {"description": "Object store error or malformed run manifest"},
 }
-# /values returns null for a missing raster rather than 404
-_VALUES_ERROR_RESPONSES = {422: _ERROR_RESPONSES[422], 502: _ERROR_RESPONSES[502]}
+# /values returns null for a missing raster, and 404 only when every raster is missing
+_VALUES_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    404: {"description": "No raster in this family was produced for the date"},
+}
 _RASTER_RESPONSES = {
     **_ERROR_RESPONSES,
     200: {"description": "GeoTIFF raster", "content": {"image/tiff": {}}},
@@ -139,17 +143,14 @@ class DailyValueResponse(DailyPointResponse):
     value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
-class DailyValuesResponse(DailyPointResponse):
-    unavailable: list[str] = Field(
-        description=(
-            "Parameters whose raster or required archived input wasn't produced for the date. "
-            "They are null in the response. A null parameter not listed here has no value at "
-            "the point: nodata, or outside the raster extent."
-        )
-    )
+_UNAVAILABLE_DESCRIPTION = (
+    "Parameters whose raster or required archived input wasn't produced for the date. "
+    "They are null in the response. A null parameter not listed here has no value at "
+    "the point: nodata, or outside the raster extent."
+)
 
 
-class DailyFWIValuesResponse(DailyValuesResponse):
+class DailyFWIValuesResponse(DailyPointResponse):
     ffmc: float | None
     dmc: float | None
     dc: float | None
@@ -157,9 +158,10 @@ class DailyFWIValuesResponse(DailyValuesResponse):
     bui: float | None
     fwi: float | None
     danger_rating: float | None
+    unavailable: list[DailyFWIParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
-class DailyFBPValuesResponse(DailyValuesResponse):
+class DailyFBPValuesResponse(DailyPointResponse):
     sfc: float | None
     ros: float | None
     hfi: float | None
@@ -168,15 +170,17 @@ class DailyFBPValuesResponse(DailyValuesResponse):
     fire_area_30min: float | None
     fmc: float | None
     ignition_probability: float | None
+    unavailable: list[DailyFBPParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
-class DailyWeatherValuesResponse(DailyValuesResponse):
+class DailyWeatherValuesResponse(DailyPointResponse):
     temperature: float | None
     relative_humidity: float | None
     wind_speed: float | None
     wind_direction: float | None
     precipitation: float | None
     grass_curing: float | None
+    unavailable: list[DailyWeatherParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
 class _ManifestInputs(BaseModel):
@@ -305,11 +309,15 @@ async def _values_response(s3_client, for_date, parameters, run_type, lat, lon):
                 result.detail,
             )
             values[parameter.value] = None
-            unavailable.append(parameter.value)
+            unavailable.append(parameter)
         elif isinstance(result, BaseException):
             raise result
         else:
             values[parameter.value] = result
+    if len(unavailable) == len(parameters):
+        raise HTTPException(
+            status_code=404, detail="No raster in this family was produced for the date"
+        )
     return {
         "date": for_date,
         "run_type": run_type,

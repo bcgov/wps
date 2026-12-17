@@ -240,6 +240,7 @@ def test_samples_null_outside_extent_on_nodata_or_nonfinite(client, path, lat, l
         ("ffmc", "InternalError", 502),
         ("ffmc/value", "NoSuchKey", 404),
         ("ffmc/value", "InternalError", 502),
+        ("values", "NoSuchKey", 404),
         ("values", "InternalError", 502),
     ],
 )
@@ -381,9 +382,14 @@ def test_main_api_does_not_serve_ng_rasters():
 
 
 @pytest.mark.parametrize("family", FAMILIES)
-def test_openapi_values_documents_null_instead_of_404(family):
-    paths = sfms_main.api.openapi()["paths"]
-    values = paths[f"/sfms/v1/daily/{family}/{{for_date}}/values"]["get"]
-    single = paths[f"/sfms/v1/daily/{family}/{{for_date}}/{{parameter}}/value"]["get"]
-    assert "404" not in values["responses"]
-    assert "404" in single["responses"]
+def test_openapi_values_documents_404_and_unavailable(family):
+    spec = sfms_main.api.openapi()
+    values = spec["paths"][f"/sfms/v1/daily/{family}/{{for_date}}/values"]["get"]
+    assert values["responses"]["404"]["description"] == (
+        "No raster in this family was produced for the date"
+    )
+    response_name = values["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    response_schema = spec["components"]["schemas"][response_name.rsplit("/", 1)[1]]
+    enum_name = response_schema["properties"]["unavailable"]["items"]["$ref"]
+    enum_schema = spec["components"]["schemas"][enum_name.rsplit("/", 1)[1]]
+    assert set(enum_schema["enum"]) == set(FAMILIES[family])
