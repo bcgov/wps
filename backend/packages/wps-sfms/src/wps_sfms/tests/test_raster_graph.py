@@ -10,6 +10,7 @@ from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
 from wps_shared.sfms.raster_addresser import (
+    PRIMARY_FBP_PARAMETERS,
     FBPParameter,
     FWIParameter,
 )
@@ -127,6 +128,7 @@ class Stub(Node):
                 "fwi",
                 "temporal_fuel",
                 "primary_fbp",
+                "ignition_probability",
             ],
         ),
         (HOURLY_GRAPH, ["weather", "ffmc", "isi", "fwi"]),
@@ -798,7 +800,8 @@ def daily_steps(mocker: MockerFixture, fwi_processor, tracked_jobs) -> dict[str,
     """What every daily node calls to produce its rasters, stubbed to return the keys it would."""
     nodes = "wps_sfms.raster_graph.nodes"
     fbp_keys = {
-        param: f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif" for param in FBPParameter
+        param: f"sfms_ng/actual/2025/07/04/{param.value}_20250704.tif"
+        for param in PRIMARY_FBP_PARAMETERS
     }
     return {
         "fmc": mocker.patch(
@@ -819,6 +822,10 @@ def daily_steps(mocker: MockerFixture, fwi_processor, tracked_jobs) -> dict[str,
         ),
         "primary_fbp": mocker.patch(
             f"{nodes}.fbp.calculate_primary_fbp", AsyncMock(return_value=fbp_keys)
+        ),
+        "ignition_probability": mocker.patch(
+            f"{nodes}.ignition_probability.calculate_ignition_probability",
+            AsyncMock(return_value="sfms_ng/actual/2025/07/04/ignition_probability_20250704.tif"),
         ),
     }
 
@@ -843,6 +850,10 @@ async def test_the_daily_graph_feeds_fbp_this_steps_fuel_fmc_wind_ffmc_and_bui(d
         WeatherParameter.WIND_DIRECTION,
     }
     assert set(fwi_keys) == {FWIParameter.FFMC, FWIParameter.BUI}
+    # ignition probability reads the fuel and every index but FWI
+    _, fuel, index_keys = daily_steps["ignition_probability"].await_args.args
+    assert fuel == "fuel/2025-07-04.tif"
+    assert set(index_keys) == set(FWIParameter) - {FWIParameter.FWI}
     assert result.keys[DerivedRaster.DANGER_RATING] == "danger.tif"
     assert set(result.keys_of(FBPParameter)) == set(FBPParameter)
     assert result.skipped_nodes == ()
@@ -854,11 +865,21 @@ async def test_missing_seeds_skip_fwi_and_fbp_but_not_the_nodes_with_no_inputs(d
 
     result = await DAILY_GRAPH.execute(run, station_weather())
 
-    assert result.skipped_nodes == ("ffmc", "dmc", "dc", "isi", "bui", "fwi", "primary_fbp")
+    assert result.skipped_nodes == (
+        "ffmc",
+        "dmc",
+        "dc",
+        "isi",
+        "bui",
+        "fwi",
+        "primary_fbp",
+        "ignition_probability",
+    )
     # the nodes with no inputs don't depend on any seed
     for step in ("fmc", "weather", "danger_rating", "temporal_fuel"):
         daily_steps[step].assert_awaited_once()
     daily_steps["primary_fbp"].assert_not_awaited()
+    daily_steps["ignition_probability"].assert_not_awaited()
 
 
 @pytest.mark.anyio
@@ -868,8 +889,8 @@ async def test_a_missing_seed_skips_only_the_nodes_that_depend_on_it(daily_steps
     result = await DAILY_GRAPH.execute(run, station_weather())
 
     assert result.missing_seeds == ("ffmc=sfms_ng/actual/2025/07/03/ffmc_20250703.tif",)
-    # ISI and FWI read FFMC, and FBP reads FFMC and BUI
-    assert result.skipped_nodes == ("ffmc", "isi", "fwi", "primary_fbp")
+    # ISI and FWI read FFMC, FBP reads FFMC and BUI, and ignition probability reads both
+    assert result.skipped_nodes == ("ffmc", "isi", "fwi", "primary_fbp", "ignition_probability")
     assert set(result.keys_of(FWIParameter)) == {
         FWIParameter.DMC,
         FWIParameter.DC,

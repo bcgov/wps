@@ -26,6 +26,7 @@ from wps_sfms.raster_graph.nodes import (
     DangerRating,
     FoliarMoistureContent,
     FWIEquation,
+    IgnitionProbability,
     PrimaryFBP,
     StationReset,
     TemporalFuel,
@@ -109,9 +110,33 @@ primary_fbp = PrimaryFBP(
     )
 )
 
+ignition_probability = IgnitionProbability(
+    same_step_inputs=(
+        *temporal_fuel.outputs(DerivedRaster.TEMPORAL_FUEL),
+        *ffmc.outputs(FWIParameter.FFMC),
+        *dmc.outputs(FWIParameter.DMC),
+        *dc.outputs(FWIParameter.DC),
+        *isi.outputs(FWIParameter.ISI),
+        *bui.outputs(FWIParameter.BUI),
+    )
+)
+
 DAILY_GRAPH = RasterGraph(
     DAILY_CADENCE,
-    (fmc, weather, danger_rating, ffmc, dmc, dc, isi, bui, fwi, temporal_fuel, primary_fbp),
+    (
+        fmc,
+        weather,
+        danger_rating,
+        ffmc,
+        dmc,
+        dc,
+        isi,
+        bui,
+        fwi,
+        temporal_fuel,
+        primary_fbp,
+        ignition_probability,
+    ),
 )
 
 # the hourly graph's nodes

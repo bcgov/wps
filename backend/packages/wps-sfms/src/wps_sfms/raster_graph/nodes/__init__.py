@@ -9,6 +9,7 @@ from wps_sfms.raster_graph.nodes.danger_rating import DangerRating
 from wps_sfms.raster_graph.nodes.fbp import PrimaryFBP
 from wps_sfms.raster_graph.nodes.fmc import FoliarMoistureContent
 from wps_sfms.raster_graph.nodes.fwi import FWIEquation, StationReset
+from wps_sfms.raster_graph.nodes.ignition_probability import IgnitionProbability
 from wps_sfms.raster_graph.nodes.temporal_fuel import TemporalFuel
 from wps_sfms.raster_graph.nodes.weather import Weather
 
@@ -16,6 +17,7 @@ __all__ = [
     "DangerRating",
     "FWIEquation",
     "FoliarMoistureContent",
+    "IgnitionProbability",
     "PrimaryFBP",
     "StationReset",
     "TemporalFuel",

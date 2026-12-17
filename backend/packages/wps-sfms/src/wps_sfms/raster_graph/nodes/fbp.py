@@ -5,6 +5,7 @@ import logging
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.raster_addresser import (
+    PRIMARY_FBP_PARAMETERS,
     FBPParameter,
     FWIParameter,
     GDALPath,
@@ -29,7 +30,7 @@ class PrimaryFBP(Node):
     """Primary fire behaviour on the date's temporal fuel."""
 
     name = "primary_fbp"
-    writes = tuple(FBPParameter)
+    writes = PRIMARY_FBP_PARAMETERS
     job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
 
     async def produce(
