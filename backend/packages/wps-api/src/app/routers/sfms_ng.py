@@ -145,8 +145,8 @@ class DailyValueResponse(DailyPointResponse):
 
 _UNAVAILABLE_DESCRIPTION = (
     "Parameters whose raster or required archived input wasn't produced for the date. "
-    "They are null in the response. A null parameter not listed here has no value at "
-    "the point: nodata, or outside the raster extent."
+    "They are null in the response. A null value for a parameter not listed here means its "
+    "raster exists but has no valid value at the requested coordinate."
 )
 
 
