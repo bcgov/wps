@@ -1,6 +1,7 @@
 """parameter types and response models for the SFMS NG raster API."""
 
 from datetime import date as Date
+from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -105,8 +106,10 @@ class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues, RasterAvaila
 
 
 class HourlyPointResponse(BaseModel):
-    date: Date = Field(description="UTC date of the sampled rasters")
-    hour: int = Field(description="UTC hour of the sampled rasters", ge=0, le=23)
+    for_datetime: datetime = Field(
+        description="Target raster hour in UTC",
+        examples=["2026-10-13T20:00:00Z"],
+    )
     run_type: Literal[RunType.ACTUAL]
     latitude: float
     longitude: float

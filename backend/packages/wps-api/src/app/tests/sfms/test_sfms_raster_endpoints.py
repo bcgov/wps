@@ -422,34 +422,36 @@ def test_hourly_downloads(client, hourly_storage, raster_bytes, family, paramete
 
 @pytest.mark.parametrize("family,parameter", HOURLY_PARAMETERS)
 @pytest.mark.parametrize("run_type", [None, "actual"])
-def test_hourly_samples(client, hourly_storage, family, parameter, run_type):
+@pytest.mark.parametrize("hour", [0, 20, 23])
+def test_hourly_samples(client, hourly_storage, family, parameter, run_type, hour):
     params = {**COORDINATES}
     if run_type:
         params["run_type"] = run_type
-    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/{parameter}/value", params=params)
+    response = client.get(
+        f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/{parameter}/value", params=params
+    )
     assert response.status_code == 200
     assert response.json() == {
-        "date": FOR_DATE,
-        "hour": 20,
+        "for_datetime": f"{FOR_DATE}T{hour:02d}:00:00Z",
         "run_type": "actual",
         "parameter": parameter,
         "latitude": COORDINATES["lat"],
         "longitude": COORDINATES["lon"],
         "value": 42.0,
     }
-    hourly_storage[0].read_object.assert_awaited_once_with(hourly_key(parameter))
+    hourly_storage[0].read_object.assert_awaited_once_with(hourly_key(parameter, hour))
 
 
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
-def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family):
+@pytest.mark.parametrize("hour", [0, 20, 23])
+def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family, hour):
     values = {p: float(i) for i, p in enumerate(HOURLY_FAMILIES[family], start=1)}
     for parameter, value in values.items():
-        hourly_storage[1][hourly_key(parameter)] = make_raster_bytes(value)
-    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
+        hourly_storage[1][hourly_key(parameter, hour)] = make_raster_bytes(value)
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
     assert response.json() == {
-        "date": FOR_DATE,
-        "hour": 20,
+        "for_datetime": f"{FOR_DATE}T{hour:02d}:00:00Z",
         "run_type": "actual",
         "latitude": COORDINATES["lat"],
         "longitude": COORDINATES["lon"],
@@ -457,7 +459,7 @@ def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family)
         "unavailable": [],
     }
     hourly_storage[0].read_object.assert_has_awaits(
-        [call(hourly_key(p)) for p in HOURLY_FAMILIES[family]], any_order=True
+        [call(hourly_key(p, hour)) for p in HOURLY_FAMILIES[family]], any_order=True
     )
 
 
@@ -504,11 +506,15 @@ def test_hourly_store_errors(client, hourly_storage, path, code, status):
 
 
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
-def test_hourly_missing_family_raster(client, hourly_storage, family):
+@pytest.mark.parametrize("hour", [0, 20, 23])
+def test_hourly_missing_family_raster(client, hourly_storage, family, hour):
     missing = HOURLY_FAMILIES[family][-1]
-    del hourly_storage[1][hourly_key(missing)]
-    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
+    del hourly_storage[1][hourly_key(missing, hour)]
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
+    assert response.json()["for_datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
+    assert "date" not in response.json()
+    assert "hour" not in response.json()
     assert response.json()["unavailable"] == [missing]
     for parameter in HOURLY_FAMILIES[family]:
         assert response.json()[parameter] == (None if parameter == missing else 42.0)
@@ -565,6 +571,15 @@ def test_hourly_openapi_and_main_api():
             assert run_type["schema"]["const"] == "actual"
             assert run_type["schema"]["default"] == "actual"
             assert run_type["required"] is False
+            if suffix != "/{parameter}":
+                response_schema = operation["responses"]["200"]["content"]["application/json"][
+                    "schema"
+                ]
+                model = schema["components"]["schemas"][response_schema["$ref"].rsplit("/", 1)[-1]]
+                assert model["properties"]["for_datetime"]["format"] == "date-time"
+                assert "for_datetime" in model["required"]
+                assert "date" not in model["properties"]
+                assert "hour" not in model["properties"]
     assert TestClient(main.app).get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/ffmc").status_code == 404
 
 
@@ -591,6 +606,10 @@ def test_openapi_values_documents_null_instead_of_404(family):
     single = paths[f"/sfms/v1/daily/{family}/{{for_date}}/{{parameter}}/value"]["get"]
     assert "404" not in values["responses"]
     assert "404" in single["responses"]
+    schema = values["responses"]["200"]["content"]["application/json"]["schema"]
+    model = sfms_main.api.openapi()["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
+    assert model["properties"]["date"]["format"] == "date"
+    assert "for_datetime" not in model["properties"]
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -606,10 +625,14 @@ def test_daily_family_all_missing(client, storage, family, run_type):
 
 
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
-def test_hourly_family_all_missing(client, hourly_storage, family):
+@pytest.mark.parametrize("hour", [0, 20, 23])
+def test_hourly_family_all_missing(client, hourly_storage, family, hour):
     hourly_storage[1].clear()
-    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
+    assert response.json()["for_datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
+    assert "date" not in response.json()
+    assert "hour" not in response.json()
     assert response.json()["unavailable"] == list(HOURLY_FAMILIES[family])
     assert all(response.json()[p] is None for p in HOURLY_FAMILIES[family])
 

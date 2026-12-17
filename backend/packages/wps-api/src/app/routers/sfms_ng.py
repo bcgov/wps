@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from datetime import UTC, datetime, time
 from datetime import date as Date
 from typing import Annotated, Literal
 
@@ -37,6 +38,9 @@ daily_router = APIRouter(prefix="/daily", tags=["SFMS Daily rasters"])
 hourly_router = APIRouter(prefix="/hourly", tags=["SFMS Hourly rasters"])
 SharedS3Client = Annotated[S3Client, Depends(get_s3_client)]
 ForDate = Annotated[Date, Path(description="Target date of the raster", examples=["2026-10-13"])]
+HourlyForDate = Annotated[
+    Date, Path(description="UTC calendar date of the target raster hour", examples=["2026-10-13"])
+]
 Hour = Annotated[int, Path(ge=0, le=23, description="Target hour in UTC", examples=[20])]
 Latitude = Annotated[float, Query(ge=-90, le=90, description="Latitude in WGS84", examples=[49.0])]
 Longitude = Annotated[
@@ -90,8 +94,10 @@ A missing raster doesn't fail the request, so `/values` does not return 404.
 """
 )
 _HOURLY_SOURCE_DESCRIPTION = """
-Source system: modernized SFMS hourly actuals. The date and hour identify the target
-UTC hour. Only run_type=actual is supported. Weather may be available before FWI,
+Source system: modernized SFMS hourly actuals. Supply both `for_date` and `hour` in UTC.
+`/2026-10-13/20` requests `2026-10-13T20:00:00Z`.
+Convert local times to UTC before constructing the URL.
+Only run_type=actual is supported. Weather may be available before FWI,
 which requires daily BUI. Rasters can be overwritten by later runs and requests do
 not provide an atomic snapshot or require a successful run manifest.
 """
@@ -106,6 +112,8 @@ _HOURLY_VALUE_DESCRIPTION = (
     + """
 Sample at a WGS84 coordinate supplied through lat and lon. Nodata, nonfinite values,
 and points outside the extent return null. Missing rasters return 404.
+The response identifies the target raster hour with `for_datetime`, for example
+`2026-10-13T20:00:00Z`.
 """
 )
 _HOURLY_VALUES_DESCRIPTION = (
@@ -116,6 +124,8 @@ A missing raster returns null and its parameter is listed in `unavailable`. A nu
 parameter not listed there has no value at the point: nodata, a nonfinite sample,
 or outside the raster extent. The response is 200 even when every raster is missing.
 Other object store errors still fail the request. `/values` does not return 404.
+The response identifies the target raster hour with `for_datetime`, for example
+`2026-10-13T20:00:00Z`.
 """
 )
 _ERROR_RESPONSES = {
@@ -196,8 +206,7 @@ async def _hourly_value_response(s3_client, for_date, hour, parameter, lat, lon)
         s3_client, hourly_raster_key(for_date, hour, parameter), lat, lon
     )
     return HourlyValueResponse(
-        date=for_date,
-        hour=hour,
+        for_datetime=datetime.combine(for_date, time(hour=hour), tzinfo=UTC),
         run_type=RunType.ACTUAL,
         latitude=lat,
         longitude=lon,
@@ -215,8 +224,7 @@ async def _hourly_values_response(s3_client, for_date, hour, parameters, lat, lo
         return_exceptions=True,
     )
     return {
-        "date": for_date,
-        "hour": hour,
+        "for_datetime": datetime.combine(for_date, time(hour=hour), tzinfo=UTC),
         "run_type": RunType.ACTUAL,
         "latitude": lat,
         "longitude": lon,
@@ -390,7 +398,7 @@ async def get_daily_weather_raster(
     description=_HOURLY_VALUES_DESCRIPTION,
 )
 async def get_hourly_fwi_values(
-    for_date: ForDate,
+    for_date: HourlyForDate,
     hour: Hour,
     lat: Latitude,
     lon: Longitude,
@@ -407,7 +415,7 @@ async def get_hourly_fwi_values(
     description=_HOURLY_VALUE_DESCRIPTION,
 )
 async def get_hourly_fwi_value(
-    for_date: ForDate,
+    for_date: HourlyForDate,
     hour: Hour,
     parameter: HourlyFWIParameter,
     lat: Latitude,
@@ -426,7 +434,7 @@ async def get_hourly_fwi_value(
 )
 async def get_hourly_fwi_raster(
     request: Request,
-    for_date: ForDate,
+    for_date: HourlyForDate,
     hour: Hour,
     parameter: HourlyFWIParameter,
     s3_client: SharedS3Client,
@@ -443,7 +451,7 @@ async def get_hourly_fwi_raster(
     description=_HOURLY_VALUES_DESCRIPTION,
 )
 async def get_hourly_weather_values(
-    for_date: ForDate,
+    for_date: HourlyForDate,
     hour: Hour,
     lat: Latitude,
     lon: Longitude,
@@ -462,7 +470,7 @@ async def get_hourly_weather_values(
     description=_HOURLY_VALUE_DESCRIPTION,
 )
 async def get_hourly_weather_value(
-    for_date: ForDate,
+    for_date: HourlyForDate,
     hour: Hour,
     parameter: SFMSInterpolatedWeatherParameter,
     lat: Latitude,
@@ -481,7 +489,7 @@ async def get_hourly_weather_value(
 )
 async def get_hourly_weather_raster(
     request: Request,
-    for_date: ForDate,
+    for_date: HourlyForDate,
     hour: Hour,
     parameter: SFMSInterpolatedWeatherParameter,
     s3_client: SharedS3Client,

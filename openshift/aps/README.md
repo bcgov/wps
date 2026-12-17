@@ -74,7 +74,12 @@ for raster downloads and point sampling from the modernized SFMS. Use `run_type=
 The legacy `/api/sfms/daily-fwi` routes remain available for daily FWI and hourly FFMC.
 Hourly actuals are available under `/api/sfms/v1/hourly/{fwi,weather}` with
 `/{for_date}/{hour}/{parameter}`, `/{for_date}/{hour}/{parameter}/value`, and
-`/{for_date}/{hour}/values`. Dates and hours use UTC; hours range from 0 to 23.
+`/{for_date}/{hour}/values`. Supply both `for_date` and `hour` in UTC.
+`/2026-10-13/20` requests `2026-10-13T20:00:00Z`.
+Convert local times to UTC before constructing the URL. Hours range from 0 to 23.
+Hourly point responses combine the requested date and hour into `for_datetime`, for
+example `"2026-10-13T20:00:00Z"`. This identifies the target raster hour in UTC,
+distinct from the processing time. Daily point responses retain their `date` field.
 Only `run_type=actual` is supported and it is the default. Hourly FWI includes FFMC,
 ISI, and FWI. Weather includes temperature, relative humidity, wind speed, wind
 direction, and precipitation. Weather may exist before FWI because FWI requires daily BUI.
