@@ -50,7 +50,8 @@ class RasterGraph:
     cadence: Cadence
     nodes: tuple[Node, ...]
     daily_graph: "RasterGraph | None" = None
-    """The daily graph, for a graph with latest daily inputs."""
+    """The daily graph, for a graph with latest daily inputs. It's only used to check those inputs
+    are outputs of daily nodes: their keys are named by ``target.latest_daily_key``."""
 
     def __post_init__(self):
         daily_nodes = self.daily_graph.nodes if self.daily_graph else ()
@@ -119,10 +120,12 @@ class RasterGraph:
                 if all(raster in produced_keys for raster in node.writes):
                     logger.info("Not running %s: its rasters were provided", node.name)
                     continue
-                result = await planned.find_missing_inputs(run_context.s3_client, produced_keys)
-                if result is None:
+                skipped = await planned.find_missing_inputs(run_context.s3_client, produced_keys)
+                if skipped is None:
                     inputs = planned.resolve_inputs(produced_keys, station_weather)
                     result = NodeResult(await node.produce(run_context, self.cadence, inputs))
+                else:
+                    result = skipped
                 trace_node(run_context, self.cadence, planned, result)
                 if result.skipped:
                     skipped_nodes.append(node.name)

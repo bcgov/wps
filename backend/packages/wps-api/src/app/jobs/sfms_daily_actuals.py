@@ -91,21 +91,22 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             reset_from_stations=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
         )
         ctx = SFMSRunContext.start(
-            target,
-            sfms_run_id,
-            saved_run_datetime,
-            s3_client,
-            raster_addresser,
+            target=target,
+            sfms_run_id=sfms_run_id,
+            run_datetime=saved_run_datetime,
+            s3_client=s3_client,
+            raster_addresser=raster_addresser,
             fuel_type_raster=fuel_type_raster,
             station_codes=station_codes,
         )
         result = await DAILY_GRAPH.execute(ctx, sfms_actuals)
 
-    if result.missing_seeds:
+    if result.skipped_nodes:
         logger.info(
-            "SFMS daily actuals completed for %s. %s skipped because seeds are unavailable",
+            "SFMS daily actuals completed for %s, skipping %s. Missing seeds: %s",
             target_date.date(),
             ", ".join(result.skipped_nodes),
+            ", ".join(result.missing_seeds) or "none",
         )
     else:
         logger.info("SFMS daily actuals completed successfully for %s", target_date.date())

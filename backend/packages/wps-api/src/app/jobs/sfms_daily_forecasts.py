@@ -136,11 +136,11 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 datetime_to_process, RunType.FORECAST, seed_actual_date=seed_actual_date
             )
             ctx = SFMSRunContext.start(
-                target,
-                sfms_run_id,
-                saved_run_datetime,
-                s3_client,
-                raster_addresser,
+                target=target,
+                sfms_run_id=sfms_run_id,
+                run_datetime=saved_run_datetime,
+                s3_client=s3_client,
+                raster_addresser=raster_addresser,
                 fuel_type_raster=fuel_type_raster,
                 station_codes=station_codes,
             )

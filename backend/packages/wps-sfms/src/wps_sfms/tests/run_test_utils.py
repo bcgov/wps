@@ -61,11 +61,11 @@ def a_run(
         reset_from_stations=reset_from_stations,
     )
     return SFMSRunContext.start(
-        target,
-        sfms_run_id,
-        RUN_DATETIME,
-        s3_client or MagicMock(),
-        addresser,
+        target=target,
+        sfms_run_id=sfms_run_id,
+        run_datetime=RUN_DATETIME,
+        s3_client=s3_client or MagicMock(),
+        raster_addresser=addresser,
         fuel_type_raster=fuel_type_raster
         or MagicMock(year=for_date.year, object_store_path="sfms/fuel/fuel.tif"),
         station_codes=(),

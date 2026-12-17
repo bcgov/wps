@@ -54,12 +54,12 @@ class SFMSRunContext:
     @classmethod
     def start(
         cls,
+        *,
         target: "Target",
         sfms_run_id: int,
         run_datetime: datetime,
         s3_client: S3Client,
         raster_addresser: SFMSNGRasterAddresser,
-        *,
         fuel_type_raster: FuelTypeRaster,
         station_codes: Iterable[int],
     ) -> "SFMSRunContext":
