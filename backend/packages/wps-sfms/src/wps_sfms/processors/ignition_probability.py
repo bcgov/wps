@@ -66,11 +66,11 @@ class IgnitionProbabilityEquation:
     equation_id: str
     fuel_types: tuple[str, ...]
     intercept: float
-    ffmc: float | None = None
-    dmc: float | None = None
-    dc: float | None = None
-    isi: float | None = None
-    bui: float | None = None
+    ffmc_coefficient: float | None = None
+    dmc_coefficient: float | None = None
+    dc_coefficient: float | None = None
+    isi_coefficient: float | None = None
+    bui_coefficient: float | None = None
 
     def probability_percent(self, indices: IgnitionProbabilityIndices) -> np.ndarray:
         """Percent probability of sustained flaming ignition. NaN where an index it reads is missing."""
@@ -80,65 +80,95 @@ class IgnitionProbabilityEquation:
     def _exponent(self, indices: IgnitionProbabilityIndices) -> np.ndarray:
         """E, the exponent of P, for each pixel. NaN where an index this equation reads is missing."""
         exponent = np.full(indices.isi.shape, self.intercept)
-        for coefficient, values in (
-            (self.ffmc, indices.ffmc),
-            (self.dmc, indices.dmc),
-            (self.dc, indices.dc),
-            (self.isi, indices.isi),
-            (self.bui, indices.bui),
+        for coefficient, index_values in (
+            (self.ffmc_coefficient, indices.ffmc),
+            (self.dmc_coefficient, indices.dmc),
+            (self.dc_coefficient, indices.dc),
+            (self.isi_coefficient, indices.isi),
+            (self.bui_coefficient, indices.bui),
         ):
             if coefficient is not None:
-                exponent += coefficient * values
+                exponent += coefficient * index_values
         return exponent
 
 
 # BC's default equation for each combustible CFFDRS fuel type, by legacy SFMS equation ID.
 BC_IGNITION_PROBABILITY_EQUATIONS = (
-    IgnitionProbabilityEquation(equation_id="1B", fuel_types=("C1",), intercept=1.965, isi=-0.704),
+    IgnitionProbabilityEquation(
+        equation_id="1B", fuel_types=("C1",), intercept=1.965, isi_coefficient=-0.704
+    ),
     IgnitionProbabilityEquation(
         equation_id="9BC",
         fuel_types=("C2", "C5", "M2", "M3", "M4"),
         intercept=2.766,
-        dc=-0.005,
-        isi=-0.396,
+        dc_coefficient=-0.005,
+        isi_coefficient=-0.396,
     ),
     IgnitionProbabilityEquation(
-        equation_id="BC Dry Pine", fuel_types=("C3", "C4", "C6"), intercept=2.107, isi=-0.727
+        equation_id="BC Dry Pine",
+        fuel_types=("C3", "C4", "C6"),
+        intercept=2.107,
+        isi_coefficient=-0.727,
     ),
     IgnitionProbabilityEquation(
-        equation_id="4BC", fuel_types=("C7",), intercept=1.563, bui=-0.005, isi=-0.478
+        equation_id="4BC",
+        fuel_types=("C7",),
+        intercept=1.563,
+        bui_coefficient=-0.005,
+        isi_coefficient=-0.478,
     ),
     IgnitionProbabilityEquation(
-        equation_id="8A", fuel_types=("D1",), intercept=3.503, dmc=-0.044, isi=-0.407
+        equation_id="8A",
+        fuel_types=("D1",),
+        intercept=3.503,
+        dmc_coefficient=-0.044,
+        isi_coefficient=-0.407,
     ),
     IgnitionProbabilityEquation(
-        equation_id="8", fuel_types=("D2",), intercept=14.0, ffmc=-0.121, dmc=-0.010
+        equation_id="8",
+        fuel_types=("D2",),
+        intercept=14.0,
+        ffmc_coefficient=-0.121,
+        dmc_coefficient=-0.010,
     ),
     IgnitionProbabilityEquation(
-        equation_id="7A", fuel_types=("M1",), intercept=25.540, ffmc=-0.264, dmc=-0.036
+        equation_id="7A",
+        fuel_types=("M1",),
+        intercept=25.540,
+        ffmc_coefficient=-0.264,
+        dmc_coefficient=-0.036,
     ),
     IgnitionProbabilityEquation(
-        equation_id="2A", fuel_types=("S1", "S2", "S3"), intercept=7.219, ffmc=-0.107
+        equation_id="2A", fuel_types=("S1", "S2", "S3"), intercept=7.219, ffmc_coefficient=-0.107
     ),
     IgnitionProbabilityEquation(
-        equation_id="SaA", fuel_types=("O1A", "O1B"), intercept=0.161, dmc=-0.016, isi=-0.240
+        equation_id="SaA",
+        fuel_types=("O1A", "O1B"),
+        intercept=0.161,
+        dmc_coefficient=-0.016,
+        isi_coefficient=-0.240,
     ),
 )
 
 
-def calculate_ignition_probability(
-    fuel: np.ndarray, indices: IgnitionProbabilityIndices
-) -> np.ndarray:
+def calculate_ignition_probability(datasets: IgnitionProbabilityDatasets) -> np.ndarray:
     """Calculate ignition probability percentages on a national temporal fuel grid from its FWI
     index grids.
 
-    ``fuel`` and every index share one grid, NaN where it has no value. Non-fuel and water pixels
-    produce zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is missing, or when
+    The fuel and index rasters share one grid. Non-fuel and water pixels produce zero. A combustible pixel produces ``SFMS_NO_DATA`` when its fuel is missing, or when
     an index its equation reads is missing (an index the equation does not read has no effect).
 
     A ``ValueError`` is raised for a fuel classification that is neither non-fuel nor has an
     equation, rather than publishing it as nodata.
     """
+    fuel, _ = datasets.fuel.replace_nodata_with(np.nan)
+    ffmc, _ = datasets.ffmc.replace_nodata_with(np.nan)
+    dmc, _ = datasets.dmc.replace_nodata_with(np.nan)
+    dc, _ = datasets.dc.replace_nodata_with(np.nan)
+    isi, _ = datasets.isi.replace_nodata_with(np.nan)
+    bui, _ = datasets.bui.replace_nodata_with(np.nan)
+    indices = IgnitionProbabilityIndices(ffmc=ffmc, dmc=dmc, dc=dc, isi=isi, bui=bui)
+
     output = np.full(fuel.shape, SFMS_NO_DATA, dtype=np.float32)
     classified = NATIONAL_FUEL_TYPES.non_combustible_mask(fuel)
     output[classified] = 0
@@ -225,21 +255,13 @@ class IgnitionProbabilityProcessor:
             )
             with self._open_datasets(input_dataset_context, inputs) as datasets:
                 self._validate_grids(datasets)
-                fuel, _ = datasets.fuel.replace_nodata_with(np.nan)
-                ffmc, _ = datasets.ffmc.replace_nodata_with(np.nan)
-                dmc, _ = datasets.dmc.replace_nodata_with(np.nan)
-                dc, _ = datasets.dc.replace_nodata_with(np.nan)
-                isi, _ = datasets.isi.replace_nodata_with(np.nan)
-                bui, _ = datasets.bui.replace_nodata_with(np.nan)
-                values = calculate_ignition_probability(
-                    fuel, IgnitionProbabilityIndices(ffmc=ffmc, dmc=dmc, dc=dc, isi=isi, bui=bui)
-                )
+                ignition_probability = calculate_ignition_probability(datasets)
                 await publish_masked_rasters(
                     s3_client,
                     datasets.fuel,
                     [
                         RasterOutput(
-                            values=values,
+                            values=ignition_probability,
                             output_key=inputs.output_key,
                             label=f"ignition probability {inputs.run_type.value}",
                             description="wildfire_ignition_probability",

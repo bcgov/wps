@@ -12,7 +12,7 @@ from wps_shared.run_type import RunType
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
 from wps_sfms.processors.ignition_probability import (
-    IgnitionProbabilityIndices,
+    IgnitionProbabilityDatasets,
     IgnitionProbabilityProcessor,
     calculate_ignition_probability,
 )
@@ -28,16 +28,23 @@ def calculate(
     isi: np.ndarray,
     bui: np.ndarray,
 ) -> np.ndarray:
-    """Calculate ignition probability from float32 arrays, as read from the rasters."""
+    """Calculate ignition probability from in-memory rasters, NaN written as the raster's nodata."""
+
+    def as_dataset(name: str, values: np.ndarray):
+        values = np.asarray(values, dtype=np.float32)
+        return create_test_wps_dataset(
+            f"{name}.tif", np.where(np.isnan(values), TEST_INPUT_NODATA, values)
+        )
+
     return calculate_ignition_probability(
-        np.asarray(fuel, dtype=np.float32),
-        IgnitionProbabilityIndices(
-            ffmc=np.asarray(ffmc, dtype=np.float32),
-            dmc=np.asarray(dmc, dtype=np.float32),
-            dc=np.asarray(dc, dtype=np.float32),
-            isi=np.asarray(isi, dtype=np.float32),
-            bui=np.asarray(bui, dtype=np.float32),
-        ),
+        IgnitionProbabilityDatasets(
+            fuel=as_dataset("fuel", fuel),
+            ffmc=as_dataset("ffmc", ffmc),
+            dmc=as_dataset("dmc", dmc),
+            dc=as_dataset("dc", dc),
+            isi=as_dataset("isi", isi),
+            bui=as_dataset("bui", bui),
+        )
     )
 
 
