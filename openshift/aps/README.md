@@ -76,7 +76,7 @@ The legacy `/api/sfms/daily-fwi` routes remain available for daily FWI and hourl
 Hourly actuals are available under `/api/sfms/v1/hourly/{fwi,weather}` with
 `/{for_date}/{hour}/{parameter}`, `/{for_date}/{hour}/{parameter}/value`, and
 `/{for_date}/{hour}/values`. Supply `for_date` and `hour` in UTC, with hours from 0 to 23.
-For `/2026-10-13/20`, point responses return `for_datetime="2026-10-13T20:00:00Z"`.
+For `/2026-10-13/20`, point responses return `datetime="2026-10-13T20:00:00Z"`.
 Daily point responses use `date`.
 For hourly data, only `run_type=actual` is supported and it is the default. Hourly FWI includes FFMC,
 ISI, and FWI. Weather includes temperature, relative humidity, wind speed, wind

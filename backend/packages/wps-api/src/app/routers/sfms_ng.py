@@ -186,7 +186,7 @@ async def _hourly_value_response(s3_client, for_date, hour, parameter, lat, lon)
         s3_client, hourly_raster_key(for_date, hour, parameter), lat, lon
     )
     return HourlyValueResponse(
-        for_datetime=datetime.combine(for_date, time(hour=hour), tzinfo=UTC),
+        datetime=datetime.combine(for_date, time(hour=hour), tzinfo=UTC),
         run_type=RunType.ACTUAL,
         latitude=lat,
         longitude=lon,
@@ -204,7 +204,7 @@ async def _hourly_values_response(s3_client, for_date, hour, parameters, lat, lo
         return_exceptions=True,
     )
     return {
-        "for_datetime": datetime.combine(for_date, time(hour=hour), tzinfo=UTC),
+        "datetime": datetime.combine(for_date, time(hour=hour), tzinfo=UTC),
         "run_type": RunType.ACTUAL,
         "latitude": lat,
         "longitude": lon,

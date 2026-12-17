@@ -432,7 +432,7 @@ def test_hourly_samples(client, hourly_storage, family, parameter, run_type, hou
     )
     assert response.status_code == 200
     assert response.json() == {
-        "for_datetime": f"{FOR_DATE}T{hour:02d}:00:00Z",
+        "datetime": f"{FOR_DATE}T{hour:02d}:00:00Z",
         "run_type": "actual",
         "parameter": parameter,
         "latitude": COORDINATES["lat"],
@@ -451,7 +451,7 @@ def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family,
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
     assert response.json() == {
-        "for_datetime": f"{FOR_DATE}T{hour:02d}:00:00Z",
+        "datetime": f"{FOR_DATE}T{hour:02d}:00:00Z",
         "run_type": "actual",
         "latitude": COORDINATES["lat"],
         "longitude": COORDINATES["lon"],
@@ -512,7 +512,7 @@ def test_hourly_missing_family_raster(client, hourly_storage, family, hour):
     del hourly_storage[1][hourly_key(missing, hour)]
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
-    assert response.json()["for_datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
+    assert response.json()["datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
     assert "date" not in response.json()
     assert "hour" not in response.json()
     assert response.json()["unavailable"] == [missing]
@@ -576,8 +576,9 @@ def test_hourly_openapi_and_main_api():
                     "schema"
                 ]
                 model = schema["components"]["schemas"][response_schema["$ref"].rsplit("/", 1)[-1]]
-                assert model["properties"]["for_datetime"]["format"] == "date-time"
-                assert "for_datetime" in model["required"]
+                assert model["properties"]["datetime"]["format"] == "date-time"
+                assert "datetime" in model["required"]
+                assert "for_datetime" not in model["properties"]
                 assert "date" not in model["properties"]
                 assert "hour" not in model["properties"]
     assert TestClient(main.app).get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/ffmc").status_code == 404
@@ -609,7 +610,7 @@ def test_openapi_values_documents_null_instead_of_404(family):
     schema = values["responses"]["200"]["content"]["application/json"]["schema"]
     model = sfms_main.api.openapi()["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
     assert model["properties"]["date"]["format"] == "date"
-    assert "for_datetime" not in model["properties"]
+    assert "datetime" not in model["properties"]
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -630,7 +631,7 @@ def test_hourly_family_all_missing(client, hourly_storage, family, hour):
     hourly_storage[1].clear()
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
-    assert response.json()["for_datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
+    assert response.json()["datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
     assert "date" not in response.json()
     assert "hour" not in response.json()
     assert response.json()["unavailable"] == list(HOURLY_FAMILIES[family])
