@@ -263,6 +263,27 @@ def test_family_returns_null_for_a_missing_raster(client, storage, family):
     assert all(data[parameter] is not None for parameter in FAMILIES[family][:-1])
 
 
+@pytest.mark.parametrize("family", FAMILIES)
+def test_family_returns_404_when_no_raster_was_produced(client, storage, family):
+    for parameter in FAMILIES[family]:
+        del storage[1][expected_key(parameter)]
+    response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/values", params=COORDINATES)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "No raster in this family was produced for the date"
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_family_returns_200_when_one_raster_was_produced(client, storage, family):
+    produced, *missing = FAMILIES[family]
+    for parameter in missing:
+        del storage[1][expected_key(parameter)]
+    response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/values", params=COORDINATES)
+    assert response.status_code == 200
+    data = response.json()
+    assert data[produced] is not None
+    assert data["unavailable"] == missing
+
+
 @pytest.mark.parametrize(
     "path,params",
     [
