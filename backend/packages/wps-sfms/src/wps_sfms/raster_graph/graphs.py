@@ -51,7 +51,7 @@ weather = Weather(
 danger_rating = DangerRating()
 ffmc = FWIEquation(
     calculator=FFMCCalculator(),
-    job_name=SFMSRunLogJobName.FFMC_CALCULATION,
+    calculation_job=SFMSRunLogJobName.FFMC_CALCULATION,
     previous_step_inputs=(FWIParameter.FFMC,),
     same_step_inputs=weather.outputs(
         WeatherParameter.TEMP,
@@ -63,7 +63,7 @@ ffmc = FWIEquation(
 )
 dmc = FWIEquation(
     calculator=DMCCalculator(),
-    job_name=SFMSRunLogJobName.DMC_CALCULATION,
+    calculation_job=SFMSRunLogJobName.DMC_CALCULATION,
     previous_step_inputs=(FWIParameter.DMC,),
     same_step_inputs=weather.outputs(
         WeatherParameter.TEMP, WeatherParameter.RH, WeatherParameter.PRECIP
@@ -72,7 +72,7 @@ dmc = FWIEquation(
 )
 dc = FWIEquation(
     calculator=DCCalculator(),
-    job_name=SFMSRunLogJobName.DC_CALCULATION,
+    calculation_job=SFMSRunLogJobName.DC_CALCULATION,
     previous_step_inputs=(FWIParameter.DC,),
     same_step_inputs=weather.outputs(
         WeatherParameter.TEMP, WeatherParameter.RH, WeatherParameter.PRECIP
@@ -81,7 +81,7 @@ dc = FWIEquation(
 )
 isi = FWIEquation(
     calculator=ISICalculator(),
-    job_name=SFMSRunLogJobName.ISI_CALCULATION,
+    calculation_job=SFMSRunLogJobName.ISI_CALCULATION,
     same_step_inputs=(
         *ffmc.outputs(FWIParameter.FFMC),
         *weather.outputs(WeatherParameter.WIND_SPEED),
@@ -89,12 +89,12 @@ isi = FWIEquation(
 )
 bui = FWIEquation(
     calculator=BUICalculator(),
-    job_name=SFMSRunLogJobName.BUI_CALCULATION,
+    calculation_job=SFMSRunLogJobName.BUI_CALCULATION,
     same_step_inputs=(*dmc.outputs(FWIParameter.DMC), *dc.outputs(FWIParameter.DC)),
 )
 fwi = FWIEquation(
     calculator=FWIFinalCalculator(),
-    job_name=SFMSRunLogJobName.FWI_CALCULATION,
+    calculation_job=SFMSRunLogJobName.FWI_CALCULATION,
     same_step_inputs=(*isi.outputs(FWIParameter.ISI), *bui.outputs(FWIParameter.BUI)),
 )
 # no inputs: made from static rasters only
@@ -128,7 +128,7 @@ hourly_weather = Weather(
 )
 hourly_ffmc = FWIEquation(
     calculator=HourlyFFMCCalculator(),
-    job_name=SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
+    calculation_job=SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
     previous_step_inputs=(FWIParameter.FFMC,),
     same_step_inputs=hourly_weather.outputs(
         WeatherParameter.TEMP,
@@ -140,7 +140,7 @@ hourly_ffmc = FWIEquation(
 )
 hourly_isi = FWIEquation(
     calculator=ISICalculator(),
-    job_name=SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
+    calculation_job=SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
     same_step_inputs=(
         *hourly_ffmc.outputs(FWIParameter.FFMC),
         *hourly_weather.outputs(WeatherParameter.WIND_SPEED),
@@ -149,7 +149,7 @@ hourly_isi = FWIEquation(
 # there's no hourly FWIParameter.BUI, so FWI reads the latest daily one
 hourly_fwi = FWIEquation(
     calculator=FWIFinalCalculator(),
-    job_name=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
+    calculation_job=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
     same_step_inputs=hourly_isi.outputs(FWIParameter.ISI),
     latest_daily_inputs=bui.outputs(FWIParameter.BUI),
 )

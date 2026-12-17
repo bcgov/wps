@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 class StationReset:
     """How an FWI code is interpolated from station observations, instead of by its equation."""
 
-    job_name: SFMSRunLogJobName
+    interpolation_job: SFMSRunLogJobName
     build_field: Callable[[Sequence[SFMSStationWeather]], ScalarField]
 
 
@@ -42,7 +42,7 @@ class FWIEquation(Node):
     """
 
     calculator: FWICalculator
-    job_name: SFMSRunLogJobName
+    calculation_job: SFMSRunLogJobName
     """Job the calculation is tracked as."""
     station_reset: StationReset | None = None
     """How it's interpolated from stations on a reset."""
@@ -62,8 +62,8 @@ class FWIEquation(Node):
     @property
     def job_names(self) -> tuple[SFMSRunLogJobName, ...]:
         if self.station_reset is None:
-            return (self.job_name,)
-        return (self.job_name, self.station_reset.job_name)
+            return (self.calculation_job,)
+        return (self.calculation_job, self.station_reset.interpolation_job)
 
     @property
     def can_reset_from_stations(self) -> bool:
@@ -134,7 +134,7 @@ class FWIEquation(Node):
             )
             return fwi_inputs
 
-        fwi_inputs = await run_context.track(self.job_name, _calculate_index)
+        fwi_inputs = await run_context.track(self.calculation_job, _calculate_index)
         return {self.fwi_param: fwi_inputs.output_key}
 
     async def interpolate_from_stations(
@@ -157,7 +157,7 @@ class FWIEquation(Node):
         run_context.manifest.record_static_rasters({"mask": mask_path})
         key = await interpolate_raster(
             run_context,
-            self.station_reset.job_name,
+            self.station_reset.interpolation_job,
             self.fwi_param,
             run_context.raster_addresser.get_index_key(
                 target.target_datetime,

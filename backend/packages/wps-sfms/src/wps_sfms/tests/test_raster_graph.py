@@ -54,7 +54,7 @@ def ffmc(**overrides) -> FWIEquation:
         "station_reset": FFMC_RESET,
     } | overrides
     return FWIEquation(
-        calculator=FFMCCalculator(), job_name=SFMSRunLogJobName.FFMC_CALCULATION, **arguments
+        calculator=FFMCCalculator(), calculation_job=SFMSRunLogJobName.FFMC_CALCULATION, **arguments
     )
 
 
@@ -70,14 +70,14 @@ def isi(**overrides) -> FWIEquation:
         )
     } | overrides
     return FWIEquation(
-        calculator=ISICalculator(), job_name=SFMSRunLogJobName.ISI_CALCULATION, **arguments
+        calculator=ISICalculator(), calculation_job=SFMSRunLogJobName.ISI_CALCULATION, **arguments
     )
 
 
 def hourly_fwi(isi_node: FWIEquation) -> FWIEquation:
     return FWIEquation(
         calculator=FWIFinalCalculator(),
-        job_name=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
+        calculation_job=SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
         same_step_inputs=isi_node.outputs(FWIParameter.ISI),
         latest_daily_inputs=graphs.bui.outputs(FWIParameter.BUI),
     )
@@ -89,7 +89,7 @@ class Stub(Node):
 
     stub_name: str
     stub_writes: tuple
-    job_name: SFMSRunLogJobName
+    stub_job: SFMSRunLogJobName
 
     @property
     def name(self):
@@ -101,7 +101,7 @@ class Stub(Node):
 
     @property
     def job_names(self):
-        return (self.job_name,)
+        return (self.stub_job,)
 
     async def produce(self, run_context, cadence, inputs: NodeInputs) -> Produced:
         return Produced()
@@ -202,7 +202,7 @@ def test_a_node_can_only_read_its_own_previous_value():
 
     node = FWIEquation(
         calculator=ISIFromThePreviousFFMC(),
-        job_name=SFMSRunLogJobName.ISI_CALCULATION,
+        calculation_job=SFMSRunLogJobName.ISI_CALCULATION,
         previous_step_inputs=(FWIParameter.FFMC,),
         same_step_inputs=(
             *FFMC_NODE.outputs(FWIParameter.FFMC),
@@ -326,7 +326,7 @@ def test_each_job_is_tracked_by_one_node():
         FFMC_NODE,
         FWIEquation(
             calculator=ISICalculator(),
-            job_name=SFMSRunLogJobName.FFMC_CALCULATION,
+            calculation_job=SFMSRunLogJobName.FFMC_CALCULATION,
             same_step_inputs=(
                 *FFMC_NODE.outputs(FWIParameter.FFMC),
                 *HOURLY_WEATHER.outputs(WeatherParameter.WIND_SPEED),
@@ -342,10 +342,10 @@ def test_each_raster_has_one_node():
     a = Stub(
         stub_name="a",
         stub_writes=(DerivedRaster.FMC,),
-        job_name=SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
+        stub_job=SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
     )
     b = Stub(
-        stub_name="b", stub_writes=(DerivedRaster.FMC,), job_name=SFMSRunLogJobName.TEMPORAL_FUEL
+        stub_name="b", stub_writes=(DerivedRaster.FMC,), stub_job=SFMSRunLogJobName.TEMPORAL_FUEL
     )
 
     with pytest.raises(ValueError, match="Each raster needs exactly one node"):
@@ -356,12 +356,12 @@ def test_each_node_has_a_unique_name():
     a = Stub(
         stub_name="a",
         stub_writes=(DerivedRaster.FMC,),
-        job_name=SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
+        stub_job=SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
     )
     b = Stub(
         stub_name="a",
         stub_writes=(DerivedRaster.TEMPORAL_FUEL,),
-        job_name=SFMSRunLogJobName.TEMPORAL_FUEL,
+        stub_job=SFMSRunLogJobName.TEMPORAL_FUEL,
     )
 
     with pytest.raises(ValueError, match="Each node needs a unique name"):
