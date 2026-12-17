@@ -17,7 +17,7 @@ FOR_DATE = "2026-10-13"
 COORDINATES = {"lat": 49.5, "lon": -123.5}
 FAMILIES = {
     "fwi": ("ffmc", "dmc", "dc", "isi", "bui", "fwi", "danger_rating"),
-    "fbp": ("sfc", "ros", "hfi", "tfc", "cfb", "fire_area_30min", "fmc"),
+    "fbp": ("sfc", "ros", "hfi", "tfc", "cfb", "fire_area_30min", "fmc", "ignition_probability"),
     "weather": (
         "temperature",
         "relative_humidity",
@@ -195,6 +195,7 @@ def test_samples_family(client, storage, make_raster_bytes, family, run_type):
         "latitude": COORDINATES["lat"],
         "longitude": COORDINATES["lon"],
         **values,
+        "unavailable": [],
     }
     storage[0].read_object.assert_has_awaits(
         [call(expected_key(parameter, run_type or "actual")) for parameter in FAMILIES[family]],
@@ -227,12 +228,21 @@ def test_samples_null_outside_extent_on_nodata_or_nonfinite(client, path, lat, l
     data = response.json()
     if path == "values":
         assert all(data[parameter] is None for parameter in FAMILIES["fwi"])
+        assert data["unavailable"] == []
     else:
         assert data["value"] is None
 
 
-@pytest.mark.parametrize("path", ["ffmc", "ffmc/value", "values"])
-@pytest.mark.parametrize("code,status", [("NoSuchKey", 404), ("InternalError", 502)])
+@pytest.mark.parametrize(
+    "path,code,status",
+    [
+        ("ffmc", "NoSuchKey", 404),
+        ("ffmc", "InternalError", 502),
+        ("ffmc/value", "NoSuchKey", 404),
+        ("ffmc/value", "InternalError", 502),
+        ("values", "InternalError", 502),
+    ],
+)
 def test_object_store_errors(client, storage, path, code, status):
     method = storage[0].stream if path == "ffmc" else storage[0].read_object
     method.side_effect = s3_error(code)
@@ -241,10 +251,15 @@ def test_object_store_errors(client, storage, path, code, status):
 
 
 @pytest.mark.parametrize("family", FAMILIES)
-def test_family_request_fails_if_one_raster_is_missing(client, storage, family):
-    del storage[1][expected_key(FAMILIES[family][-1])]
+def test_family_returns_null_for_a_missing_raster(client, storage, family):
+    missing = FAMILIES[family][-1]
+    del storage[1][expected_key(missing)]
     response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/values", params=COORDINATES)
-    assert response.status_code == 404
+    assert response.status_code == 200
+    data = response.json()
+    assert data[missing] is None
+    assert data["unavailable"] == [missing]
+    assert all(data[parameter] is not None for parameter in FAMILIES[family][:-1])
 
 
 @pytest.mark.parametrize(
@@ -304,9 +319,8 @@ def test_grass_curing_selects_newest_success_across_listing_pages(client, storag
 
 
 @pytest.mark.parametrize("missing", ["manifest", "successful_run", "reference", "archive"])
-def test_grass_curing_returns_404_without_archived_run_input(
-    client, storage, raster_bytes, missing
-):
+@pytest.mark.parametrize("path", ["grass_curing/value", "values"])
+def test_grass_curing_without_archived_run_input(client, storage, raster_bytes, missing, path):
     _, objects = storage
     # the current raster must not substitute for a missing archived run input
     objects["sfms_ng/static/percent_grass_curing.tif"] = raster_bytes
@@ -319,8 +333,12 @@ def test_grass_curing_returns_404_without_archived_run_input(
     else:
         del objects[archive_key()]
 
-    response = client.get(f"{BASE_URL}/weather/{FOR_DATE}/grass_curing/value", params=COORDINATES)
-    assert response.status_code == 404
+    response = client.get(f"{BASE_URL}/weather/{FOR_DATE}/{path}", params=COORDINATES)
+    assert response.status_code == (200 if path == "values" else 404)
+    if path == "values":
+        assert response.json()["unavailable"] == ["grass_curing"]
+        assert response.json()["grass_curing"] is None
+        assert response.json()["temperature"] == 42.0
 
 
 def test_forecast_grass_curing_does_not_fall_back_to_actual(client, storage):
@@ -336,7 +354,10 @@ def test_forecast_grass_curing_does_not_fall_back_to_actual(client, storage):
     "failure",
     ["listing", "reading", "invalid_json", "schema", "date_mismatch", "run_type_mismatch"],
 )
-def test_grass_curing_returns_502_for_object_store_or_manifest_errors(client, storage, failure):
+@pytest.mark.parametrize("path", ["grass_curing/value", "values"])
+def test_grass_curing_returns_502_for_object_store_or_manifest_errors(
+    client, storage, failure, path
+):
     s3_client, objects = storage
     if failure == "listing":
         s3_client.client.list_objects_v2.side_effect = s3_error("InternalError")
@@ -354,7 +375,7 @@ def test_grass_curing_returns_502_for_object_store_or_manifest_errors(client, st
             body["run_type"] = "forecast"
         objects[manifest_key()] = json.dumps(body).encode()
 
-    response = client.get(f"{BASE_URL}/weather/{FOR_DATE}/grass_curing/value", params=COORDINATES)
+    response = client.get(f"{BASE_URL}/weather/{FOR_DATE}/{path}", params=COORDINATES)
     assert response.status_code == 502
 
 
@@ -433,6 +454,7 @@ def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family)
         "latitude": COORDINATES["lat"],
         "longitude": COORDINATES["lon"],
         **values,
+        "unavailable": [],
     }
     hourly_storage[0].read_object.assert_has_awaits(
         [call(hourly_key(p)) for p in HOURLY_FAMILIES[family]], any_order=True
@@ -458,12 +480,22 @@ def test_hourly_null_samples(client, hourly_storage, path, lat, lon):
     data = response.json()
     if path == "values":
         assert all(data[p] is None for p in HOURLY_FAMILIES["fwi"])
+        assert data["unavailable"] == []
     else:
         assert data["value"] is None
 
 
-@pytest.mark.parametrize("path", ["ffmc", "ffmc/value", "values"])
-@pytest.mark.parametrize("code,status", [("NoSuchKey", 404), ("InternalError", 502)])
+@pytest.mark.parametrize(
+    "path,code,status",
+    [
+        ("ffmc", "NoSuchKey", 404),
+        ("ffmc/value", "NoSuchKey", 404),
+        ("ffmc", "InternalError", 502),
+        ("ffmc/value", "InternalError", 502),
+        ("values", "InternalError", 502),
+        ("values", "AccessDenied", 502),
+    ],
+)
 def test_hourly_store_errors(client, hourly_storage, path, code, status):
     method = hourly_storage[0].stream if path == "ffmc" else hourly_storage[0].read_object
     method.side_effect = s3_error(code)
@@ -473,9 +505,13 @@ def test_hourly_store_errors(client, hourly_storage, path, code, status):
 
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
 def test_hourly_missing_family_raster(client, hourly_storage, family):
-    del hourly_storage[1][hourly_key(HOURLY_FAMILIES[family][-1])]
+    missing = HOURLY_FAMILIES[family][-1]
+    del hourly_storage[1][hourly_key(missing)]
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.json()["unavailable"] == [missing]
+    for parameter in HOURLY_FAMILIES[family]:
+        assert response.json()[parameter] == (None if parameter == missing else 42.0)
 
 
 def test_hourly_weather_without_fwi(client, hourly_storage):
@@ -485,9 +521,10 @@ def test_hourly_weather_without_fwi(client, hourly_storage):
         client.get(f"{HOURLY_URL}/weather/{FOR_DATE}/20/values", params=COORDINATES).status_code
         == 200
     )
-    assert (
-        client.get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/values", params=COORDINATES).status_code == 404
-    )
+    response = client.get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/values", params=COORDINATES)
+    assert response.status_code == 200
+    assert response.json()["unavailable"] == list(HOURLY_FAMILIES["fwi"])
+    assert all(response.json()[p] is None for p in HOURLY_FAMILIES["fwi"])
 
 
 @pytest.mark.parametrize(
@@ -545,3 +582,70 @@ def test_hourly_run_type_validation(client, hourly_storage, family, suffix, run_
     if status == 422:
         hourly_storage[0].read_object.assert_not_awaited()
         hourly_storage[0].stream.assert_not_awaited()
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_openapi_values_documents_null_instead_of_404(family):
+    paths = sfms_main.api.openapi()["paths"]
+    values = paths[f"/sfms/v1/daily/{family}/{{for_date}}/values"]["get"]
+    single = paths[f"/sfms/v1/daily/{family}/{{for_date}}/{{parameter}}/value"]["get"]
+    assert "404" not in values["responses"]
+    assert "404" in single["responses"]
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("run_type", ["actual", "forecast"])
+def test_daily_family_all_missing(client, storage, family, run_type):
+    storage[1].clear()
+    response = client.get(
+        f"{BASE_URL}/{family}/{FOR_DATE}/values", params={**COORDINATES, "run_type": run_type}
+    )
+    assert response.status_code == 200
+    assert response.json()["unavailable"] == list(FAMILIES[family])
+    assert all(response.json()[p] is None for p in FAMILIES[family])
+
+
+@pytest.mark.parametrize("family", HOURLY_FAMILIES)
+def test_hourly_family_all_missing(client, hourly_storage, family):
+    hourly_storage[1].clear()
+    response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20/values", params=COORDINATES)
+    assert response.status_code == 200
+    assert response.json()["unavailable"] == list(HOURLY_FAMILIES[family])
+    assert all(response.json()[p] is None for p in HOURLY_FAMILIES[family])
+
+
+@pytest.mark.parametrize(
+    "cadence,family",
+    [
+        *[("daily", family) for family in FAMILIES],
+        *[("hourly", family) for family in HOURLY_FAMILIES],
+    ],
+)
+def test_family_distinguishes_missing_rasters_from_nodata(
+    client, hourly_storage, make_raster_bytes, cadence, family
+):
+    parameters = FAMILIES[family] if cadence == "daily" else HOURLY_FAMILIES[family]
+    key = expected_key if cadence == "daily" else hourly_key
+    missing = parameters[0]
+    nodata = parameters[1]
+    del hourly_storage[1][key(missing)]
+    hourly_storage[1][key(nodata)] = make_raster_bytes(-9999)
+    path = (
+        f"{BASE_URL}/{family}/{FOR_DATE}"
+        if cadence == "daily"
+        else f"{HOURLY_URL}/{family}/{FOR_DATE}/20"
+    )
+    response = client.get(f"{path}/values", params=COORDINATES)
+    assert response.status_code == 200
+    assert response.json()["unavailable"] == [missing]
+    assert response.json()[missing] is None
+    assert response.json()[nodata] is None
+    assert response.json()[parameters[-1]] == 42.0
+
+
+@pytest.mark.parametrize("family", HOURLY_FAMILIES)
+def test_hourly_openapi_missing_raster_responses(family):
+    paths = sfms_main.api.openapi()["paths"]
+    prefix = f"/sfms/v1/hourly/{family}/{{for_date}}/{{hour}}"
+    assert "404" not in paths[prefix + "/values"]["get"]["responses"]
+    assert "404" in paths[prefix + "/{parameter}/value"]["get"]["responses"]

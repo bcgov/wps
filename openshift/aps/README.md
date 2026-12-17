@@ -79,7 +79,10 @@ Only `run_type=actual` is supported and it is the default. Hourly FWI includes F
 ISI, and FWI. Weather includes temperature, relative humidity, wind speed, wind
 direction, and precipitation. Weather may exist before FWI because FWI requires daily BUI.
 Hourly rasters may be overwritten by later runs. Requests read available rasters without
-requiring a successful manifest; any missing raster in a family request returns 404.
+requiring a successful manifest. Daily and hourly family requests return 200 with null
+for missing rasters or required archived inputs and list those parameters in `unavailable`.
+Nodata, nonfinite samples, and coordinates outside the extent return null without an
+entry in `unavailable`. Other storage and manifest errors still fail the request.
 
 FMC is shared by date across actual and forecast runs. Grass curing uses the archived
 input from the latest successful manifest for the requested date and run type.

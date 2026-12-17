@@ -27,6 +27,7 @@ class DailyFBPParameter(StrEnum):
     CFB = "cfb"
     FIRE_AREA_30MIN = "fire_area_30min"
     FMC = "fmc"
+    IGNITION_PROBABILITY = "ignition_probability"
 
 
 class DailyWeatherParameter(StrEnum):
@@ -68,7 +69,17 @@ class DailyValueResponse(DailyPointResponse):
     value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
-class DailyFWIValuesResponse(DailyPointResponse):
+class RasterAvailability(BaseModel):
+    unavailable: list[str] = Field(
+        description=(
+            "Parameters whose raster or required archived input is unavailable for the target. "
+            "They are null in the response. A null parameter not listed here has no value at "
+            "the point: nodata, a nonfinite sample, or outside the raster extent."
+        )
+    )
+
+
+class DailyFWIValuesResponse(DailyPointResponse, RasterAvailability):
     ffmc: float | None
     dmc: float | None
     dc: float | None
@@ -78,7 +89,7 @@ class DailyFWIValuesResponse(DailyPointResponse):
     danger_rating: float | None
 
 
-class DailyFBPValuesResponse(DailyPointResponse):
+class DailyFBPValuesResponse(DailyPointResponse, RasterAvailability):
     sfc: float | None
     ros: float | None
     hfi: float | None
@@ -86,9 +97,10 @@ class DailyFBPValuesResponse(DailyPointResponse):
     cfb: float | None
     fire_area_30min: float | None
     fmc: float | None
+    ignition_probability: float | None
 
 
-class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
+class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues, RasterAvailability):
     grass_curing: float | None
 
 
@@ -105,11 +117,11 @@ class HourlyValueResponse(HourlyPointResponse):
     value: float | None
 
 
-class HourlyFWIValuesResponse(HourlyPointResponse):
+class HourlyFWIValuesResponse(HourlyPointResponse, RasterAvailability):
     ffmc: float | None
     isi: float | None
     fwi: float | None
 
 
-class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
+class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues, RasterAvailability):
     """Hourly weather samples with UTC hour and point metadata."""

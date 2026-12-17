@@ -5,7 +5,7 @@ import logging
 from datetime import date as Date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
 from wps_shared.utils.s3_client import S3Client, get_s3_client
@@ -78,8 +78,15 @@ _VALUES_DESCRIPTION = (
     _SOURCE_DESCRIPTION
     + """
 `/values` samples all parameters in this family at one WGS84 coordinate supplied
-through the `lat` and `lon` query parameters. Each parameter is null on nodata or
-outside its raster extent. A missing required raster returns 404 for the entire request.
+through the `lat` and `lon` query parameters. A parameter is null in two cases:
+
+- Listed in `unavailable`: its raster or required archived input wasn't produced for the
+  date, for example a product added after the date was processed. It may appear once the
+  date is reprocessed.
+- Not listed in `unavailable`: the raster exists but has no value at the point, because the
+  pixel is nodata or the point is outside the raster extent. Asking again won't change it.
+
+A missing raster doesn't fail the request, so `/values` does not return 404.
 """
 )
 _HOURLY_SOURCE_DESCRIPTION = """
@@ -102,9 +109,13 @@ and points outside the extent return null. Missing rasters return 404.
 """
 )
 _HOURLY_VALUES_DESCRIPTION = (
-    _HOURLY_VALUE_DESCRIPTION
+    _HOURLY_SOURCE_DESCRIPTION
     + """
-Sample all parameters in the family. Any missing raster returns 404 for the entire request.
+Sample all parameters in the family at a WGS84 coordinate supplied through lat and lon.
+A missing raster returns null and its parameter is listed in `unavailable`. A null
+parameter not listed there has no value at the point: nodata, a nonfinite sample,
+or outside the raster extent. The response is 200 even when every raster is missing.
+Other object store errors still fail the request. `/values` does not return 404.
 """
 )
 _ERROR_RESPONSES = {
@@ -112,6 +123,7 @@ _ERROR_RESPONSES = {
     422: {"description": "Invalid date, parameter, run type, or coordinates"},
     502: {"description": "Object store error or malformed run manifest"},
 }
+_VALUES_ERROR_RESPONSES = {422: _ERROR_RESPONSES[422], 502: _ERROR_RESPONSES[502]}
 _RASTER_RESPONSES = {
     **_ERROR_RESPONSES,
     200: {"description": "GeoTIFF raster", "content": {"image/tiff": {}}},
@@ -137,16 +149,39 @@ async def _daily_value_response(s3_client, for_date, parameter, run_type, lat, l
     )
 
 
+def _collect_values(parameters, results, run_type, target):
+    values = {}
+    unavailable = []
+    for parameter, result in zip(parameters, results):
+        if isinstance(result, HTTPException) and result.status_code == 404:
+            # missing products can become available after the target is reprocessed
+            logger.info(
+                "No %s %s raster for %s: %s",
+                run_type.value,
+                parameter.value,
+                target,
+                result.detail,
+            )
+            values[parameter.value] = None
+            unavailable.append(parameter.value)
+        elif isinstance(result, BaseException):
+            raise result
+        else:
+            values[parameter.value] = result
+    return {**values, "unavailable": unavailable}
+
+
 async def _daily_values_response(s3_client, for_date, parameters, run_type, lat, lon):
     values = await asyncio.gather(
-        *(daily_sample_value(s3_client, for_date, p, run_type, lat, lon) for p in parameters)
+        *(daily_sample_value(s3_client, for_date, p, run_type, lat, lon) for p in parameters),
+        return_exceptions=True,
     )
     return {
         "date": for_date,
         "run_type": run_type,
         "latitude": lat,
         "longitude": lon,
-        **{parameter.value: value for parameter, value in zip(parameters, values)},
+        **_collect_values(parameters, values, run_type, for_date),
     }
 
 
@@ -176,7 +211,8 @@ async def _hourly_values_response(s3_client, for_date, hour, parameters, lat, lo
         *(
             sample_raster_value(s3_client, hourly_raster_key(for_date, hour, p), lat, lon)
             for p in parameters
-        )
+        ),
+        return_exceptions=True,
     )
     return {
         "date": for_date,
@@ -184,14 +220,14 @@ async def _hourly_values_response(s3_client, for_date, hour, parameters, lat, lo
         "run_type": RunType.ACTUAL,
         "latitude": lat,
         "longitude": lon,
-        **{p.value: value for p, value in zip(parameters, values)},
+        **_collect_values(parameters, values, RunType.ACTUAL, f"{for_date}T{hour:02d}:00Z"),
     }
 
 
 @daily_router.get(
     "/fwi/{for_date}/values",
     response_model=DailyFWIValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get all daily FWI values at a point",
     description=_VALUES_DESCRIPTION,
 )
@@ -208,7 +244,7 @@ async def get_daily_fwi_values(
 @daily_router.get(
     "/fbp/{for_date}/values",
     response_model=DailyFBPValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get all daily FBP values at a point",
     description=_VALUES_DESCRIPTION,
 )
@@ -225,7 +261,7 @@ async def get_daily_fbp_values(
 @daily_router.get(
     "/weather/{for_date}/values",
     response_model=DailyWeatherValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get all daily weather input values at a point",
     description=_VALUES_DESCRIPTION,
 )
@@ -349,7 +385,7 @@ async def get_daily_weather_raster(
 @hourly_router.get(
     "/fwi/{for_date}/{hour}/values",
     response_model=HourlyFWIValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get hourly FWI values",
     description=_HOURLY_VALUES_DESCRIPTION,
 )
@@ -402,7 +438,7 @@ async def get_hourly_fwi_raster(
 @hourly_router.get(
     "/weather/{for_date}/{hour}/values",
     response_model=HourlyWeatherValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get hourly weather values",
     description=_HOURLY_VALUES_DESCRIPTION,
 )
