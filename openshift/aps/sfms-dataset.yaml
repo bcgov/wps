@@ -18,7 +18,7 @@ notes: |
   Each endpoint documents its source system. Downloads support HTTP range requests.
   Point samples return null on nodata or outside the raster extent. Multi-parameter
   samples also return null for a product not produced for that date, and list it in
-  `unavailable`.
+  `unavailable`. They return 404 when nothing was produced for the date.
 
   Documentation and background:
 
