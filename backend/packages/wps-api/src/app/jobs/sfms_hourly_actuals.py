@@ -46,14 +46,14 @@ def lookback(current_hour: datetime) -> list[datetime]:
     return [current_hour - HOURLY_CADENCE.step * back for back in reversed(range(LOOKBACK_HOURS))]
 
 
-def fwi_output_keys(hour: datetime, raster_addresser: SFMSNGRasterAddresser) -> list[str]:
+def fwi_output_keys(hour: datetime, raster_addresser: SFMSNGRasterAddresser) -> FWIKeys:
     """The keys an actual run of ``hour`` writes its FWI indices to, as its walk plans them."""
-    return [
-        key
+    return {
+        raster: key
         for planned in HOURLY_GRAPH.walk(Target(hour, RunType.ACTUAL), raster_addresser)
         for raster, key in planned.output_keys.items()
         if isinstance(raster, FWIParameter)
-    ]
+    }
 
 
 def hours_to_calculate(
@@ -69,7 +69,7 @@ def hours_to_calculate(
     :return: The hours to calculate, oldest first, empty when every hour has its indices
     """
     for index, hour in enumerate(hours):
-        if not all(key in existing for key in fwi_output_keys(hour, raster_addresser)):
+        if not all(key in existing for key in fwi_output_keys(hour, raster_addresser).values()):
             return hours[index:]
     return []
 
@@ -102,7 +102,7 @@ async def run_sfms_hourly_actual(
     s3_client: S3Client,
     raster_addresser: SFMSNGRasterAddresser,
     fuel_type_raster: FuelTypeRaster,
-) -> FWIKeys | None:
+) -> FWIKeys:
     """
     Interpolate one hour's weather and calculate its hourly FFMC, ISI and FWI, doing only what
     the hour is missing: its weather is reused when it's already there, and its FWI is skipped
@@ -117,8 +117,8 @@ async def run_sfms_hourly_actual(
     :param s3_client: Client the hour's rasters are read and written with
     :param raster_addresser: Addresser naming the hour's raster keys
     :param fuel_type_raster: Base fuel grid the rasters are gridded to
-    :return: Keys of the hour's index rasters, or None when its seeds, the previous hour's FFMC
-        or the daily BUI, are missing
+    :return: Keys of the index rasters the hour produced: none when it started no run, and no FWI
+        without the daily BUI. Without its FFMC, the previous hour's, it produces none.
     """
     weather_keys = {
         param: raster_addresser.get_weather_key(hour, param, RunType.ACTUAL, HOURLY_CADENCE)
@@ -135,7 +135,7 @@ async def run_sfms_hourly_actual(
     if weather_complete and not has_daily_bui:
         # nothing to do until the daily BUI exists, so no run is started for the hour
         logger.info("No daily BUI for %s yet: skipping its FWI", hour.isoformat())
-        return None
+        return {}
 
     station_hourlies = await wfwx_api.get_sfms_hourly_weather_all_stations(hour)
     logger.info("Retrieved %s hourly actuals for %s", len(station_hourlies), hour.isoformat())
@@ -170,7 +170,7 @@ async def run_sfms_hourly_actual(
         # an hour's weather from an earlier run is reused rather than interpolated again
         provided=weather_keys if weather_complete else None,
     )
-    return None if result.missing_seeds else result.keys_of(FWIParameter)
+    return result.keys_of(FWIParameter)
 
 
 async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
@@ -196,10 +196,12 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
             return
         logger.info("Calculating hours %s to %s", hours[0].isoformat(), hours[-1].isoformat())
 
-        # with no complete hour before the first, there's no FFMC to calculate forward from
+        # each hour's FFMC is calculated forward from the previous hour's FFMC, and reset from
+        # station observations when there isn't one. FFMC doesn't read the daily BUI, so an hour
+        # can have its FFMC without its FWI, all winter
         previous_hour = HOURLY_CADENCE.previous(hours[0])
-        reset_from_stations = not await s3_client.all_objects_exist(
-            *fwi_output_keys(previous_hour, raster_addresser)
+        has_previous_ffmc = await s3_client.all_objects_exist(
+            fwi_output_keys(previous_hour, raster_addresser)[FWIParameter.FFMC]
         )
         async with ClientSession() as client_session:
             wfwx_api = WfwxApi(client_session)
@@ -207,14 +209,17 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
                 fwi_keys = await run_sfms_hourly_actual(
                     hour,
                     existing=existing,
-                    reset_from_stations=reset_from_stations,
+                    reset_from_stations=not has_previous_ffmc,
                     wfwx_api=wfwx_api,
                     s3_client=s3_client,
                     raster_addresser=raster_addresser,
                     fuel_type_raster=fuel_type_raster,
                 )
-                # with no FFMC this hour, the next resets from stations
-                reset_from_stations = fwi_keys is None
+                # written by this run, or by an earlier one when this run started none
+                has_previous_ffmc = (
+                    FWIParameter.FFMC in fwi_keys
+                    or fwi_output_keys(hour, raster_addresser)[FWIParameter.FFMC] in existing
+                )
 
 
 def parse_hour(value: str) -> datetime:
