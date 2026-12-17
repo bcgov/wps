@@ -63,6 +63,10 @@ if [ "${APPLY}" ]; then
 		echo -e "\n*** Build not complete! ***\n"
 		exit 1
 	fi
+
+	# The build log is already in the CI output (--follow), so drop the finished pod.
+	# Failed builds exit above and keep their pod for debugging.
+	oc -n ${PROJ_TOOLS} delete pod ${OBJ_NAME}-${BUILD_LAST}-build --ignore-not-found
 fi
 
 # Provide oc command instruction
