@@ -10,6 +10,7 @@ import {
   getSnowPMTilesLayer
 } from 'features/sfmsInsights/components/map/layerDefinitions'
 import MapButtons from 'features/sfmsInsights/components/map/MapButtons'
+import MapSelectionPill from 'features/sfmsInsights/components/map/MapSelectionPill'
 import RasterLegend from 'features/sfmsInsights/components/map/RasterLegend'
 import RasterTooltip from 'features/sfmsInsights/components/map/RasterTooltip'
 import { RASTER_CONFIG, type RasterType } from 'features/sfmsInsights/components/map/rasterConfig'
@@ -33,6 +34,7 @@ import { useSelector } from 'react-redux'
 
 const MapContext = React.createContext<OlMap | null>(null)
 const bcExtent = boundingExtent(BC_EXTENT.map(coord => fromLonLat(coord)))
+const BC_EXTENT_PADDING = [50, 50, 50, 50]
 
 interface SFMSMapProps {
   snowDate: DateTime | null
@@ -40,6 +42,7 @@ interface SFMSMapProps {
   rasterType?: RasterType
   runType?: RunType
   showSnow?: boolean
+  hour?: number | null
 }
 
 const SFMSMap = ({
@@ -47,7 +50,8 @@ const SFMSMap = ({
   rasterDate,
   rasterType = 'fwi',
   runType = RunType.ACTUAL,
-  showSnow = true
+  showSnow = true,
+  hour = null
 }: SFMSMapProps) => {
   const token = useSelector(selectToken)
   const [map, setMap] = useState<OlMap | null>(null)
@@ -90,7 +94,7 @@ const SFMSMap = ({
         center: fromLonLat(CENTER_OF_BC)
       })
     })
-    mapObject.getView().fit(bcExtent, { padding: [50, 50, 50, 50] })
+    mapObject.getView().fit(bcExtent, { padding: BC_EXTENT_PADDING })
     setMap(mapObject)
 
     // Add raster tooltip interaction
@@ -149,8 +153,14 @@ const SFMSMap = ({
             snowCovered={rasterTooltipData.snowCovered}
             decimalPlaces={RASTER_CONFIG[rasterType].tooltipDecimalPlaces}
           />
+          <MapSelectionPill rasterType={rasterType} rasterDate={rasterDate} hour={hour} runType={runType} />
           <RasterLegend rasterType={rasterType} />
-          <MapButtons map={map} fullScreenSourceRef={containerRef} />
+          <MapButtons
+            map={map}
+            fullScreenSourceRef={containerRef}
+            initialExtent={bcExtent}
+            initialExtentPadding={BC_EXTENT_PADDING}
+          />
           {isLoading && (
             <Box
               sx={{

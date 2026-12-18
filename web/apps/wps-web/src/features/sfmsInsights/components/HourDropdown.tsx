@@ -8,7 +8,7 @@ import {
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const EMPTY_LABEL = '--:--'
 
-const formatHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`
+export const formatHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`
 
 interface HourDropdownProps {
   selectedHour: number | null
