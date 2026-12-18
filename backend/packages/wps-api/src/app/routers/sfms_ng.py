@@ -48,6 +48,7 @@ class DailyFBPParameter(StrEnum):
     CFB = "cfb"
     FIRE_AREA_30MIN = "fire_area_30min"
     FMC = "fmc"
+    IGNITION_PROBABILITY = "ignition_probability"
 
 
 class DailyWeatherParameter(StrEnum):
@@ -100,14 +101,27 @@ _VALUES_DESCRIPTION = (
     _SOURCE_DESCRIPTION
     + """
 `/values` samples all parameters in this family at one WGS84 coordinate supplied
-through the `lat` and `lon` query parameters. Each parameter is null on nodata or
-outside its raster extent. A missing required raster returns 404 for the entire request.
+through the `lat` and `lon` query parameters. A parameter is null in two cases:
+
+- Listed in `unavailable`: its raster or required archived input wasn't produced for the
+  date, for example a product added after the date was processed. It may appear once the
+  date is reprocessed.
+- Not listed in `unavailable`: the raster exists but has no value at the point, because the
+  pixel is nodata or the point is outside the raster extent. Asking again won't change it.
+
+A missing raster doesn't fail the request. `/values` returns 404 only when no parameter in
+the family was produced for the date, such as a date that hasn't been processed.
 """
 )
 _ERROR_RESPONSES = {
     404: {"description": "Raster or required archived input not found"},
     422: {"description": "Invalid date, parameter, run type, or coordinates"},
     502: {"description": "Object store error or malformed run manifest"},
+}
+# /values returns null for a missing raster, and 404 only when every raster is missing
+_VALUES_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    404: {"description": "No raster in this family was produced for the date"},
 }
 _RASTER_RESPONSES = {
     **_ERROR_RESPONSES,
@@ -129,6 +143,13 @@ class DailyValueResponse(DailyPointResponse):
     value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
+_UNAVAILABLE_DESCRIPTION = (
+    "Parameters whose raster or required archived input wasn't produced for the date. "
+    "They are null in the response. A null value for a parameter not listed here means its "
+    "raster exists but has no valid value at the requested coordinate."
+)
+
+
 class DailyFWIValuesResponse(DailyPointResponse):
     ffmc: float | None
     dmc: float | None
@@ -137,6 +158,7 @@ class DailyFWIValuesResponse(DailyPointResponse):
     bui: float | None
     fwi: float | None
     danger_rating: float | None
+    unavailable: list[DailyFWIParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
 class DailyFBPValuesResponse(DailyPointResponse):
@@ -147,6 +169,8 @@ class DailyFBPValuesResponse(DailyPointResponse):
     cfb: float | None
     fire_area_30min: float | None
     fmc: float | None
+    ignition_probability: float | None
+    unavailable: list[DailyFBPParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
 class DailyWeatherValuesResponse(DailyPointResponse):
@@ -156,6 +180,7 @@ class DailyWeatherValuesResponse(DailyPointResponse):
     wind_direction: float | None
     precipitation: float | None
     grass_curing: float | None
+    unavailable: list[DailyWeatherParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
 class _ManifestInputs(BaseModel):
@@ -267,15 +292,39 @@ async def _value_response(s3_client, for_date, parameter, run_type, lat, lon):
 
 
 async def _values_response(s3_client, for_date, parameters, run_type, lat, lon):
-    values = await asyncio.gather(
-        *(_sample_value(s3_client, for_date, p, run_type, lat, lon) for p in parameters)
+    results = await asyncio.gather(
+        *(_sample_value(s3_client, for_date, p, run_type, lat, lon) for p in parameters),
+        return_exceptions=True,
     )
+    values = {}
+    unavailable = []
+    for parameter, result in zip(parameters, results):
+        if isinstance(result, HTTPException) and result.status_code == 404:
+            # Not produced for this date, e.g. a product added after the date was processed
+            logger.info(
+                "No %s %s raster for %s: %s",
+                run_type.value,
+                parameter.value,
+                for_date,
+                result.detail,
+            )
+            values[parameter.value] = None
+            unavailable.append(parameter)
+        elif isinstance(result, BaseException):
+            raise result
+        else:
+            values[parameter.value] = result
+    if len(unavailable) == len(parameters):
+        raise HTTPException(
+            status_code=404, detail="No raster in this family was produced for the date"
+        )
     return {
         "date": for_date,
         "run_type": run_type,
         "latitude": lat,
         "longitude": lon,
-        **{parameter.value: value for parameter, value in zip(parameters, values)},
+        **values,
+        "unavailable": unavailable,
     }
 
 
@@ -288,7 +337,7 @@ async def _download_raster(request, s3_client, for_date, parameter, run_type):
 @daily_router.get(
     "/fwi/{for_date}/values",
     response_model=DailyFWIValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get all daily FWI values at a point",
     description=_VALUES_DESCRIPTION,
 )
@@ -305,7 +354,7 @@ async def get_daily_fwi_values(
 @daily_router.get(
     "/fbp/{for_date}/values",
     response_model=DailyFBPValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get all daily FBP values at a point",
     description=_VALUES_DESCRIPTION,
 )
@@ -322,7 +371,7 @@ async def get_daily_fbp_values(
 @daily_router.get(
     "/weather/{for_date}/values",
     response_model=DailyWeatherValuesResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_VALUES_ERROR_RESPONSES,
     summary="Get all daily weather input values at a point",
     description=_VALUES_DESCRIPTION,
 )

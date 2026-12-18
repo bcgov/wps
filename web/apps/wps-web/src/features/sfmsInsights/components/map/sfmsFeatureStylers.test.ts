@@ -8,6 +8,8 @@ import {
   FUEL_COLOUR_BREAKS,
   FUEL_TYPE_COLOURS,
   HFI_COLOUR_BREAKS,
+  IGNITION_PROBABILITY_COLOUR_BREAKS,
+  NON_FUEL_TYPES,
   RASTER_CONFIG,
   SFC_COLOUR_BREAKS,
   TFC_COLOUR_BREAKS
@@ -95,6 +97,16 @@ describe('fuelCOGColourExpression', () => {
 })
 
 describe('getSFMSNGRasterColourExpression', () => {
+  it('should reuse Fuel colours and labels for BC Non-fuel/Water classes', () => {
+    expect(NON_FUEL_TYPES).toEqual([
+      { value: 99, fuelCode: 'Non-fuel', rgb: [130, 130, 130] },
+      { value: 102, fuelCode: 'Water', rgb: [115, 223, 255] }
+    ])
+    for (const fuel of NON_FUEL_TYPES) {
+      expect(fuel.rgb).toBe(FUEL_TYPE_COLOURS.find(({ fuelCode }) => fuelCode === fuel.fuelCode)?.rgb)
+    }
+  })
+
   it.each([
     ['sfc', SFC_COLOUR_BREAKS],
     ['tfc', TFC_COLOUR_BREAKS],
@@ -139,6 +151,24 @@ describe('getSFMSNGRasterColourExpression', () => {
     expect(expr[2]).toEqual([0, 0, 0, 0])
   })
 
+  it.each(['sfc', 'tfc', 'cfb', 'hfi', 'ros', 'fmc', 'fire_area_30min', 'ignition_probability'] as const)(
+    'should label Non-fuel/Water from the fuel band before %s values',
+    rasterType => {
+      const expr = getSFMSNGRasterColourExpression(rasterType)
+
+      expect(expr.slice(0, 7)).toEqual([
+        'case',
+        ['==', ['band', 3], 0],
+        [0, 0, 0, 0],
+        ['==', ['band', 2], 99],
+        [130, 130, 130, 1],
+        ['==', ['band', 2], 102],
+        [115, 223, 255, 1]
+      ])
+      expect(expr).toContainEqual(['<', ['band', 1], -NODATA_THRESHOLD])
+    }
+  )
+
   it('should still handle large nodata sentinels explicitly', () => {
     const expr = getSFMSNGRasterColourExpression('fwi')
 
@@ -153,7 +183,8 @@ describe('getSFMSNGRasterColourExpression', () => {
     ['tfc', TFC_COLOUR_BREAKS],
     ['cfb', CFB_COLOUR_BREAKS],
     ['hfi', HFI_COLOUR_BREAKS],
-    ['fire_area_30min', FIRE_AREA_30MIN_COLOUR_BREAKS]
+    ['fire_area_30min', FIRE_AREA_30MIN_COLOUR_BREAKS],
+    ['ignition_probability', IGNITION_PROBABILITY_COLOUR_BREAKS]
   ] as const)('should include every %s colour break', (rasterType, colourBreaks) => {
     const expr = getSFMSNGRasterColourExpression(rasterType)
 

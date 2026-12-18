@@ -1,345 +1,34 @@
 """
-FWI processor for calculating the six FWI component/index rasters from dependencies.
+FWI processor: calculates one FWI index raster from the rasters its calculator reads.
 
-Accepts an FWIInputs dataclass that declares weather/index keys and an output key,
-allowing each calculator to specify only the inputs it needs for FFMC, DMC, DC,
-ISI, BUI, or final FWI.
+The calculators, in fwi_calculators, declare which rasters each index reads and apply its formula.
+The processor does the rest: it checks those rasters exist and share a grid, runs the calculator,
+masks the result to BC and publishes it.
 """
 
 import logging
-from abc import ABC, abstractmethod
-from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime
-from time import perf_counter
-from typing import Callable, ContextManager, Generator, List, Mapping, NamedTuple
 
-import numpy as np
-from cffdrs_vec.fwi import (
-    vectorized_bui,
-    vectorized_dc,
-    vectorized_dmc,
-    vectorized_ffmc,
-    vectorized_fwi,
-    vectorized_isi,
-)
-from wps_shared.geospatial.geospatial import rasters_match
-from wps_shared.geospatial.wps_dataset import WPSDataset
-from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
+from wps_shared.sfms.raster_addresser import GDALPath
 from wps_shared.utils.s3 import gdal_s3_context
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
+from wps_sfms.processors.fwi_calculators import FWICalculator, FWIInput
 from wps_sfms.publish import publish_dataset
+from wps_sfms.raster_dependencies import GriddedRasterDependencies, MultiDatasetContext
 from wps_sfms.raster_inputs import FWIInputs
 from wps_sfms.raster_output import create_masked_output_dataset, open_bc_mask_dataset
 
 logger = logging.getLogger(__name__)
 
-MultiDatasetContext = Callable[[List[str]], ContextManager[List["WPSDataset"]]]
-WeatherDatasetMap = dict[SFMSInterpolatedWeatherParameter, WPSDataset]
-IndexDatasetMap = dict[FWIParameter, WPSDataset]
-
-
-@dataclass
-class FWIDatasets:
-    index: IndexDatasetMap
-    weather: WeatherDatasetMap
-
-
-class FWIResult(NamedTuple):
-    values: np.ndarray
-    nodata_value: float
-
-
-def create_sfms_nodata_output_array(reference: np.ndarray) -> np.ndarray:
-    return np.full(reference.shape, SFMS_NO_DATA, dtype=reference.dtype)
-
-
-class FWICalculator(ABC):
-    fwi_param: FWIParameter
-    reference_index_param: FWIParameter
-    required_weather_params: tuple[SFMSInterpolatedWeatherParameter, ...] = ()
-    required_index_params: tuple[FWIParameter, ...] = ()
-
-    @abstractmethod
-    def calculate(self, datasets: FWIDatasets) -> FWIResult: ...
-
-
-class MonthlyFWICalculator(FWICalculator, ABC):
-    """Base for indices that require latitude and month arrays (DMC, DC)."""
-
-    def __init__(self, month: int):
-        if not 1 <= month <= 12:
-            raise ValueError(f"month must be 1–12, got {month}")
-        self.month = month
-
-    def _lat_month_arrays(self, ds: WPSDataset) -> tuple[np.ndarray, np.ndarray]:
-        latitude = ds.generate_latitude_array()
-        return latitude, np.full(latitude.shape, self.month)
-
-
-class FFMCCalculator(FWICalculator):
-    fwi_param = FWIParameter.FFMC
-    reference_index_param = FWIParameter.FFMC
-    required_weather_params = (
-        SFMSInterpolatedWeatherParameter.TEMP,
-        SFMSInterpolatedWeatherParameter.RH,
-        SFMSInterpolatedWeatherParameter.PRECIP,
-        SFMSInterpolatedWeatherParameter.WIND_SPEED,
-    )
-    required_index_params = (FWIParameter.FFMC,)
-
-    def calculate(self, datasets: FWIDatasets) -> FWIResult:
-        temp_ds = datasets.weather[SFMSInterpolatedWeatherParameter.TEMP]
-        rh_ds = datasets.weather[SFMSInterpolatedWeatherParameter.RH]
-        precip_ds = datasets.weather[SFMSInterpolatedWeatherParameter.PRECIP]
-        wind_ds = datasets.weather[SFMSInterpolatedWeatherParameter.WIND_SPEED]
-        ffmc_prev_ds = datasets.index[FWIParameter.FFMC]
-
-        ffmc_prev, _ = ffmc_prev_ds.replace_nodata_with(np.nan)
-        temp, _ = temp_ds.replace_nodata_with(np.nan)
-        rh, _ = rh_ds.replace_nodata_with(np.nan)
-        prec, _ = precip_ds.replace_nodata_with(np.nan)
-        ws, _ = wind_ds.replace_nodata_with(np.nan)
-
-        mask = np.isnan(ffmc_prev) | np.isnan(temp) | np.isnan(rh) | np.isnan(prec) | np.isnan(ws)
-        valid = ~mask
-        values = create_sfms_nodata_output_array(ffmc_prev)
-
-        start = perf_counter()
-        values[valid] = vectorized_ffmc(
-            ffmc_prev[valid], temp[valid], rh[valid], ws[valid], prec[valid]
-        )
-        logger.info("%f seconds to calculate vectorized ffmc", perf_counter() - start)
-
-        return FWIResult(values, SFMS_NO_DATA)
-
-
-class DMCCalculator(MonthlyFWICalculator):
-    fwi_param = FWIParameter.DMC
-    reference_index_param = FWIParameter.DMC
-    required_weather_params = (
-        SFMSInterpolatedWeatherParameter.TEMP,
-        SFMSInterpolatedWeatherParameter.RH,
-        SFMSInterpolatedWeatherParameter.PRECIP,
-    )
-    required_index_params = (FWIParameter.DMC,)
-
-    def calculate(self, datasets: FWIDatasets) -> FWIResult:
-        temp_ds = datasets.weather[SFMSInterpolatedWeatherParameter.TEMP]
-        rh_ds = datasets.weather[SFMSInterpolatedWeatherParameter.RH]
-        precip_ds = datasets.weather[SFMSInterpolatedWeatherParameter.PRECIP]
-        dmc_prev_ds = datasets.index[FWIParameter.DMC]
-
-        lat, mon = self._lat_month_arrays(dmc_prev_ds)
-        dmc_prev, _ = dmc_prev_ds.replace_nodata_with(np.nan)
-        temp, _ = temp_ds.replace_nodata_with(np.nan)
-        rh, _ = rh_ds.replace_nodata_with(np.nan)
-        prec, _ = precip_ds.replace_nodata_with(np.nan)
-
-        mask = np.isnan(dmc_prev) | np.isnan(temp) | np.isnan(rh) | np.isnan(prec)
-        valid = ~mask
-        values = create_sfms_nodata_output_array(dmc_prev)
-
-        start = perf_counter()
-        values[valid] = vectorized_dmc(
-            dmc_prev[valid], temp[valid], rh[valid], prec[valid], lat[valid], mon[valid], True
-        )
-        logger.info("%f seconds to calculate vectorized dmc", perf_counter() - start)
-
-        return FWIResult(values, SFMS_NO_DATA)
-
-
-class DCCalculator(MonthlyFWICalculator):
-    fwi_param = FWIParameter.DC
-    reference_index_param = FWIParameter.DC
-    required_weather_params = (
-        SFMSInterpolatedWeatherParameter.TEMP,
-        SFMSInterpolatedWeatherParameter.RH,
-        SFMSInterpolatedWeatherParameter.PRECIP,
-    )
-    required_index_params = (FWIParameter.DC,)
-
-    def calculate(self, datasets: FWIDatasets) -> FWIResult:
-        temp_ds = datasets.weather[SFMSInterpolatedWeatherParameter.TEMP]
-        rh_ds = datasets.weather[SFMSInterpolatedWeatherParameter.RH]
-        precip_ds = datasets.weather[SFMSInterpolatedWeatherParameter.PRECIP]
-        dc_prev_ds = datasets.index[FWIParameter.DC]
-
-        lat, mon = self._lat_month_arrays(dc_prev_ds)
-        dc_prev, _ = dc_prev_ds.replace_nodata_with(np.nan)
-        temp, _ = temp_ds.replace_nodata_with(np.nan)
-        rh, _ = rh_ds.replace_nodata_with(np.nan)
-        prec, _ = precip_ds.replace_nodata_with(np.nan)
-
-        mask = np.isnan(dc_prev) | np.isnan(temp) | np.isnan(rh) | np.isnan(prec)
-        valid = ~mask
-        values = create_sfms_nodata_output_array(dc_prev)
-
-        start = perf_counter()
-        values[valid] = vectorized_dc(
-            dc_prev[valid], temp[valid], rh[valid], prec[valid], lat[valid], mon[valid], True
-        )
-        logger.info("%f seconds to calculate vectorized dc", perf_counter() - start)
-
-        return FWIResult(values, SFMS_NO_DATA)
-
-
-class ISICalculator(FWICalculator):
-    fwi_param = FWIParameter.ISI
-    reference_index_param = FWIParameter.FFMC
-    required_weather_params = (SFMSInterpolatedWeatherParameter.WIND_SPEED,)
-    required_index_params = (FWIParameter.FFMC,)
-
-    def calculate(self, datasets: FWIDatasets) -> FWIResult:
-        ffmc_ds = datasets.index[FWIParameter.FFMC]
-        wind_ds = datasets.weather[SFMSInterpolatedWeatherParameter.WIND_SPEED]
-
-        ffmc, _ = ffmc_ds.replace_nodata_with(np.nan)
-        ws, _ = wind_ds.replace_nodata_with(np.nan)
-
-        mask = np.isnan(ffmc) | np.isnan(ws)
-        valid = ~mask
-        values = create_sfms_nodata_output_array(ffmc)
-
-        start = perf_counter()
-        values[valid] = vectorized_isi(ffmc[valid], ws[valid], False)
-        logger.info("%f seconds to calculate vectorized isi", perf_counter() - start)
-
-        return FWIResult(values, SFMS_NO_DATA)
-
-
-class BUICalculator(FWICalculator):
-    fwi_param = FWIParameter.BUI
-    reference_index_param = FWIParameter.DMC
-    required_index_params = (FWIParameter.DMC, FWIParameter.DC)
-
-    def calculate(self, datasets: FWIDatasets) -> FWIResult:
-        dmc_ds = datasets.index[FWIParameter.DMC]
-        dc_ds = datasets.index[FWIParameter.DC]
-
-        dmc, _ = dmc_ds.replace_nodata_with(np.nan)
-        dc, _ = dc_ds.replace_nodata_with(np.nan)
-
-        mask = np.isnan(dmc) | np.isnan(dc)
-        valid = ~mask
-        values = create_sfms_nodata_output_array(dmc)
-
-        start = perf_counter()
-        values[valid] = vectorized_bui(dmc[valid], dc[valid])
-        logger.info("%f seconds to calculate vectorized bui", perf_counter() - start)
-
-        return FWIResult(values, SFMS_NO_DATA)
-
-
-class FWIFinalCalculator(FWICalculator):
-    fwi_param = FWIParameter.FWI
-    reference_index_param = FWIParameter.ISI
-    required_index_params = (FWIParameter.ISI, FWIParameter.BUI)
-
-    def calculate(self, datasets: FWIDatasets) -> FWIResult:
-        isi_ds = datasets.index[FWIParameter.ISI]
-        bui_ds = datasets.index[FWIParameter.BUI]
-
-        isi, _ = isi_ds.replace_nodata_with(np.nan)
-        bui, _ = bui_ds.replace_nodata_with(np.nan)
-
-        mask = np.isnan(isi) | np.isnan(bui)
-        valid = ~mask
-        values = create_sfms_nodata_output_array(isi)
-
-        start = perf_counter()
-        values[valid] = vectorized_fwi(isi[valid], bui[valid])
-        logger.info("%f seconds to calculate vectorized fwi", perf_counter() - start)
-
-        return FWIResult(values, SFMS_NO_DATA)
-
 
 class FWIProcessor:
-    """Calculates FWI index rasters from dependency keys described by FWIInputs."""
+    """Calculates one FWI index raster and publishes it."""
 
     def __init__(self, datetime_to_process: datetime):
         self.datetime_to_process = datetime_to_process
-
-    @staticmethod
-    def _get_required_weather_keys(
-        calculator: FWICalculator,
-        fwi_inputs: FWIInputs,
-    ) -> dict[SFMSInterpolatedWeatherParameter, str]:
-        missing_params = [
-            param
-            for param in calculator.required_weather_params
-            if param not in fwi_inputs.weather_keys
-        ]
-        if missing_params:
-            missing = ", ".join(param.value for param in missing_params)
-            raise ValueError(f"FWIInputs missing weather key mappings for: {missing}")
-
-        return {
-            param: fwi_inputs.weather_keys[param] for param in calculator.required_weather_params
-        }
-
-    @staticmethod
-    def _get_required_index_keys(
-        calculator: FWICalculator,
-        fwi_inputs: FWIInputs,
-    ) -> dict[FWIParameter, str]:
-        missing_params = [
-            param
-            for param in calculator.required_index_params
-            if param not in fwi_inputs.index_keys
-        ]
-        if missing_params:
-            missing = ", ".join(param.value for param in missing_params)
-            raise ValueError(f"FWIInputs missing index key mappings for: {missing}")
-
-        return {param: fwi_inputs.index_keys[param] for param in calculator.required_index_params}
-
-    async def _assert_dependency_keys_exist(
-        self,
-        s3_client: S3Client,
-        keys_by_param: Mapping[SFMSInterpolatedWeatherParameter | FWIParameter, str],
-        dependency_kind: str,
-    ) -> None:
-        if not keys_by_param:
-            return
-
-        if await s3_client.all_objects_exist(*keys_by_param.values()):
-            return
-
-        details = ", ".join(f"{param.value}={key}" for param, key in keys_by_param.items())
-        raise RuntimeError(
-            f"Missing {dependency_kind} keys for {self.datetime_to_process.date()}: {details}"
-        )
-
-    @contextmanager
-    def _open_required_datasets(
-        self,
-        input_dataset_context: MultiDatasetContext,
-        weather_keys_by_param: Mapping[SFMSInterpolatedWeatherParameter, str],
-        index_keys_by_param: Mapping[FWIParameter, str],
-    ) -> Generator[FWIDatasets, None, None]:
-        """
-        Open all required weather/index dependency rasters and yield them as `FWIDatasets`.
-
-        This method opens every key in one context manager and reorganizes the resulting
-        datasets back into parameter-keyed weather and index maps for calculator consumption.
-        """
-        input_keys = [*weather_keys_by_param.values(), *index_keys_by_param.values()]
-        with input_dataset_context(input_keys) as input_datasets:
-            datasets_by_key: dict[str, WPSDataset] = {}
-            for ds in input_datasets:
-                datasets_by_key[ds.ds_path] = ds
-
-            weather_datasets: WeatherDatasetMap = {
-                param: datasets_by_key[key] for param, key in weather_keys_by_param.items()
-            }
-            index_datasets: IndexDatasetMap = {
-                param: datasets_by_key[key] for param, key in index_keys_by_param.items()
-            }
-
-            yield FWIDatasets(index=index_datasets, weather=weather_datasets)
+        self._dependencies = GriddedRasterDependencies()
 
     async def calculate_index(
         self,
@@ -349,97 +38,65 @@ class FWIProcessor:
         fwi_inputs: FWIInputs,
     ) -> None:
         """
-        Calculate a single FWI index from the provided dependencies.
+        Calculate a calculator's index and publish it to the inputs' output key.
 
-        :param s3_client: S3Client instance for checking keys and persisting results
-        :param input_dataset_context: Context manager for opening dependency datasets
-        :param calculator: FWICalculator instance that performs the index calculation
-        :param fwi_inputs: Dependency keys and metadata for this calculation
+        :param s3_client: Client the inputs are checked and the output written with
+        :param input_dataset_context: Opens the input rasters
+        :param calculator: The index to calculate
+        :param fwi_inputs: Where the calculator's input rasters are, and where to write its output
         """
-        with gdal_s3_context():
-            await self._calculate_index(
-                s3_client,
-                input_dataset_context,
-                calculator,
-                fwi_inputs,
-            )
-
-    async def _calculate_index(
-        self,
-        s3_client: S3Client,
-        input_dataset_context: MultiDatasetContext,
-        calculator: FWICalculator,
-        fwi_inputs: FWIInputs,
-    ) -> None:
-
-        # get only the dependency keys required by this calculator.
-        # ex: ISI uses FFMC + wind speed, while BUI uses DMC + DC.
-        weather_keys_by_param = self._get_required_weather_keys(calculator, fwi_inputs)
-        index_keys_by_param = self._get_required_index_keys(calculator, fwi_inputs)
-
-        await self._assert_dependency_keys_exist(
-            s3_client, weather_keys_by_param, "weather dependency"
-        )
-        await self._assert_dependency_keys_exist(s3_client, index_keys_by_param, "index dependency")
-
+        paths = _input_paths(calculator, fwi_inputs)
+        await self._dependencies.assert_keys_exist(s3_client, paths.values())
         logger.info(
             "Calculating %s %s for %s",
             calculator.fwi_param.value,
             fwi_inputs.run_type.value,
-            self.datetime_to_process.date(),
+            self.datetime_to_process,
         )
 
-        with self._open_required_datasets(
-            input_dataset_context, weather_keys_by_param, index_keys_by_param
-        ) as datasets:
-            weather_datasets = datasets.weather
-            index_datasets = datasets.index
+        with (
+            gdal_s3_context(),
+            self._dependencies.open_by_key(input_dataset_context, paths.values()) as by_path,
+        ):
+            datasets = {param: by_path[path] for param, path in paths.items()}
 
-            # use reference index's geotransform and projection for the output dataset, and verify all dependencies match that grid
-            reference_ds = index_datasets[calculator.reference_index_param]
-            reference_key = index_keys_by_param[calculator.reference_index_param]
+            # the output is written on the first input's grid, so every other input must match it
+            reference_param = calculator.all_inputs[0]
+            reference = datasets[reference_param]
+            self._dependencies.validate_grids(
+                reference,
+                {
+                    param.value: dataset
+                    for param, dataset in datasets.items()
+                    if param != reference_param
+                },
+            )
 
-            # every weather raster must match the reference index grid
-            for param in calculator.required_weather_params:
-                weather_ds = weather_datasets[param]
-                weather_key = weather_keys_by_param[param]
-                if not rasters_match(weather_ds.as_gdal_ds(), reference_ds.as_gdal_ds()):
-                    raise ValueError(
-                        f"{param.value} raster does not match FWI grid: {weather_key} vs {reference_key}"
-                    )
-
-            # every index raster must match the reference index grid
-            for param in calculator.required_index_params:
-                if param == calculator.reference_index_param:
-                    continue
-                index_ds = index_datasets[param]
-                index_key = index_keys_by_param[param]
-                if not rasters_match(index_ds.as_gdal_ds(), reference_ds.as_gdal_ds()):
-                    raise ValueError(
-                        f"{param.value} raster does not match FWI grid: {index_key} vs {reference_key}"
-                    )
-
-            result = calculator.calculate(datasets)
+            values = calculator.calculate(datasets, self.datetime_to_process)
 
             with (
                 open_bc_mask_dataset() as mask,
-                create_masked_output_dataset(
-                    result.values,
-                    reference_ds,
-                    mask,
-                    result.nodata_value,
-                ) as output_ds,
+                create_masked_output_dataset(values, reference, mask, SFMS_NO_DATA) as output,
             ):
                 published = await publish_dataset(
-                    s3_client=s3_client,
-                    dataset=output_ds,
-                    output_key=fwi_inputs.output_key,
+                    s3_client=s3_client, dataset=output, output_key=fwi_inputs.output_key
                 )
 
-            logger.info(
-                "Stored %s %s: %s (COG: %s)",
-                calculator.fwi_param.value,
-                fwi_inputs.run_type.value,
-                published.output_key,
-                published.cog_key,
-            )
+        logger.info(
+            "Stored %s %s: %s (COG: %s)",
+            calculator.fwi_param.value,
+            fwi_inputs.run_type.value,
+            published.output_key,
+            published.cog_key,
+        )
+
+
+def _input_paths(calculator: FWICalculator, fwi_inputs: FWIInputs) -> dict[FWIInput, GDALPath]:
+    """The path of each raster the calculator reads, failing if the inputs don't provide one."""
+    available: dict[FWIInput, GDALPath] = {**fwi_inputs.weather_keys, **fwi_inputs.index_keys}
+    missing = [param.value for param in calculator.all_inputs if param not in available]
+    if missing:
+        raise ValueError(
+            f"No input raster given for {calculator.fwi_param.value}: {', '.join(missing)}"
+        )
+    return {param: available[param] for param in calculator.all_inputs}

@@ -12,6 +12,7 @@ export type RasterType =
   | 'cfb'
   | 'hfi'
   | 'fire_area_30min'
+  | 'ignition_probability'
   | 'fmc'
   | 'ros'
   | 'temperature'
@@ -178,6 +179,18 @@ export const FIRE_AREA_30MIN_COLOUR_BREAKS: ColourBreak[] = [
   { min: 50, max: null, colour: RASTER_COLOURS.red, label: '50+ ha' }
 ]
 
+// Class boundaries of the legacy SFMS legend. Ignition probability is stored as a percentage,
+// not a fraction like CFB.
+export const IGNITION_PROBABILITY_COLOUR_BREAKS: ColourBreak[] = [
+  { min: 0, max: 15, colour: RASTER_COLOURS.blue, label: '0-15%' },
+  { min: 15, max: 30, colour: RASTER_COLOURS.blueGrey, label: '15-30%' },
+  { min: 30, max: 45, colour: RASTER_COLOURS.darkGreen, label: '30-45%' },
+  { min: 45, max: 60, colour: RASTER_COLOURS.lime, label: '45-60%' },
+  { min: 60, max: 75, colour: RASTER_COLOURS.yellow, label: '60-75%' },
+  { min: 75, max: 90, colour: RASTER_COLOURS.orange, label: '75-90%' },
+  { min: 90, max: null, colour: RASTER_COLOURS.red, label: '90-100%' }
+]
+
 export const ROS_COLOUR_BREAKS: ColourBreak[] = [
   { min: 0, max: 1, colour: RASTER_COLOURS.blue, label: '0-1 m/min' },
   { min: 1, max: 3, colour: RASTER_COLOURS.lightBlue, label: '1-3 m/min' },
@@ -279,6 +292,12 @@ export const FUEL_COLOUR_BREAKS: ColourBreak[] = FUEL_TYPE_COLOURS.map(({ value,
   label: fuelCode
 }))
 
+export const NON_FUEL_TYPES = FUEL_TYPE_COLOURS.filter(({ value }) => value === 99 || value === 102)
+
+export const NON_FUEL_COLOUR_BREAKS = FUEL_COLOUR_BREAKS.filter(({ min }) =>
+  NON_FUEL_TYPES.some(({ value }) => value === min)
+)
+
 export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
   fuel: { group: 'fuel', label: 'Fuel', colourBreaks: FUEL_COLOUR_BREAKS },
   temperature: { group: 'weather', label: 'Temperature', colourBreaks: TEMPERATURE_COLOUR_BREAKS },
@@ -299,6 +318,11 @@ export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
   cfb: { group: 'fbp', label: 'CFB', colourBreaks: CFB_COLOUR_BREAKS },
   tfc: { group: 'fbp', label: 'TFC', colourBreaks: TFC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   hfi: { group: 'fbp', label: 'HFI', colourBreaks: HFI_COLOUR_BREAKS },
+  ignition_probability: {
+    group: 'fbp',
+    label: 'Wildfire Ignition Probability',
+    colourBreaks: IGNITION_PROBABILITY_COLOUR_BREAKS
+  },
   fire_area_30min: {
     group: 'fbp',
     label: 'Fire Size, 30 minutes',
@@ -306,3 +330,13 @@ export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
     tooltipDecimalPlaces: 1
   }
 }
+
+// Layers in the FBP group are paired with fuel data as a second source band.
+export const pairsWithFuel = (rasterType: RasterType): boolean => RASTER_CONFIG[rasterType].group === 'fbp'
+
+const RASTER_ALPHA_BAND = 2
+const PAIRED_RASTER_ALPHA_BAND = 3
+
+// OpenLayers band indices are one-based; paired layers have an extra fuel band before alpha.
+export const getAlphaBand = (rasterType?: RasterType): number =>
+  rasterType && pairsWithFuel(rasterType) ? PAIRED_RASTER_ALPHA_BAND : RASTER_ALPHA_BAND

@@ -9,7 +9,7 @@ dependencies = [
     "numpy==2.3.*",
     "xarray>=2026.7,<2027",
     "matplotlib>=3.7.0,<4",
-    "cartopy>=0.22.0,<1",
+    "cartopy>=0.26.0,<1",
     "scipy>=1.15.2,<2",
     "geopandas>=1.0.1,<2",
     "shapely>=2.0.5,<3",
@@ -19,7 +19,7 @@ dependencies = [
     "aiofiles>=25.1.0",
     "cfgrib>=0.9.15.1",
     "eccodes>=2.45.0",
-    "sqlalchemy>=2,<3",
+    "sqlalchemy[asyncio]>=2,<3",
 ]
 
 [tool.uv.sources]
