@@ -67,7 +67,12 @@ const ToolRow = ({ isFavourite, onToggleFavourite, tool }: ToolRowProps) => {
             </Typography>
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flex: '0 0 auto' }}>
               {tool.isBeta && <Chip color="primary" label="Beta" size="small" variant="outlined" />}
-              <FavouriteButton isFavourite={isFavourite} onToggle={onToggleFavourite} toolName={tool.name} />
+              <FavouriteButton
+                id={`directory-pin-${tool.route}`}
+                isFavourite={isFavourite}
+                onToggle={onToggleFavourite}
+                toolName={tool.name}
+              />
             </Stack>
           </Stack>
           <Typography color="text.secondary" sx={{ display: 'block', mt: 'auto', pt: 1 }} variant="caption">
