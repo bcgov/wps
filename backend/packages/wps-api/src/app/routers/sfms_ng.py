@@ -80,7 +80,7 @@ _VALUES_DESCRIPTION = (
 Sample all parameters in the family at WGS84 `lat` and `lon`. Missing rasters or
 required archived inputs return null and are listed in `unavailable`. Nodata,
 nonfinite samples, and points outside the extent return null without being listed in `unavailable`.
-Returns 200 even when all rasters are missing. Other storage or upstream data errors fail the request.
+Returns 404 when every raster is missing.
 """
 )
 _HOURLY_SOURCE_DESCRIPTION = """
@@ -106,6 +106,7 @@ _HOURLY_VALUES_DESCRIPTION = (
 Sample all parameters in the family at WGS84 `lat` and `lon`. Missing rasters return
 null and are listed in `unavailable`. Nodata, nonfinite samples, and points outside
 the extent return null without being listed in `unavailable`.
+Returns 404 when every raster is missing. Other storage errors fail the request.
 """
 )
 _ERROR_RESPONSES = {
@@ -113,7 +114,14 @@ _ERROR_RESPONSES = {
     422: {"description": "Invalid date, parameter, run type, or coordinates"},
     502: {"description": "Upstream storage error or invalid data"},
 }
-_VALUES_ERROR_RESPONSES = {422: _ERROR_RESPONSES[422], 502: _ERROR_RESPONSES[502]}
+_VALUES_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    404: {"description": "No raster in this family was produced for the date"},
+}
+_HOURLY_VALUES_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    404: {"description": "No raster in this family was produced for the hour"},
+}
 _RASTER_RESPONSES = {
     **_ERROR_RESPONSES,
     200: {"description": "GeoTIFF raster", "content": {"image/tiff": {}}},
@@ -139,7 +147,14 @@ async def _daily_value_response(s3_client, for_date, parameter, run_type, lat, l
     )
 
 
-def _collect_values(parameters, results, run_type, target):
+def _collect_values(
+    parameters,
+    results,
+    run_type,
+    target,
+    *,
+    missing_detail="No raster in this family was produced for the date",
+):
     values = {}
     unavailable = []
     for parameter, result in zip(parameters, results):
@@ -153,11 +168,13 @@ def _collect_values(parameters, results, run_type, target):
                 result.detail,
             )
             values[parameter.value] = None
-            unavailable.append(parameter.value)
+            unavailable.append(parameter)
         elif isinstance(result, BaseException):
             raise result
         else:
             values[parameter.value] = result
+    if len(unavailable) == len(parameters):
+        raise HTTPException(status_code=404, detail=missing_detail)
     return {**values, "unavailable": unavailable}
 
 
@@ -208,7 +225,13 @@ async def _hourly_values_response(s3_client, for_date, hour, parameters, lat, lo
         "run_type": RunType.ACTUAL,
         "latitude": lat,
         "longitude": lon,
-        **_collect_values(parameters, values, RunType.ACTUAL, f"{for_date}T{hour:02d}:00Z"),
+        **_collect_values(
+            parameters,
+            values,
+            RunType.ACTUAL,
+            f"{for_date}T{hour:02d}:00Z",
+            missing_detail="No raster in this family was produced for the hour",
+        ),
     }
 
 
@@ -373,7 +396,7 @@ async def get_daily_weather_raster(
 @hourly_router.get(
     "/fwi/{for_date}/{hour}/values",
     response_model=HourlyFWIValuesResponse,
-    responses=_VALUES_ERROR_RESPONSES,
+    responses=_HOURLY_VALUES_ERROR_RESPONSES,
     summary="Get hourly FWI values",
     description=_HOURLY_VALUES_DESCRIPTION,
 )
@@ -426,7 +449,7 @@ async def get_hourly_fwi_raster(
 @hourly_router.get(
     "/weather/{for_date}/{hour}/values",
     response_model=HourlyWeatherValuesResponse,
-    responses=_VALUES_ERROR_RESPONSES,
+    responses=_HOURLY_VALUES_ERROR_RESPONSES,
     summary="Get hourly weather values",
     description=_HOURLY_VALUES_DESCRIPTION,
 )

@@ -70,17 +70,14 @@ class DailyValueResponse(DailyPointResponse):
     value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
-class RasterAvailability(BaseModel):
-    unavailable: list[str] = Field(
-        description=(
-            "Parameters whose raster or required archived input is unavailable for the target. "
-            "They are null in the response. A null parameter not listed here has no value at "
-            "the point: nodata, a nonfinite sample, or outside the raster extent."
-        )
-    )
+_UNAVAILABLE_DESCRIPTION = (
+    "Parameters whose raster or required archived input is unavailable for the target. "
+    "They are null in the response. A null value for a parameter not listed here means its "
+    "raster exists but has no valid value at the requested coordinate."
+)
 
 
-class DailyFWIValuesResponse(DailyPointResponse, RasterAvailability):
+class DailyFWIValuesResponse(DailyPointResponse):
     ffmc: float | None
     dmc: float | None
     dc: float | None
@@ -88,9 +85,10 @@ class DailyFWIValuesResponse(DailyPointResponse, RasterAvailability):
     bui: float | None
     fwi: float | None
     danger_rating: float | None
+    unavailable: list[DailyFWIParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
-class DailyFBPValuesResponse(DailyPointResponse, RasterAvailability):
+class DailyFBPValuesResponse(DailyPointResponse):
     sfc: float | None
     ros: float | None
     hfi: float | None
@@ -99,10 +97,12 @@ class DailyFBPValuesResponse(DailyPointResponse, RasterAvailability):
     fire_area_30min: float | None
     fmc: float | None
     ignition_probability: float | None
+    unavailable: list[DailyFBPParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
-class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues, RasterAvailability):
+class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
     grass_curing: float | None
+    unavailable: list[DailyWeatherParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
 class HourlyPointResponse(BaseModel):
@@ -120,11 +120,16 @@ class HourlyValueResponse(HourlyPointResponse):
     value: float | None
 
 
-class HourlyFWIValuesResponse(HourlyPointResponse, RasterAvailability):
+class HourlyFWIValuesResponse(HourlyPointResponse):
     ffmc: float | None
     isi: float | None
     fwi: float | None
+    unavailable: list[HourlyFWIParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
 
 
-class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues, RasterAvailability):
+class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
     """Hourly weather samples with UTC hour and point metadata."""
+
+    unavailable: list[SFMSInterpolatedWeatherParameter] = Field(
+        description=_UNAVAILABLE_DESCRIPTION
+    )

@@ -82,8 +82,8 @@ For hourly data, only `run_type=actual` is supported and it is the default. Hour
 ISI, and FWI. Weather includes temperature, relative humidity, wind speed, wind
 direction, and precipitation.
 
-Daily and hourly family requests return 200 with null
-for missing rasters or required archived inputs and list those parameters in `unavailable`.
+Daily and hourly family requests return 404 when every raster in the family is missing.
+Otherwise, missing rasters or required archived inputs return null and are listed in `unavailable`.
 Nodata, nonfinite samples, and coordinates outside the extent return null without an
 entry in `unavailable`. Other storage or upstream data errors still fail the request.
 
