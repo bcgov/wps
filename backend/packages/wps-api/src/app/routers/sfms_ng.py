@@ -12,7 +12,13 @@ from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
 from wps_shared.utils.s3_client import S3Client, get_s3_client
 
 from app.routers.object_store_proxy import _proxy
-from app.sfms.ng_models import (
+from app.sfms.ng_raster_reader import (
+    daily_raster_key,
+    daily_sample_value,
+    hourly_raster_key,
+    sample_raster_value,
+)
+from app.sfms.ng_schema import (
     DailyFBPParameter,
     DailyFBPValuesResponse,
     DailyFWIParameter,
@@ -24,12 +30,6 @@ from app.sfms.ng_models import (
     HourlyFWIValuesResponse,
     HourlyValueResponse,
     HourlyWeatherValuesResponse,
-)
-from app.sfms.ng_raster_reader import (
-    daily_raster_key,
-    daily_sample_value,
-    hourly_raster_key,
-    sample_raster_value,
 )
 
 logger = logging.getLogger(__name__)

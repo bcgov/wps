@@ -20,7 +20,7 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from app.sfms.ng_models import (
+from app.sfms.ng_schema import (
     DailyFBPParameter,
     DailyFWIParameter,
     DailyParameter,
