@@ -1,6 +1,13 @@
-import { Box, MenuItem, Select, type SelectChangeEvent, Typography } from '@mui/material'
+import { Box, ListSubheader, MenuItem, Select, type SelectChangeEvent, Typography } from '@mui/material'
+import type { ReactNode } from 'react'
 import { CONTROL_FONT_SIZE, SUBHEADING_SX } from '@/features/sfmsInsights/components/sidePanelControlStyles'
-import { RASTER_CONFIG, type RasterType } from './map/rasterConfig'
+import { RASTER_CONFIG, RASTER_GROUP_LABELS, type RasterGroup, type RasterType } from './map/rasterConfig'
+
+const RASTER_TYPES = Object.keys(RASTER_CONFIG) as RasterType[]
+const MENU_GROUPS = (Object.keys(RASTER_GROUP_LABELS) as RasterGroup[]).map(group => ({
+  label: RASTER_GROUP_LABELS[group],
+  rasterTypes: RASTER_TYPES.filter(rasterType => RASTER_CONFIG[rasterType].group === group)
+}))
 
 const SELECT_SX = {
   height: 36,
@@ -10,6 +17,38 @@ const SELECT_SX = {
     borderColor: 'primary.main'
   }
 }
+
+const GROUP_HEADER_SX = {
+  fontSize: '12px',
+  fontWeight: 'bold',
+  lineHeight: '18px',
+  color: 'text.primary',
+  backgroundColor: '#f7f6f4',
+  paddingX: '16px'
+}
+
+// Select gives every child option props, including role="option", so only the heading's text is passed on
+const GroupHeader = ({ children }: { children: ReactNode }) => (
+  <ListSubheader sx={GROUP_HEADER_SX}>{children}</ListSubheader>
+)
+
+const LayerLabel = ({ rasterType }: { rasterType: RasterType }) => {
+  const { abbreviation, name } = RASTER_CONFIG[rasterType]
+  return (
+    <>
+      {abbreviation && (
+        <>
+          <Box component="span" sx={{ color: 'primary.main', fontWeight: 'bold', marginRight: '4px' }}>
+            {abbreviation}
+          </Box>{' '}
+        </>
+      )}
+      {name}
+    </>
+  )
+}
+
+const MENU_ITEM_SX = { fontSize: CONTROL_FONT_SIZE, paddingLeft: '24px' }
 
 interface RasterTypeDropdownProps {
   selectedRasterType: RasterType
@@ -41,19 +80,31 @@ const RasterTypeDropdown = ({
         id="raster-type-select"
         value={selectedRasterType}
         onChange={handleChange}
+        // the closed dropdown also names the group, as the menu's headings aren't visible
+        renderValue={rasterType => (
+          <>
+            {RASTER_GROUP_LABELS[RASTER_CONFIG[rasterType].group]} · <LayerLabel rasterType={rasterType} />
+          </>
+        )}
         size="small"
         sx={SELECT_SX}
       >
-        {(Object.keys(RASTER_CONFIG) as RasterType[]).map(type => (
-          <MenuItem
-            key={type}
-            value={type}
-            disabled={!rasterDataAvailable && type !== 'fuel'}
-            sx={{ fontSize: CONTROL_FONT_SIZE }}
-          >
-            {RASTER_CONFIG[type].label}
-          </MenuItem>
-        ))}
+        {/* Select needs its menu items as direct children, so the groups are flattened rather than wrapped */}
+        {MENU_GROUPS.flatMap(({ label, rasterTypes }) => [
+          <GroupHeader key={label}>{label}</GroupHeader>,
+          ...rasterTypes.map(rasterType => {
+            return (
+              <MenuItem
+                key={rasterType}
+                value={rasterType}
+                disabled={!rasterDataAvailable && rasterType !== 'fuel'}
+                sx={MENU_ITEM_SX}
+              >
+                <LayerLabel rasterType={rasterType} />
+              </MenuItem>
+            )
+          })
+        ])}
       </Select>
     </Box>
   )

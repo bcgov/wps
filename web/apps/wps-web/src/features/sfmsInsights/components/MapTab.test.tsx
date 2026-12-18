@@ -22,13 +22,15 @@ vi.mock('@/features/sfmsInsights/components/map/SFMSMap', () => {
       snowDate,
       rasterDate,
       rasterType,
-      runType
+      runType,
+      hour
     }: {
       showSnow: boolean
       snowDate: DateTime | null
       rasterDate: DateTime | null
       rasterType: string
       runType: string
+      hour: number | null
     }) => (
       <div
         data-testid="sfms-map"
@@ -37,6 +39,7 @@ vi.mock('@/features/sfmsInsights/components/map/SFMSMap', () => {
         data-raster-date={rasterDate?.toISO() ?? 'null'}
         data-raster-type={rasterType}
         data-run-type={runType}
+        data-hour={hour ?? 'null'}
       >
         Mock SFMS Map
       </div>
@@ -576,5 +579,19 @@ describe('MapTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Day' }))
     expect(hourDropdown).toHaveAttribute('aria-disabled', 'true')
     expect(hourDropdown).toHaveTextContent('--:--')
+  })
+
+  it('should only pass the selected hour to the map for hourly granularity', async () => {
+    renderWithStore()
+    await waitForPageLoad()
+    const map = screen.getByTestId('sfms-map')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hour' }))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: /Hour/ }))
+    fireEvent.click(screen.getByRole('option', { name: '13:00' }))
+    expect(map).toHaveAttribute('data-hour', '13')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+    expect(map).toHaveAttribute('data-hour', 'null')
   })
 })

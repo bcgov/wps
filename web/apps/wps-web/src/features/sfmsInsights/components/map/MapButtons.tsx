@@ -1,14 +1,17 @@
 import AddIcon from '@mui/icons-material/Add'
 import FullscreenIcon from '@mui/icons-material/Fullscreen'
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit'
+import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
 import RemoveIcon from '@mui/icons-material/Remove'
 import { Box, IconButton, Tooltip } from '@mui/material'
 import { styled } from '@mui/material/styles'
 import type { Map as OlMap } from 'ol'
 import { FullScreen } from 'ol/control'
+import type { Extent } from 'ol/extent'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 
 const ZOOM_DURATION_MS = 250
+const HOME_LABEL = 'Zoom to initial extent'
 
 // Only descendants of the full screen element are displayed, so tooltips can't be portalled to the document body.
 const TOOLTIP_SLOT_PROPS = { popper: { disablePortal: true } }
@@ -47,9 +50,13 @@ interface MapButtonsProps {
   map: OlMap | null
   /** The non-openlayers element to display while in full screen full screen. */
   fullScreenSourceRef: RefObject<HTMLElement | null>
+  /** The extent the map first opened at, which the home button returns to. */
+  initialExtent: Extent
+  /** The padding, in pixels, the map first fit the initial extent with. */
+  initialExtentPadding?: number[]
 }
 
-const MapButtons = ({ map, fullScreenSourceRef }: MapButtonsProps) => {
+const MapButtons = ({ map, fullScreenSourceRef, initialExtent, initialExtentPadding }: MapButtonsProps) => {
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false)
   const controlTargetRef = useRef<HTMLDivElement | null>(null)
   const fullScreenLabel = isFullScreen ? 'Exit full screen' : 'Full screen'
@@ -94,10 +101,32 @@ const MapButtons = ({ map, fullScreenSourceRef }: MapButtonsProps) => {
     view.animate({ zoom, duration: ZOOM_DURATION_MS })
   }
 
+  const zoomToInitialExtent = () => {
+    const view = map?.getView()
+    if (!view) {
+      return
+    }
+    if (view.getAnimating()) {
+      view.cancelAnimations()
+    }
+    view.fit(initialExtent, { padding: initialExtentPadding, duration: ZOOM_DURATION_MS })
+  }
+
   return (
     <ButtonContainer>
+      <Tooltip title={HOME_LABEL} placement="top" slotProps={TOOLTIP_SLOT_PROPS}>
+        <LargeMapButton aria-label={HOME_LABEL} onClick={zoomToInitialExtent}>
+          <HomeOutlinedIcon sx={{ fontSize: '22px' }} />
+        </LargeMapButton>
+      </Tooltip>
       <Tooltip title={fullScreenLabel} placement="top" slotProps={TOOLTIP_SLOT_PROPS}>
-        <LargeMapButton aria-label={fullScreenLabel} onClick={toggleFullScreen}>
+        <LargeMapButton
+          aria-label={fullScreenLabel}
+          onClick={toggleFullScreen}
+          // Only offered on medium and smaller screens. Kept while full screen, as a full screen page can be wide enough
+          // to hide it, which would remove the way back out.
+          sx={isFullScreen ? undefined : { display: { lg: 'none' } }}
+        >
           {isFullScreen ? (
             <FullscreenExitIcon sx={{ fontSize: '22px' }} />
           ) : (

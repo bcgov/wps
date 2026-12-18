@@ -4,6 +4,9 @@ import { FullScreen } from 'ol/control'
 import type { Mock } from 'vitest'
 import MapButtons from './MapButtons'
 
+const INITIAL_EXTENT = [-100, -200, 300, 400]
+const INITIAL_EXTENT_PADDING = [50, 50, 50, 50]
+
 describe('MapButtons', () => {
   class ResizeObserver {
     observe() {
@@ -21,10 +24,18 @@ describe('MapButtons', () => {
   const renderButtons = () => {
     const view = new View({ center: [0, 0], zoom: 5 })
     const animate = vi.spyOn(view, 'animate').mockImplementation(() => undefined)
+    const fit = vi.spyOn(view, 'fit').mockImplementation(() => undefined)
     const source = document.createElement('div')
     const map = new OlMap({ view })
-    const { unmount } = render(<MapButtons map={map} fullScreenSourceRef={{ current: source }} />)
-    return { animate, map, source, unmount }
+    const { unmount } = render(
+      <MapButtons
+        map={map}
+        fullScreenSourceRef={{ current: source }}
+        initialExtent={INITIAL_EXTENT}
+        initialExtentPadding={INITIAL_EXTENT_PADDING}
+      />
+    )
+    return { animate, fit, map, source, unmount }
   }
 
   const getFullScreenControls = (map: OlMap) =>
@@ -75,5 +86,11 @@ describe('MapButtons', () => {
     const { animate } = renderButtons()
     fireEvent.click(screen.getByRole('button', { name }))
     expect(animate).toHaveBeenCalledWith(expect.objectContaining({ zoom }))
+  })
+
+  it('should pan and zoom back to the initial extent', () => {
+    const { fit } = renderButtons()
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom to initial extent' }))
+    expect(fit).toHaveBeenCalledWith(INITIAL_EXTENT, expect.objectContaining({ padding: INITIAL_EXTENT_PADDING }))
   })
 })

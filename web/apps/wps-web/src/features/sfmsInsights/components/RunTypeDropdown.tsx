@@ -6,7 +6,7 @@ import {
   CONTROL_SELECT_SX
 } from '@/features/sfmsInsights/components/sidePanelControlStyles'
 
-const RUN_TYPE_LABELS: Record<RunType, string> = {
+export const RUN_TYPE_LABELS: Record<RunType, string> = {
   [RunType.ACTUAL]: 'Actual',
   [RunType.FORECAST]: 'Forecast'
 }
