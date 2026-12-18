@@ -36,14 +36,6 @@ RUN_DATETIME_FILENAME_FORMAT = "%Y-%m-%dT%H-%M-%S.%fZ"
 # curing raster is read from and archived to
 GRASS_CURING_RASTER_NAME = "percent_grass_curing"
 
-FWI_WEATHER_INPUTS = (
-    SFMSInterpolatedWeatherParameter.TEMP,
-    SFMSInterpolatedWeatherParameter.RH,
-    SFMSInterpolatedWeatherParameter.PRECIP,
-    SFMSInterpolatedWeatherParameter.WIND_SPEED,
-)
-"""The same-day weather rasters an FWI index calculation reads."""
-
 
 @dataclass(frozen=True)
 class RasterKeyFormat:
@@ -349,16 +341,14 @@ class SFMSNGRasterAddresser(BaseRasterAddresser):
         :param datetime_to_process: UTC datetime being processed
         :param fwi_param: Which FWI parameter to calculate
         :param run_type: Run type for the output key
-        :param weather_keys: The run's same-day weather rasters
+        :param weather_keys: The weather rasters the calculation reads
         :param index_keys: The index rasters the calculation reads
         :param cadence: Cadence of the output raster
         :return: FWIInputs ready for FWIProcessor
         """
         assert_all_utc(datetime_to_process)
         return FWIInputs(
-            weather_keys={
-                param: self.gdal_path(weather_keys[param]) for param in FWI_WEATHER_INPUTS
-            },
+            weather_keys={param: self.gdal_path(key) for param, key in weather_keys.items()},
             index_keys={param: self.gdal_path(key) for param, key in index_keys.items()},
             output_key=self.get_index_key(datetime_to_process, fwi_param, run_type, cadence),
             run_type=run_type,

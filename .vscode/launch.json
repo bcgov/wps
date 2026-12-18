@@ -378,6 +378,21 @@
       "console": "integratedTerminal"
     },
     {
+      "name": "SFMS Raster Graph: Describe",
+      "presentation": {
+        "group": "sfms jobs",
+        "order": 6
+      },
+      "type": "debugpy",
+      "request": "launch",
+      "module": "wps_sfms.raster_graph.describe",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["hourly", "2026-08-17T21"],
+      "console": "integratedTerminal"
+    },
+    {
       "name": "Weather - ECCC Grib Consumer",
       "type": "debugpy",
       "request": "launch",

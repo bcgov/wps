@@ -11,6 +11,7 @@ from wps_shared.run_type import RunType
 from wps_shared.schemas.sfms import SFMSDaily
 from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
+from wps_sfms.raster_graph import Target
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -43,8 +44,9 @@ def a_run(
     fuel_type_raster: MagicMock | None = None,
     seed_actual_date: date | None = None,
     hour: int = 20,
+    reset_from_stations: bool = False,
 ) -> SFMSRunContext:
-    """A run context for one target date, tracing into a real manifest.
+    """A run for one target date, tracing into a real manifest.
 
     It runs at 20:00 UTC unless given another ``hour``, and seeds from the previous day's actuals
     unless given another ``seed_actual_date``.
@@ -52,16 +54,20 @@ def a_run(
     addresser = addresser or MagicMock()
     # the manifest strips GDAL prefixes from the keys it records with the run's addresser
     addresser.s3_key.side_effect = SFMSNGRasterAddresser().s3_key
-    return SFMSRunContext.start(
+    target = Target(
         datetime_to_process_for(for_date).replace(hour=hour),
         run_type,
-        sfms_run_id,
-        RUN_DATETIME,
-        s3_client or MagicMock(),
-        addresser,
+        seed_actual_date=seed_actual_date or for_date - timedelta(days=1),
+        reset_from_stations=reset_from_stations,
+    )
+    return SFMSRunContext.start(
+        target=target,
+        sfms_run_id=sfms_run_id,
+        run_datetime=RUN_DATETIME,
+        s3_client=s3_client or MagicMock(),
+        raster_addresser=addresser,
         fuel_type_raster=fuel_type_raster
         or MagicMock(year=for_date.year, object_store_path="sfms/fuel/fuel.tif"),
-        seed_actual_date=seed_actual_date or for_date - timedelta(days=1),
         station_codes=(),
     )
 

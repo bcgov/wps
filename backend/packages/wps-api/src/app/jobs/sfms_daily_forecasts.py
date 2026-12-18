@@ -13,15 +13,9 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.danger_rating_step import interpolate_danger_rating
-from wps_sfms.fbp_step import calculate_primary_fbp
-from wps_sfms.ignition_probability_step import calculate_ignition_probability
-from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
+from wps_sfms.raster_graph import DAILY_GRAPH, Target
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
-from wps_sfms.weather_step import interpolate_weather
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -87,13 +81,14 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
-        first_day = DAILY_FWI_GRAPH.raster_keys_for(
-            datetimes_to_process[0],
-            RunType.FORECAST,
-            raster_addresser,
-            seed_run_type=RunType.ACTUAL,
+        first_day = Target(
+            datetimes_to_process[0], RunType.FORECAST, seed_actual_date=seed_actual_date
         )
-        missing_actual_seed_keys = await first_day.missing_seeds(s3_client)
+        missing_actual_seed_keys = [
+            seed
+            for planned in DAILY_GRAPH.walk(first_day, raster_addresser)
+            for seed in await planned.find_missing_seeds(s3_client)
+        ]
         if missing_actual_seed_keys:
             raise RuntimeError(
                 f"Missing actual seed rasters for {seed_actual_date}: "
@@ -137,37 +132,26 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     cadence=DAILY_CADENCE,
                 )
 
+            target = Target(
+                datetime_to_process, RunType.FORECAST, seed_actual_date=seed_actual_date
+            )
             ctx = SFMSRunContext.start(
-                datetime_to_process=datetime_to_process,
-                run_type=RunType.FORECAST,
+                target=target,
                 sfms_run_id=sfms_run_id,
                 run_datetime=saved_run_datetime,
                 s3_client=s3_client,
                 raster_addresser=raster_addresser,
                 fuel_type_raster=fuel_type_raster,
-                seed_actual_date=seed_actual_date,
                 station_codes=station_codes,
             )
-            try:
-                fmc_key = await calculate_fmc(ctx)
-                weather_keys = await interpolate_weather(ctx, sfms_forecasts)
-                await interpolate_danger_rating(ctx, sfms_forecasts)
-                fwi_keys = await DAILY_FWI_GRAPH.execute(ctx, weather_keys)
-                # the actual seeds were checked up front and each later date seeds from the one
-                # before it, so missing seeds here mean they changed mid-run
-                if fwi_keys is None:
-                    raise RuntimeError(
-                        f"Missing previous-day seeds for forecast {datetime_to_process.date()}"
-                    )
-                temporal_fuel_path = await resolve_temporal_fuel(ctx)
-                await calculate_primary_fbp(
-                    ctx, temporal_fuel_path, fmc_key, weather_keys, fwi_keys
+            result = await DAILY_GRAPH.execute(ctx, sfms_forecasts)
+            # the actual seeds were checked up front and each later date seeds from the one
+            # before it, so missing seeds here mean they changed mid-run. The run's manifest
+            # already records them as its failure.
+            if result.missing_seeds:
+                raise RuntimeError(
+                    f"Missing previous-day seeds for forecast {datetime_to_process.date()}"
                 )
-                await calculate_ignition_probability(ctx, temporal_fuel_path, fwi_keys)
-                await ctx.write_manifest()
-            except Exception as error:
-                await ctx.write_manifest(error, step="daily_forecasts")
-                raise
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())
 

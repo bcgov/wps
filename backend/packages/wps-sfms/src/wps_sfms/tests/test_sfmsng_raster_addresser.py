@@ -263,7 +263,7 @@ class TestGetFwiInputs:
         FWIParameter.DC: "sfms_ng/actual/2024/04/15/dc_20240415.tif",
     }
 
-    def test_reads_the_given_index_rasters_and_fwi_weather(self, addresser: SFMSNGRasterAddresser):
+    def test_reads_the_given_index_and_weather_rasters(self, addresser: SFMSNGRasterAddresser):
         result = addresser.get_fwi_inputs(
             TEST_DATETIME, FWIParameter.BUI, RunType.ACTUAL, self.WEATHER, self.INDEX_KEYS
         )
@@ -271,15 +271,8 @@ class TestGetFwiInputs:
         assert result.index_keys == {
             param: addresser.gdal_path(key) for param, key in self.INDEX_KEYS.items()
         }
-        # wind direction is interpolated but no FWI index reads it
         assert result.weather_keys == {
-            param: addresser.gdal_path(self.WEATHER[param])
-            for param in (
-                SFMSInterpolatedWeatherParameter.TEMP,
-                SFMSInterpolatedWeatherParameter.RH,
-                SFMSInterpolatedWeatherParameter.PRECIP,
-                SFMSInterpolatedWeatherParameter.WIND_SPEED,
-            )
+            param: addresser.gdal_path(key) for param, key in self.WEATHER.items()
         }
         assert result.output_key == "sfms_ng/actual/2024/04/15/bui_20240415.tif"
         assert result.run_type == RunType.ACTUAL

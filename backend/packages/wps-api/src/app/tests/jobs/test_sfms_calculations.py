@@ -36,8 +36,12 @@ def test_sfms_calc_job_cli_arg(monkeypatch, mocker: MockerFixture):
 
     sfms_calculations.main()
 
-    daily_fwi_calc_spy.assert_called_once_with(datetime.strptime(test_datetime, "%Y-%m-%d %H").replace(tzinfo=timezone.utc))
-    hffmc_calc_spy.assert_called_once_with(datetime.strptime(test_datetime, "%Y-%m-%d %H").replace(tzinfo=timezone.utc))
+    daily_fwi_calc_spy.assert_called_once_with(
+        datetime.strptime(test_datetime, "%Y-%m-%d %H").replace(tzinfo=timezone.utc)
+    )
+    hffmc_calc_spy.assert_called_once_with(
+        datetime.strptime(test_datetime, "%Y-%m-%d %H").replace(tzinfo=timezone.utc)
+    )
 
 
 @pytest.mark.anyio
