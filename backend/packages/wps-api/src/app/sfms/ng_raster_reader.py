@@ -69,7 +69,7 @@ async def sample_raster_value(
             value = dataset.extract_value_at_point(lat, lon)
     except RuntimeError as error:
         # GDAL raises RuntimeError for a raster it can't open or read
-        logger.error("Unreadable raster: %s", key, exc_info=True)
+        logger.exception("Unreadable raster: %s", key)
         raise HTTPException(status_code=502, detail="Unreadable raster") from error
     return value if value is not None and math.isfinite(value) else None
 
