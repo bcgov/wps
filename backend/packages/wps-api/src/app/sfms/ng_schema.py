@@ -52,9 +52,13 @@ HourlyParameter = HourlyFWIParameter | SFMSInterpolatedWeatherParameter
 
 class WeatherValues(BaseModel):
     temperature: float | None = Field(description="Temperature, °C")
-    relative_humidity: float | None = Field(description="Relative humidity, %")
+    relative_humidity: float | None = Field(
+        ge=0, le=100, description="Relative humidity, % from 0 to 100"
+    )
     wind_speed: float | None = Field(description="Wind speed, km/h")
-    wind_direction: float | None = Field(description="Direction the wind blows from, degrees")
+    wind_direction: float | None = Field(
+        ge=0, le=360, description="Direction the wind blows from, degrees from 0 to 360"
+    )
     precipitation: float | None = Field(description="Precipitation, mm")
 
 
@@ -88,7 +92,7 @@ class DailyFWIValuesResponse(DailyPointResponse):
     bui: float | None = Field(description="Buildup Index, unitless index")
     fwi: float | None = Field(description="Fire Weather Index, unitless index")
     danger_rating: float | None = Field(
-        description="Fire danger rating class, a whole number from 1 to 5"
+        ge=1, le=5, description="Fire danger rating class, a whole number from 1 to 5"
     )
     unavailable: list[DailyFWIParameter] = Field(
         description=_unavailable_description(DailyFWIParameter)
@@ -100,11 +104,13 @@ class DailyFBPValuesResponse(DailyPointResponse):
     ros: float | None = Field(description="Equilibrium head fire rate of spread, m/min")
     hfi: float | None = Field(description="Head fire intensity, kW/m")
     tfc: float | None = Field(description="Total fuel consumption, kg/m²")
-    cfb: float | None = Field(description="Crown fraction burned, a fraction from 0 to 1")
+    cfb: float | None = Field(
+        ge=0, le=1, description="Crown fraction burned, a fraction from 0 to 1"
+    )
     fire_area_30min: float | None = Field(description="Elliptical fire area after 30 minutes, ha")
     fmc: float | None = Field(description="Foliar moisture content, %")
     ignition_probability: float | None = Field(
-        description="Probability of sustained flaming ignition, % from 0 to 100"
+        ge=0, le=100, description="Probability of sustained flaming ignition, % from 0 to 100"
     )
     unavailable: list[DailyFBPParameter] = Field(
         description=_unavailable_description(DailyFBPParameter)
@@ -124,14 +130,14 @@ class HourlyPointResponse(BaseModel):
         description="Target raster hour in UTC",
         examples=["2026-10-13T20:00:00Z"],
     )
-    run_type: Literal[RunType.ACTUAL]
-    latitude: float
-    longitude: float
+    run_type: Literal[RunType.ACTUAL] = Field(description="Run type, always actual for hourly")
+    latitude: float = Field(description="Latitude supplied in the request")
+    longitude: float = Field(description="Longitude supplied in the request")
 
 
 class HourlyValueResponse(HourlyPointResponse):
-    parameter: str
-    value: float | None
+    parameter: str = Field(description="Sampled parameter")
+    value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
 class HourlyFWIValuesResponse(HourlyPointResponse):
@@ -146,6 +152,7 @@ class HourlyFWIValuesResponse(HourlyPointResponse):
 class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
     """Hourly weather samples with UTC hour and point metadata."""
 
+    precipitation: float | None = Field(description="1-hour precipitation accumulation, mm")
     unavailable: list[SFMSInterpolatedWeatherParameter] = Field(
         description=_unavailable_description(SFMSInterpolatedWeatherParameter)
     )

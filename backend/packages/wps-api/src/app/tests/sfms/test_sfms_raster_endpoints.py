@@ -1,6 +1,7 @@
 """exercise SFMS NG routing with real raster samples and a fake object store."""
 
 import json
+from dataclasses import dataclass
 from unittest.mock import AsyncMock, call
 
 import numpy as np
@@ -31,6 +32,12 @@ PARAMETERS = [
     (family, parameter) for family, parameters in FAMILIES.items() for parameter in parameters
 ]
 RUN_TYPES = (None, "forecast")
+# raster values inside the response's ge/le bounds; every other parameter stores 42
+BOUNDED_VALUES = {"cfb": 0.5, "danger_rating": 3.0}
+
+
+def stored_value(parameter):
+    return BOUNDED_VALUES.get(parameter, 42.0)
 
 
 def manifest_key(run_type="actual", hour="00"):
@@ -92,13 +99,25 @@ def raster_bytes(make_raster_bytes):
     return make_raster_bytes(42)
 
 
+@dataclass(frozen=True)
+class FakeStorage:
+    """A mocked S3 client that serves from ``objects``, keyed by object key."""
+
+    s3_client: S3Client
+    objects: dict[str, bytes]
+
+
 @pytest.fixture
-def storage(raster_bytes):
+def storage(raster_bytes, make_raster_bytes):
     objects = {}
     for run_type in ("actual", "forecast"):
         objects[manifest_key(run_type)] = manifest_bytes(run_type)
         for _, parameter in PARAMETERS:
-            objects[expected_key(parameter, run_type)] = raster_bytes
+            objects[expected_key(parameter, run_type)] = (
+                make_raster_bytes(BOUNDED_VALUES[parameter])
+                if parameter in BOUNDED_VALUES
+                else raster_bytes
+            )
 
     def read(key):
         if key not in objects:
@@ -130,28 +149,29 @@ def storage(raster_bytes):
     s3_client.stream = AsyncMock(side_effect=stream)
     s3_client.client = AsyncMock()
     s3_client.client.list_objects_v2.side_effect = list_objects
-    return s3_client, objects
+    return FakeStorage(s3_client, objects)
 
 
 @pytest.fixture
 def client(storage):
-    s3_client, _ = storage
     overrides = sfms_main.api.dependency_overrides
-    overrides[get_s3_client] = lambda: s3_client
+    overrides[get_s3_client] = lambda: storage.s3_client
     yield TestClient(sfms_main.app)
     overrides.pop(get_s3_client, None)
 
 
 @pytest.mark.parametrize("family,parameter", PARAMETERS)
 @pytest.mark.parametrize("run_type", RUN_TYPES)
-def test_downloads_each_parameter(client, storage, raster_bytes, family, parameter, run_type):
+def test_downloads_each_parameter(client, storage, family, parameter, run_type):
     params = {} if run_type is None else {"run_type": run_type}
     response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/{parameter}", params=params)
 
     assert response.status_code == 200
-    assert response.content == raster_bytes
+    assert response.content == storage.objects[expected_key(parameter, run_type or "actual")]
     assert response.headers["content-type"] == "image/tiff"
-    storage[0].stream.assert_awaited_once_with(expected_key(parameter, run_type or "actual"), None)
+    storage.s3_client.stream.assert_awaited_once_with(
+        expected_key(parameter, run_type or "actual"), None
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,15 +193,20 @@ def test_samples_value_from_each_family(client, storage, family, parameter, run_
         "longitude": COORDINATES["lon"],
         "value": 42.0,
     }
-    assert storage[0].read_object.await_args == call(expected_key(parameter, run_type or "actual"))
+    assert storage.s3_client.read_object.await_args == call(
+        expected_key(parameter, run_type or "actual")
+    )
 
 
 @pytest.mark.parametrize("family", FAMILIES)
 @pytest.mark.parametrize("run_type", RUN_TYPES)
 def test_samples_family(client, storage, make_raster_bytes, family, run_type):
-    values = {parameter: float(index) for index, parameter in enumerate(FAMILIES[family], start=1)}
+    values = {
+        parameter: BOUNDED_VALUES.get(parameter, float(index))
+        for index, parameter in enumerate(FAMILIES[family], start=1)
+    }
     for parameter, value in values.items():
-        storage[1][expected_key(parameter, run_type or "actual")] = make_raster_bytes(value)
+        storage.objects[expected_key(parameter, run_type or "actual")] = make_raster_bytes(value)
 
     params = {**COORDINATES}
     if run_type:
@@ -197,7 +222,7 @@ def test_samples_family(client, storage, make_raster_bytes, family, run_type):
         **values,
         "unavailable": [],
     }
-    storage[0].read_object.assert_has_awaits(
+    storage.s3_client.read_object.assert_has_awaits(
         [call(expected_key(parameter, run_type or "actual")) for parameter in FAMILIES[family]],
         any_order=True,
     )
@@ -217,7 +242,7 @@ def test_range_download(client, storage, raster_bytes, family, parameter):
     assert response.headers["content-disposition"].endswith(
         expected_key(parameter).rsplit("/", 1)[1]
     )
-    storage[0].stream.assert_awaited_once_with(expected_key(parameter), "bytes=0-3")
+    storage.s3_client.stream.assert_awaited_once_with(expected_key(parameter), "bytes=0-3")
 
 
 @pytest.mark.parametrize("path", ["ffmc/value", "values"])
@@ -245,7 +270,7 @@ def test_samples_null_outside_extent_on_nodata_or_nonfinite(client, path, lat, l
     ],
 )
 def test_object_store_errors(client, storage, path, code, status):
-    method = storage[0].stream if path == "ffmc" else storage[0].read_object
+    method = storage.s3_client.stream if path == "ffmc" else storage.s3_client.read_object
     method.side_effect = s3_error(code)
     response = client.get(f"{BASE_URL}/fwi/{FOR_DATE}/{path}", params=COORDINATES)
     assert response.status_code == status
@@ -254,7 +279,7 @@ def test_object_store_errors(client, storage, path, code, status):
 @pytest.mark.parametrize("family", FAMILIES)
 def test_family_returns_null_for_a_missing_raster(client, storage, family):
     missing = FAMILIES[family][-1]
-    del storage[1][expected_key(missing)]
+    del storage.objects[expected_key(missing)]
     response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/values", params=COORDINATES)
     assert response.status_code == 200
     data = response.json()
@@ -266,7 +291,7 @@ def test_family_returns_null_for_a_missing_raster(client, storage, family):
 @pytest.mark.parametrize("family", FAMILIES)
 def test_family_returns_404_when_no_raster_was_produced(client, storage, family):
     for parameter in FAMILIES[family]:
-        del storage[1][expected_key(parameter)]
+        del storage.objects[expected_key(parameter)]
     response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/values", params=COORDINATES)
     assert response.status_code == 404
     assert response.json()["detail"] == "No raster in this family was produced for the date"
@@ -276,7 +301,7 @@ def test_family_returns_404_when_no_raster_was_produced(client, storage, family)
 def test_family_returns_200_when_one_raster_was_produced(client, storage, family):
     produced, *missing = FAMILIES[family]
     for parameter in missing:
-        del storage[1][expected_key(parameter)]
+        del storage.objects[expected_key(parameter)]
     response = client.get(f"{BASE_URL}/{family}/{FOR_DATE}/values", params=COORDINATES)
     assert response.status_code == 200
     data = response.json()
@@ -303,20 +328,19 @@ def test_family_returns_200_when_one_raster_was_produced(client, storage, family
 )
 def test_rejects_invalid_requests(client, storage, path, params):
     assert client.get(f"{BASE_URL}/{path}", params=params).status_code == 422
-    storage[0].read_object.assert_not_awaited()
-    storage[0].stream.assert_not_awaited()
+    storage.s3_client.read_object.assert_not_awaited()
+    storage.s3_client.stream.assert_not_awaited()
 
 
 @pytest.mark.parametrize("run_type", ["actual", "forecast"])
 def test_grass_curing_selects_newest_success_across_listing_pages(client, storage, run_type):
-    s3_client, objects = storage
     oldest = manifest_key(run_type)
     newest_success = manifest_key(run_type, "01")
     newest_failure = manifest_key(run_type, "02")
-    objects[oldest] = manifest_bytes(run_type, grass_curing="missing")
-    objects[newest_success] = manifest_bytes(run_type)
-    objects[newest_failure] = manifest_bytes(run_type, status="failed")
-    listing = s3_client.client.list_objects_v2
+    storage.objects[oldest] = manifest_bytes(run_type, grass_curing="missing")
+    storage.objects[newest_success] = manifest_bytes(run_type)
+    storage.objects[newest_failure] = manifest_bytes(run_type, status="failed")
+    listing = storage.s3_client.client.list_objects_v2
     listing.side_effect = [
         {"Contents": [{"Key": oldest}], "IsTruncated": True, "NextContinuationToken": "next"},
         {"Contents": [{"Key": newest_success}, {"Key": newest_failure}], "IsTruncated": False},
@@ -328,7 +352,7 @@ def test_grass_curing_selects_newest_success_across_listing_pages(client, storag
     )
     assert response.status_code == 200
     assert response.json()["value"] == 42
-    s3_client.read_object.assert_has_awaits(
+    storage.s3_client.read_object.assert_has_awaits(
         [call(newest_failure), call(newest_success), call(archive_key(run_type))]
     )
     prefix = f"sfms_ng/runs/{run_type}/2026/10/13/target-{FOR_DATE}_run-"
@@ -343,17 +367,16 @@ def test_grass_curing_selects_newest_success_across_listing_pages(client, storag
 @pytest.mark.parametrize("missing", ["manifest", "successful_run", "reference", "archive"])
 @pytest.mark.parametrize("path", ["grass_curing/value", "values"])
 def test_grass_curing_without_archived_run_input(client, storage, raster_bytes, missing, path):
-    _, objects = storage
     # the current raster must not substitute for a missing archived run input
-    objects["sfms_ng/static/percent_grass_curing.tif"] = raster_bytes
+    storage.objects["sfms_ng/static/percent_grass_curing.tif"] = raster_bytes
     if missing == "manifest":
-        del objects[manifest_key()]
+        del storage.objects[manifest_key()]
     elif missing == "successful_run":
-        objects[manifest_key()] = manifest_bytes(status="failed")
+        storage.objects[manifest_key()] = manifest_bytes(status="failed")
     elif missing == "reference":
-        objects[manifest_key(hour="01")] = manifest_bytes(grass_curing="missing")
+        storage.objects[manifest_key(hour="01")] = manifest_bytes(grass_curing="missing")
     else:
-        del objects[archive_key()]
+        del storage.objects[archive_key()]
 
     response = client.get(f"{BASE_URL}/weather/{FOR_DATE}/{path}", params=COORDINATES)
     assert response.status_code == (200 if path == "values" else 404)
@@ -364,7 +387,7 @@ def test_grass_curing_without_archived_run_input(client, storage, raster_bytes, 
 
 
 def test_forecast_grass_curing_does_not_fall_back_to_actual(client, storage):
-    del storage[1][manifest_key("forecast")]
+    del storage.objects[manifest_key("forecast")]
     response = client.get(
         f"{BASE_URL}/weather/{FOR_DATE}/grass_curing/value",
         params={**COORDINATES, "run_type": "forecast"},
@@ -380,13 +403,12 @@ def test_forecast_grass_curing_does_not_fall_back_to_actual(client, storage):
 def test_grass_curing_returns_502_for_object_store_or_manifest_errors(
     client, storage, failure, path
 ):
-    s3_client, objects = storage
     if failure == "listing":
-        s3_client.client.list_objects_v2.side_effect = s3_error("InternalError")
+        storage.s3_client.client.list_objects_v2.side_effect = s3_error("InternalError")
     elif failure == "reading":
-        s3_client.read_object.side_effect = s3_error("InternalError")
+        storage.s3_client.read_object.side_effect = s3_error("InternalError")
     elif failure == "invalid_json":
-        objects[manifest_key()] = b"not json"
+        storage.objects[manifest_key()] = b"not json"
     else:
         body = json.loads(manifest_bytes())
         if failure == "schema":
@@ -395,7 +417,7 @@ def test_grass_curing_returns_502_for_object_store_or_manifest_errors(
             body["for_date"] = "2026-10-12"
         else:
             body["run_type"] = "forecast"
-        objects[manifest_key()] = json.dumps(body).encode()
+        storage.objects[manifest_key()] = json.dumps(body).encode()
 
     response = client.get(f"{BASE_URL}/weather/{FOR_DATE}/{path}", params=COORDINATES)
     assert response.status_code == 502
@@ -428,7 +450,7 @@ def hourly_key(parameter, hour=20):
 def hourly_storage(storage, raster_bytes):
     for hour in (0, 20, 23):
         for _, parameter in HOURLY_PARAMETERS:
-            storage[1][hourly_key(parameter, hour)] = raster_bytes
+            storage.objects[hourly_key(parameter, hour)] = raster_bytes
     return storage
 
 
@@ -439,7 +461,7 @@ def test_hourly_downloads(client, hourly_storage, raster_bytes, family, paramete
     assert response.status_code == 200
     assert response.content == raster_bytes
     assert response.headers["content-type"] == "image/tiff"
-    hourly_storage[0].stream.assert_awaited_once_with(hourly_key(parameter, hour), None)
+    hourly_storage.s3_client.stream.assert_awaited_once_with(hourly_key(parameter, hour), None)
 
 
 @pytest.mark.parametrize("family,parameter", HOURLY_PARAMETERS)
@@ -461,7 +483,7 @@ def test_hourly_samples(client, hourly_storage, family, parameter, run_type, hou
         "longitude": COORDINATES["lon"],
         "value": 42.0,
     }
-    hourly_storage[0].read_object.assert_awaited_once_with(hourly_key(parameter, hour))
+    hourly_storage.s3_client.read_object.assert_awaited_once_with(hourly_key(parameter, hour))
 
 
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
@@ -469,7 +491,7 @@ def test_hourly_samples(client, hourly_storage, family, parameter, run_type, hou
 def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family, hour):
     values = {p: float(i) for i, p in enumerate(HOURLY_FAMILIES[family], start=1)}
     for parameter, value in values.items():
-        hourly_storage[1][hourly_key(parameter, hour)] = make_raster_bytes(value)
+        hourly_storage.objects[hourly_key(parameter, hour)] = make_raster_bytes(value)
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
     assert response.json() == {
@@ -480,7 +502,7 @@ def test_hourly_family_values(client, hourly_storage, make_raster_bytes, family,
         **values,
         "unavailable": [],
     }
-    hourly_storage[0].read_object.assert_has_awaits(
+    hourly_storage.s3_client.read_object.assert_has_awaits(
         [call(hourly_key(p, hour)) for p in HOURLY_FAMILIES[family]], any_order=True
     )
 
@@ -493,7 +515,7 @@ def test_hourly_range(client, hourly_storage, raster_bytes, family, parameter):
     assert response.status_code == 206
     assert response.content == raster_bytes[:4]
     assert response.headers["content-range"] == f"bytes 0-3/{len(raster_bytes)}"
-    hourly_storage[0].stream.assert_awaited_once_with(hourly_key(parameter), "bytes=0-3")
+    hourly_storage.s3_client.stream.assert_awaited_once_with(hourly_key(parameter), "bytes=0-3")
 
 
 @pytest.mark.parametrize("path", ["ffmc/value", "values"])
@@ -522,7 +544,9 @@ def test_hourly_null_samples(client, hourly_storage, path, lat, lon):
     ],
 )
 def test_hourly_store_errors(client, hourly_storage, path, code, status):
-    method = hourly_storage[0].stream if path == "ffmc" else hourly_storage[0].read_object
+    method = (
+        hourly_storage.s3_client.stream if path == "ffmc" else hourly_storage.s3_client.read_object
+    )
     method.side_effect = s3_error(code)
     response = client.get(f"{HOURLY_URL}/fwi/{FOR_DATE}/20/{path}", params=COORDINATES)
     assert response.status_code == status
@@ -532,7 +556,7 @@ def test_hourly_store_errors(client, hourly_storage, path, code, status):
 @pytest.mark.parametrize("hour", [0, 20, 23])
 def test_hourly_missing_family_raster(client, hourly_storage, family, hour):
     missing = HOURLY_FAMILIES[family][-1]
-    del hourly_storage[1][hourly_key(missing, hour)]
+    del hourly_storage.objects[hourly_key(missing, hour)]
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 200
     assert response.json()["datetime"] == f"{FOR_DATE}T{hour:02d}:00:00Z"
@@ -545,7 +569,7 @@ def test_hourly_missing_family_raster(client, hourly_storage, family, hour):
 
 def test_hourly_weather_without_fwi(client, hourly_storage):
     for parameter in HOURLY_FAMILIES["fwi"]:
-        del hourly_storage[1][hourly_key(parameter)]
+        del hourly_storage.objects[hourly_key(parameter)]
     assert (
         client.get(f"{HOURLY_URL}/weather/{FOR_DATE}/20/values", params=COORDINATES).status_code
         == 200
@@ -576,8 +600,8 @@ def test_hourly_weather_without_fwi(client, hourly_storage):
 )
 def test_hourly_invalid_requests(client, storage, path, params):
     assert client.get(f"{HOURLY_URL}/{path}", params=params).status_code == 422
-    storage[0].read_object.assert_not_awaited()
-    storage[0].stream.assert_not_awaited()
+    storage.s3_client.read_object.assert_not_awaited()
+    storage.s3_client.stream.assert_not_awaited()
 
 
 def test_hourly_openapi_and_main_api():
@@ -618,14 +642,14 @@ def test_hourly_run_type_validation(client, hourly_storage, family, suffix, run_
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/20{path}", params=params)
     assert response.status_code == status
     if status == 422:
-        hourly_storage[0].read_object.assert_not_awaited()
-        hourly_storage[0].stream.assert_not_awaited()
+        hourly_storage.s3_client.read_object.assert_not_awaited()
+        hourly_storage.s3_client.stream.assert_not_awaited()
 
 
 @pytest.mark.parametrize("family", FAMILIES)
 @pytest.mark.parametrize("run_type", ["actual", "forecast"])
 def test_daily_family_all_missing(client, storage, family, run_type):
-    storage[1].clear()
+    storage.objects.clear()
     response = client.get(
         f"{BASE_URL}/{family}/{FOR_DATE}/values", params={**COORDINATES, "run_type": run_type}
     )
@@ -636,7 +660,7 @@ def test_daily_family_all_missing(client, storage, family, run_type):
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
 @pytest.mark.parametrize("hour", [0, 20, 23])
 def test_hourly_family_all_missing(client, hourly_storage, family, hour):
-    hourly_storage[1].clear()
+    hourly_storage.objects.clear()
     response = client.get(f"{HOURLY_URL}/{family}/{FOR_DATE}/{hour}/values", params=COORDINATES)
     assert response.status_code == 404
     assert response.json()["detail"] == "No raster in this family was produced for the hour"
@@ -656,8 +680,8 @@ def test_family_distinguishes_missing_rasters_from_nodata(
     key = expected_key if cadence == "daily" else hourly_key
     missing = parameters[0]
     nodata = parameters[1]
-    del hourly_storage[1][key(missing)]
-    hourly_storage[1][key(nodata)] = make_raster_bytes(-9999)
+    del hourly_storage.objects[key(missing)]
+    hourly_storage.objects[key(nodata)] = make_raster_bytes(-9999)
     path = (
         f"{BASE_URL}/{family}/{FOR_DATE}"
         if cadence == "daily"
@@ -668,7 +692,7 @@ def test_family_distinguishes_missing_rasters_from_nodata(
     assert response.json()["unavailable"] == [missing]
     assert response.json()[missing] is None
     assert response.json()[nodata] is None
-    assert response.json()[parameters[-1]] == 42.0
+    assert response.json()[parameters[-1]] == stored_value(parameters[-1])
 
 
 @pytest.mark.parametrize("family", HOURLY_FAMILIES)
@@ -729,8 +753,8 @@ def test_family_with_only_one_nodata_raster_returns_200(
     key = expected_key if cadence == "daily" else hourly_key
     produced, *missing = parameters
     for parameter in missing:
-        del hourly_storage[1][key(parameter)]
-    hourly_storage[1][key(produced)] = make_raster_bytes(-9999)
+        del hourly_storage.objects[key(parameter)]
+    hourly_storage.objects[key(produced)] = make_raster_bytes(-9999)
     path = (
         f"{BASE_URL}/{family}/{FOR_DATE}"
         if cadence == "daily"
@@ -745,7 +769,7 @@ def test_family_with_only_one_nodata_raster_returns_200(
 @pytest.mark.parametrize("cadence", ["daily", "hourly"])
 def test_family_storage_failure_is_not_treated_as_missing(client, hourly_storage, cadence):
     key = expected_key if cadence == "daily" else hourly_key
-    read = hourly_storage[0].read_object.side_effect
+    read = hourly_storage.s3_client.read_object.side_effect
 
     def read_with_failure(raster_key):
         if raster_key == key("ffmc"):
@@ -754,7 +778,7 @@ def test_family_storage_failure_is_not_treated_as_missing(client, hourly_storage
             raise s3_error("InternalError")
         return read(raster_key)
 
-    hourly_storage[0].read_object.side_effect = read_with_failure
+    hourly_storage.s3_client.read_object.side_effect = read_with_failure
     path = f"{BASE_URL}/fwi/{FOR_DATE}" if cadence == "daily" else f"{HOURLY_URL}/fwi/{FOR_DATE}/20"
     response = client.get(f"{path}/values", params=COORDINATES)
     assert response.status_code == 502
@@ -766,7 +790,7 @@ def test_family_storage_failure_is_not_treated_as_missing(client, hourly_storage
 def test_unreadable_raster_returns_502(client, hourly_storage, raster_bytes, cadence, path, raster):
     bodies = {"empty": b"", "truncated": raster_bytes[:100], "not a raster": b"not a raster"}
     key = hourly_key("ffmc") if cadence == "hourly" else expected_key("ffmc")
-    hourly_storage[1][key] = bodies[raster]
+    hourly_storage.objects[key] = bodies[raster]
     base = (
         f"{HOURLY_URL}/fwi/{FOR_DATE}/20" if cadence == "hourly" else f"{BASE_URL}/fwi/{FOR_DATE}"
     )
