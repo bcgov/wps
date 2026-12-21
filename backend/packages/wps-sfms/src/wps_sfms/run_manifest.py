@@ -27,7 +27,6 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.rasters import RasterKeys
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 logger = logging.getLogger(__name__)
@@ -180,8 +179,8 @@ class SFMSRunManifest(BaseModel):
         self.input.fmc_raster = fmc_key
         self.reused.fmc_raster = fmc_key
 
-    def record_seed_rasters(self, seed_keys: RasterKeys) -> None:
-        """Record the seed rasters the run read: previous step and latest daily inputs."""
+    def record_seed_rasters(self, seed_keys: Mapping[FWIParameter, str]) -> None:
+        """Record the seed rasters the run read: previous step and latest daily indices."""
         self.input.seed_rasters.update(
             {param.value: self._object_store_key(key) for param, key in seed_keys.items()}
         )
@@ -218,8 +217,7 @@ class SFMSRunManifest(BaseModel):
         """
         The object store key this manifest is written to.
 
-        :param cadence: The cadence of the graph that ran it, whose manifests are kept in their own
-            folder
+        :param cadence: The cadence of the run, whose manifests are kept in their own folder
         """
         return self._raster_addresser.get_run_manifest_key(
             self.run_type, self.for_date, self.run_datetime, cadence
@@ -230,7 +228,7 @@ class SFMSRunManifest(BaseModel):
         Upload this terminal manifest to the object store.
 
         :param s3_client: Client it's uploaded with
-        :param cadence: The cadence of the graph that ran it, which sets its folder
+        :param cadence: The cadence of the run, which sets its folder
         """
         key = self.key(cadence)
         was_running = self.status == "running"

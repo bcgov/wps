@@ -1,4 +1,4 @@
-"""Tests for the temporal fuel node."""
+"""Tests for the temporal fuel step."""
 
 import hashlib
 from contextlib import asynccontextmanager
@@ -12,10 +12,8 @@ from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.db.models.temporal_fuel_raster import TemporalFuelRaster
 
-from wps_sfms.raster_graph.node import Produced
-from wps_sfms.raster_graph.nodes.temporal_fuel import resolve_temporal_fuel
-from wps_sfms.rasters import DerivedRaster
 from wps_sfms.run_context import SFMSRunContext
+from wps_sfms.steps.temporal_fuel import resolve_temporal_fuel
 from wps_sfms.tests.run_test_utils import (
     a_run,
 )
@@ -51,16 +49,14 @@ def open_julian_dataset(raster_bytes: bytes) -> MagicMock:
 
 @pytest.fixture
 def temporal_fuel_deps(mocker: MockerFixture, tracked_jobs):
-    """Dependencies for the temporal fuel node, with every Julian raster present."""
+    """Dependencies for the temporal fuel step, with every Julian raster present."""
     session = MagicMock()
 
     @asynccontextmanager
     async def _write_scope():
         yield session
 
-    mocker.patch(
-        "wps_sfms.raster_graph.nodes.temporal_fuel.get_async_write_session_scope", _write_scope
-    )
+    mocker.patch("wps_sfms.steps.temporal_fuel.get_async_write_session_scope", _write_scope)
 
     addresser = MagicMock()
     addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
@@ -86,11 +82,11 @@ def temporal_fuel_deps(mocker: MockerFixture, tracked_jobs):
         s3_client=s3_client,
         fuel_type_raster=MagicMock(id=7, object_store_path="sfms/static/fuel/fbp2026_v1.tif"),
         lock=mocker.patch(
-            "wps_sfms.raster_graph.nodes.temporal_fuel.lock_temporal_fuel_raster_date",
+            "wps_sfms.steps.temporal_fuel.lock_temporal_fuel_raster_date",
             new_callable=AsyncMock,
         ),
         publish=mocker.patch(
-            "wps_sfms.raster_graph.nodes.temporal_fuel.publish_temporal_fuel_raster",
+            "wps_sfms.steps.temporal_fuel.publish_temporal_fuel_raster",
             new_callable=AsyncMock,
             return_value="temporal-hash",
         ),
@@ -100,13 +96,13 @@ def temporal_fuel_deps(mocker: MockerFixture, tracked_jobs):
 def patch_db(mocker: MockerFixture, existing=None, latest_version: int = 0) -> AsyncMock:
     """Patch the temporal fuel queries; return the mocked reuse lookup."""
     mocker.patch(
-        "wps_sfms.raster_graph.nodes.temporal_fuel.get_latest_temporal_fuel_raster_version",
+        "wps_sfms.steps.temporal_fuel.get_latest_temporal_fuel_raster_version",
         new_callable=AsyncMock,
         return_value=latest_version,
     )
     # autospec so the reuse query's hash kwargs must match the real function's parameters
     return mocker.patch(
-        "wps_sfms.raster_graph.nodes.temporal_fuel.get_matching_temporal_fuel_raster",
+        "wps_sfms.steps.temporal_fuel.get_matching_temporal_fuel_raster",
         autospec=True,
         return_value=existing,
     )
@@ -121,7 +117,7 @@ def stored_raster(version: int) -> MagicMock:
 
 
 def target_date_run(deps) -> SFMSRunContext:
-    """A run of the temporal fuel node's target date, over the fixture's dependencies."""
+    """A run of the temporal fuel step's target date, over the fixture's dependencies."""
     return a_run(
         TARGET_DATE,
         addresser=deps.addresser,
@@ -130,8 +126,8 @@ def target_date_run(deps) -> SFMSRunContext:
     )
 
 
-async def resolve(deps) -> tuple[Produced, SFMSRunContext]:
-    """Resolve the temporal fuel for the target date; return its grid and the run."""
+async def resolve(deps) -> tuple[str, SFMSRunContext]:
+    """Resolve the temporal fuel for the target date; return its grid's key and the run."""
     run = target_date_run(deps)
     return await resolve_temporal_fuel(run), run
 
@@ -149,11 +145,12 @@ async def test_temporal_fuel_reuses_matching_raster(mocker: MockerFixture, tempo
 
     fuel, run = await resolve(deps)
 
-    assert fuel == Produced(reused={DerivedRaster.TEMPORAL_FUEL: "temporal/2.tif"})
+    assert fuel == "temporal/2.tif"
     assert deps.tracked_jobs == [SFMSRunLogJobName.TEMPORAL_FUEL]
     # Julian inputs are traced by archive key, so they survive the live Julian keys being
-    # replaced. The raster graph traces the reused grid itself.
-    assert run.manifest.input.fuel_raster.temporal is None
+    # replaced.
+    assert run.manifest.reused.fuel_raster == "temporal/2.tif"
+    assert run.manifest.output.fuel_raster is None
     assert run.manifest.input.julian_rasters == julian_archive_keys()
     deps.lock.assert_awaited_once_with(deps.session, TARGET_DATE)
     get_existing.assert_awaited_once_with(deps.session, TARGET_DATE, 7, **JULIAN_HASHES)
@@ -186,7 +183,8 @@ async def test_temporal_fuel_records_next_version(mocker: MockerFixture, tempora
 
     fuel, run = await resolve(deps)
 
-    assert fuel == Produced(written={DerivedRaster.TEMPORAL_FUEL: "temporal/3.tif"})
+    assert fuel == "temporal/3.tif"
+    assert run.manifest.output.fuel_raster == "temporal/3.tif"
     assert run.manifest.input.julian_rasters == julian_archive_keys()
     publish_args = deps.publish.await_args.kwargs
     assert publish_args["base_fuel_key"] == "/vsis3/some bucket/sfms/static/fuel/fbp2026_v1.tif"
@@ -232,7 +230,7 @@ async def test_temporal_fuel_rebuilds_unverified_raster(
     fuel, _ = await resolve(deps)
 
     # a matching row existed, but its grid couldn't be trusted, so this run built the next version
-    assert fuel == Produced(written={DerivedRaster.TEMPORAL_FUEL: "temporal/3.tif"})
+    assert fuel == "temporal/3.tif"
     deps.publish.assert_awaited_once()
     assert deps.session.add.call_args.args[0].version == 3
 

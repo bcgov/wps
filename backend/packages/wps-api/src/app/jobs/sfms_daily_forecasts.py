@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.raster_graph import DAILY_GRAPH, Target
+from wps_sfms.daily import DailySeeds, require_seeds, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -81,17 +81,12 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
-        # the first date seeds from actuals, so it's planned before anything is written, and a
-        # missing actual fails the batch. Each later date seeds from the date before it.
-        first_day = Target(
-            datetimes_to_process[0], RunType.FORECAST, seed_actual_date=seed_actual_date
+        # the first date seeds from the latest actuals, so a missing one fails the batch before
+        # anything is written. Each later date seeds from the forecasts the date before it wrote.
+        seeds = DailySeeds.written_on(
+            raster_addresser, DAILY_CADENCE.step_for(seed_actual_date), RunType.ACTUAL
         )
-        first_day_plan = await DAILY_GRAPH.plan(first_day, raster_addresser, s3_client)
-        if first_day_plan.missing_seeds:
-            raise RuntimeError(
-                f"Missing actual seed rasters for {seed_actual_date}: "
-                f"{', '.join(first_day_plan.missing_seeds)}"
-            )
+        await require_seeds(s3_client, seeds)
 
         async with get_async_read_session_scope() as read_session:
             # all the forecasts will use the same fuel raster (only 1 year needed)
@@ -117,9 +112,6 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
         # each date runs in turn and later dates seed from earlier ones, so the batch stops at the
         # first date that fails
         for datetime_to_process, sfms_forecasts in station_forecasts_by_datetime.items():
-            target = Target(
-                datetime_to_process, RunType.FORECAST, seed_actual_date=seed_actual_date
-            )
             station_codes = [forecast.code for forecast in sfms_forecasts]
             saved_run_datetime = get_utc_now()
             # committed before any job runs, so every run log row and manifest can be joined to it
@@ -133,8 +125,10 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     cadence=DAILY_CADENCE,
                 )
 
-            ctx = SFMSRunContext.start(
-                target=target,
+            run_context = SFMSRunContext.start(
+                target_datetime=datetime_to_process,
+                run_type=RunType.FORECAST,
+                cadence=DAILY_CADENCE,
                 sfms_run_id=sfms_run_id,
                 run_datetime=saved_run_datetime,
                 s3_client=s3_client,
@@ -142,19 +136,8 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 fuel_type_raster=fuel_type_raster,
                 station_codes=station_codes,
             )
-            plan = (
-                first_day_plan
-                if target == first_day
-                else await DAILY_GRAPH.plan(target, raster_addresser, s3_client)
-            )
-            await DAILY_GRAPH.execute(ctx, plan, sfms_forecasts)
-            # a later date's seeds are the forecasts the date before it just wrote, so missing
-            # seeds mean they changed mid-run. The run's manifest records them as its failure.
-            if plan.missing_seeds:
-                raise RuntimeError(
-                    f"Missing previous-day seeds for forecast {datetime_to_process.date()}: "
-                    f"{', '.join(plan.missing_seeds)}"
-                )
+            day = await run_daily(run_context, sfms_forecasts, seeds=seeds)
+            seeds = day.seeds_for_the_next_day()
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())
 

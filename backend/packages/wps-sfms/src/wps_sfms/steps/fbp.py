@@ -1,59 +1,40 @@
-"""The primary FBP node: same-day fire behaviour on the date's temporal fuel."""
+"""The primary FBP step: same-day fire behaviour on the date's temporal fuel."""
 
 import logging
-from collections.abc import Sequence
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
-from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import (
     PRIMARY_FBP_PARAMETERS,
     FBPParameter,
-    FWIParameter,
     GDALPath,
     S3Key,
-    SFMSInterpolatedWeatherParameter,
 )
 from wps_shared.utils.s3_client import S3Client
 
 from wps_sfms.grass_curing_raster import archive_grass_curing_raster
 from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProcessor
-from wps_sfms.raster_graph.node import Node, Produced
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
-from wps_sfms.rasters import DerivedRaster, RasterKeys, RasterPaths
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
+from wps_sfms.steps.weather import Weather
 
 logger = logging.getLogger(__name__)
 
 
-class PrimaryFBP(Node):
-    """Primary fire behaviour on the date's temporal fuel."""
-
-    name = "primary_fbp"
-    writes = PRIMARY_FBP_PARAMETERS
-    job_names = (SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,)
-
-    async def produce(
-        self,
-        run_context: SFMSRunContext,
-        reads: RasterPaths,
-        writes: RasterKeys,
-        station_weather: Sequence[SFMSStationWeather],
-    ) -> Produced:
-        return Produced(written=await calculate_primary_fbp(run_context, reads, writes))
-
-
 async def calculate_primary_fbp(
-    run_context: SFMSRunContext, reads: RasterPaths, writes: RasterKeys
+    run_context: SFMSRunContext,
+    temporal_fuel: S3Key,
+    fmc: S3Key,
+    ffmc: S3Key,
+    bui: S3Key,
+    weather: Weather,
 ) -> dict[FBPParameter, S3Key]:
     """
-    Calculate the same-day primary FBP products on the date's temporal fuel raster.
+    Calculate the same-day primary FBP products on the date's temporal fuel, from its FMC, FFMC,
+    BUI and wind, and the static slope, aspect, percent-conifer and grass curing rasters.
 
-    :param run_context: The run's run_context
-    :param reads: The temporal fuel, FMC, FFMC, BUI and wind rasters it reads
-    :param writes: The key of each FBP raster it writes
-    :return: Key of each FBP raster
+    :return: Key of each primary FBP raster
     """
     addresser = run_context.raster_addresser
     slope_key = addresser.get_slope_key()
@@ -68,25 +49,32 @@ async def calculate_primary_fbp(
         grass_curing_key = await archive_grass_curing_raster(run_context.s3_client, addresser)
         run_context.manifest.record_static_rasters({"grass_curing": grass_curing_key})
         inputs = PrimaryFireBehaviourInputs(
-            fuel_key=reads[DerivedRaster.TEMPORAL_FUEL],
-            ffmc_key=reads[FWIParameter.FFMC],
-            bui_key=reads[FWIParameter.BUI],
-            wind_speed_key=reads[SFMSInterpolatedWeatherParameter.WIND_SPEED],
-            wind_direction_key=reads[SFMSInterpolatedWeatherParameter.WIND_DIRECTION],
+            fuel_key=addresser.gdal_path(temporal_fuel),
+            ffmc_key=addresser.gdal_path(ffmc),
+            bui_key=addresser.gdal_path(bui),
+            wind_speed_key=addresser.gdal_path(weather.wind_speed),
+            wind_direction_key=addresser.gdal_path(weather.wind_direction),
             slope_key=addresser.gdal_path(slope_key),
             aspect_key=addresser.gdal_path(aspect_key),
             percent_conifer_key=percent_conifer_path,
             grass_curing_key=addresser.gdal_path(grass_curing_key),
-            fmc_key=reads[DerivedRaster.FMC],
-            output_keys={parameter: writes[parameter] for parameter in PRIMARY_FBP_PARAMETERS},
-            run_type=run_context.target.run_type,
+            fmc_key=addresser.gdal_path(fmc),
+            output_keys={
+                parameter: addresser.get_fbp_key(
+                    run_context.target_datetime, parameter, run_context.run_type
+                )
+                for parameter in PRIMARY_FBP_PARAMETERS
+            },
+            run_type=run_context.run_type,
         )
-        await PrimaryFireBehaviourProcessor(run_context.target.target_datetime).process(
+        await PrimaryFireBehaviourProcessor(run_context.target_datetime).process(
             run_context.s3_client, multi_wps_dataset_context, inputs
         )
         return inputs
 
     inputs = await run_context.track(SFMSRunLogJobName.PRIMARY_FBP_CALCULATION, _calculate)
+    for parameter, key in inputs.output_keys.items():
+        run_context.manifest.record_raster_output(parameter, key)
     return dict(inputs.output_keys)
 
 

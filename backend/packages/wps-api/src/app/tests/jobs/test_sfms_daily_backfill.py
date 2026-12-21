@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 import pytest
 from pytest_mock import MockerFixture
 
+from wps_sfms.daily import MissingSeedsError
+
 from app.jobs.sfms_daily_backfill import (
     actual_target_datetime,
     build_arg_parser,
@@ -69,7 +71,7 @@ async def test_run_sfms_daily_backfill_resets_fwi_on_the_start_date_only(
     mocker: MockerFixture, reset_fwi: bool
 ):
     mock_actuals = mocker.patch(
-        f"{MODULE_PATH}.run_sfms_daily_actuals", new_callable=AsyncMock, return_value=True
+        f"{MODULE_PATH}.run_sfms_daily_actuals", new_callable=AsyncMock, return_value=None
     )
 
     await run_sfms_daily_backfill(date(2026, 8, 15), date(2026, 8, 17), reset_fwi=reset_fwi)
@@ -82,38 +84,22 @@ async def test_run_sfms_daily_backfill_resets_fwi_on_the_start_date_only(
 
 
 @pytest.mark.anyio
-async def test_run_sfms_daily_backfill_fails_at_a_date_whose_fwi_was_skipped(
+async def test_run_sfms_daily_backfill_stops_at_a_date_missing_its_seeds(
     mocker: MockerFixture,
 ):
     mock_actuals = mocker.patch(
         f"{MODULE_PATH}.run_sfms_daily_actuals",
         new_callable=AsyncMock,
-        side_effect=[True, False, True],
+        side_effect=[None, MissingSeedsError("Missing seed rasters: dmc=dmc.tif"), None],
     )
 
     start, end = date(2026, 8, 15), date(2026, 8, 17)
 
-    with pytest.raises(RuntimeError, match="FWI was skipped"):
+    with pytest.raises(MissingSeedsError):
         await run_sfms_daily_backfill(start, end)
 
     # later dates would calculate forward from the missing one
     assert mock_actuals.await_count == 2
-
-
-@pytest.mark.anyio
-async def test_run_sfms_daily_backfill_reports_a_skipped_fwi_when_continuing(
-    mocker: MockerFixture,
-):
-    mocker.patch(
-        f"{MODULE_PATH}.run_sfms_daily_actuals",
-        new_callable=AsyncMock,
-        side_effect=[True, False, True],
-    )
-
-    start, end = date(2026, 8, 15), date(2026, 8, 17)
-
-    with pytest.raises(RuntimeError, match="2026-08-16: FWI was skipped"):
-        await run_sfms_daily_backfill(start, end, continue_on_error=True)
 
 
 def test_reset_fwi_is_off_unless_asked_for():

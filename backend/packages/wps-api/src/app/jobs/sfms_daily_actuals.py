@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.raster_graph import DAILY_GRAPH, Target
+from wps_sfms.daily import DailySeeds, require_seeds, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -41,14 +41,15 @@ def is_fwi_interpolation_day(dt: datetime) -> bool:
     return dt.weekday() == 0 and dt.month in (4, 5)
 
 
-async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False) -> bool:
+async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False) -> None:
     """
     Run SFMS daily weather interpolation and FWI updates for the given date.
 
     :param target_date: The date to run, as a UTC datetime
     :param reset_fwi: Reset FFMC, DMC and DC from station observations, whatever the date,
         rather than calculating them forward from the day before
-    :return: Whether FWI was calculated: False when its previous-day seeds were missing
+    :raises MissingSeedsError: when the day before's FFMC, DMC or DC is missing, before anything
+        is written
     """
     assert_all_utc(target_date)
     logger.info("Starting SFMS daily actuals for %s", target_date.date())
@@ -56,6 +57,15 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     raster_addresser = SFMSNGRasterAddresser()
 
     datetime_to_process = DAILY_CADENCE.step_for(target_date.date())
+    # a reset interpolates FFMC, DMC and DC from the stations, so it reads no seeds
+    reset_from_stations = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
+    seeds = (
+        None
+        if reset_from_stations
+        else DailySeeds.written_on(
+            raster_addresser, DAILY_CADENCE.previous(datetime_to_process), RunType.ACTUAL
+        )
+    )
 
     async with get_async_read_session_scope() as db_session:
         fuel_type_raster = await get_fuel_type_raster_by_year(db_session, datetime_to_process.year)
@@ -64,6 +74,10 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     logger.info("Using reference raster: %s", fuel_type_raster.object_store_path)
 
     async with S3Client() as s3_client:
+        # a missing seed fails the run before it writes anything
+        if seeds is not None:
+            await require_seeds(s3_client, seeds)
+
         # Fetch station observations from WF1
         async with ClientSession() as session:
             wfwx_api = WfwxApi(session)
@@ -85,13 +99,10 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
                 cadence=DAILY_CADENCE,
             )
 
-        target = Target(
-            datetime_to_process,
-            RunType.ACTUAL,
-            reset_from_stations=reset_fwi or is_fwi_interpolation_day(datetime_to_process),
-        )
-        ctx = SFMSRunContext.start(
-            target=target,
+        run_context = SFMSRunContext.start(
+            target_datetime=datetime_to_process,
+            run_type=RunType.ACTUAL,
+            cadence=DAILY_CADENCE,
             sfms_run_id=sfms_run_id,
             run_datetime=saved_run_datetime,
             s3_client=s3_client,
@@ -99,19 +110,13 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             fuel_type_raster=fuel_type_raster,
             station_codes=station_codes,
         )
-        plan = await DAILY_GRAPH.plan(target, raster_addresser, s3_client)
-        await DAILY_GRAPH.execute(ctx, plan, sfms_actuals)
-
-    if plan.skipped_nodes:
-        logger.info(
-            "SFMS daily actuals completed for %s, skipping %s. Missing seeds: %s",
-            target_date.date(),
-            ", ".join(plan.skipped_nodes),
-            ", ".join(plan.missing_seeds),
+        await run_daily(
+            run_context,
+            sfms_actuals,
+            seeds=seeds,
         )
-    else:
-        logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
-    return not plan.missing_seeds
+
+    logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
 
 
 def main():

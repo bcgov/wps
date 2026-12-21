@@ -1,4 +1,4 @@
-"""Tests for the primary fire behaviour prediction node."""
+"""Tests for the primary fire behaviour prediction step."""
 
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -10,12 +10,9 @@ from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import PRIMARY_FBP_PARAMETERS, FWIParameter
 from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter as WeatherParameter
 
-from wps_sfms.raster_graph.nodes.fbp import (
-    _resolve_percent_conifer_path,
-    calculate_primary_fbp,
-)
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
-from wps_sfms.rasters import DerivedRaster
+from wps_sfms.steps.fbp import _resolve_percent_conifer_path, calculate_primary_fbp
+from wps_sfms.steps.weather import Weather
 from wps_sfms.tests.run_test_utils import (
     FMC_KEY,
     FWI_KEYS,
@@ -28,23 +25,34 @@ pytestmark = pytest.mark.usefixtures("some_bucket")
 
 GRASS_CURING_KEY = "sfms_ng/static/archive/percent_grass_curing/abc123.tif"
 
-# the GDAL paths of the rasters the graph hands primary FBP
-READS = {
-    raster: f"/vsis3/some bucket/{key}"
-    for raster, key in {
-        DerivedRaster.TEMPORAL_FUEL: "fuel.tif",
-        DerivedRaster.FMC: FMC_KEY,
-        FWIParameter.FFMC: FWI_KEYS[FWIParameter.FFMC],
-        FWIParameter.BUI: FWI_KEYS[FWIParameter.BUI],
-        WeatherParameter.WIND_SPEED: WEATHER_KEYS[WeatherParameter.WIND_SPEED],
-        WeatherParameter.WIND_DIRECTION: WEATHER_KEYS[WeatherParameter.WIND_DIRECTION],
-    }.items()
-}
-# the keys the graph hands it to write
-WRITES = {
+WEATHER = Weather(
+    temperature=WEATHER_KEYS[WeatherParameter.TEMP],
+    relative_humidity=WEATHER_KEYS[WeatherParameter.RH],
+    wind_speed=WEATHER_KEYS[WeatherParameter.WIND_SPEED],
+    wind_direction=WEATHER_KEYS[WeatherParameter.WIND_DIRECTION],
+    precipitation=WEATHER_KEYS[WeatherParameter.PRECIP],
+)
+# the keys primary FBP writes
+FBP_KEYS = {
     parameter: f"sfms_ng/actual/2025/07/04/{parameter.value}_20250704.tif"
     for parameter in PRIMARY_FBP_PARAMETERS
 }
+
+
+def an_fbp_addresser() -> MagicMock:
+    addresser = MagicMock()
+    addresser.get_slope_key.side_effect = lambda: "sfms_ng/static/bc_slope.tif"
+    addresser.get_aspect_key.side_effect = lambda: "sfms_ng/static/bc_aspect.tif"
+    addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
+    addresser.get_fbp_key.side_effect = lambda _datetime, parameter, _run_type: FBP_KEYS[parameter]
+    return addresser
+
+
+async def calculate(run):
+    """Primary FBP on the temporal fuel, from the date's FMC, FFMC, BUI and wind."""
+    return await calculate_primary_fbp(
+        run, "fuel.tif", FMC_KEY, FWI_KEYS[FWIParameter.FFMC], FWI_KEYS[FWIParameter.BUI], WEATHER
+    )
 
 
 @pytest.mark.anyio
@@ -85,28 +93,25 @@ async def test_primary_fbp_runs_one_tracked_calculation(
     tracked_jobs,
 ):
     datetime_to_process = datetime(2025, 7, 4, 20, tzinfo=timezone.utc)
-    addresser = MagicMock()
-    addresser.get_slope_key.side_effect = lambda: "sfms_ng/static/bc_slope.tif"
-    addresser.get_aspect_key.side_effect = lambda: "sfms_ng/static/bc_aspect.tif"
-    addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
+    addresser = an_fbp_addresser()
     s3_client = MagicMock()
     resolve_percent_conifer = mocker.patch(
-        "wps_sfms.raster_graph.nodes.fbp._resolve_percent_conifer_path",
+        "wps_sfms.steps.fbp._resolve_percent_conifer_path",
         new=AsyncMock(return_value="/vsis3/some bucket/sfms/static/m12_2025.tif"),
     )
     archive_grass_curing = mocker.patch(
-        "wps_sfms.raster_graph.nodes.fbp.archive_grass_curing_raster",
+        "wps_sfms.steps.fbp.archive_grass_curing_raster",
         new=AsyncMock(return_value=GRASS_CURING_KEY),
     )
     primary_processor = MagicMock()
     primary_processor.process = AsyncMock()
     primary_processor_class = mocker.patch(
-        "wps_sfms.raster_graph.nodes.fbp.PrimaryFireBehaviourProcessor",
+        "wps_sfms.steps.fbp.PrimaryFireBehaviourProcessor",
         return_value=primary_processor,
     )
     run = a_run(addresser=addresser, s3_client=s3_client)
 
-    output_keys = await calculate_primary_fbp(run, READS, WRITES)
+    output_keys = await calculate(run)
 
     resolve_percent_conifer.assert_awaited_once_with(2025, addresser, s3_client)
     archive_grass_curing.assert_awaited_once_with(s3_client, addresser)
@@ -126,7 +131,7 @@ async def test_primary_fbp_runs_one_tracked_calculation(
         fmc_key="/vsis3/some bucket/sfms_ng/static/fmc/2025/07/04/fmc_20250704.tif",
         slope_key="/vsis3/some bucket/sfms_ng/static/bc_slope.tif",
         aspect_key="/vsis3/some bucket/sfms_ng/static/bc_aspect.tif",
-        output_keys=WRITES,
+        output_keys=FBP_KEYS,
         run_type=RunType.ACTUAL,
     )
     assert tracked_jobs == [SFMSRunLogJobName.PRIMARY_FBP_CALCULATION]
@@ -138,35 +143,29 @@ async def test_primary_fbp_runs_one_tracked_calculation(
         "aspect": "sfms_ng/static/bc_aspect.tif",
         "grass_curing": GRASS_CURING_KEY,
     }
-    assert output_keys == WRITES
-    # the raster graph traces a node's outputs once it's produced them
-    assert run.manifest.output.fbp == {}
+    assert output_keys == FBP_KEYS
+    assert run.manifest.output.fbp == {parameter.value: key for parameter, key in FBP_KEYS.items()}
 
 
 @pytest.mark.anyio
 async def test_primary_fbp_records_its_inputs_but_no_outputs_when_it_fails(
     mocker: MockerFixture, tracked_jobs
 ):
-    addresser = MagicMock()
-    addresser.get_slope_key.side_effect = lambda: "sfms_ng/static/bc_slope.tif"
-    addresser.get_aspect_key.side_effect = lambda: "sfms_ng/static/bc_aspect.tif"
-    addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
+    addresser = an_fbp_addresser()
     mocker.patch(
-        "wps_sfms.raster_graph.nodes.fbp._resolve_percent_conifer_path",
+        "wps_sfms.steps.fbp._resolve_percent_conifer_path",
         new=AsyncMock(return_value="/vsis3/some bucket/sfms/static/m12_2025.tif"),
     )
     mocker.patch(
-        "wps_sfms.raster_graph.nodes.fbp.archive_grass_curing_raster",
+        "wps_sfms.steps.fbp.archive_grass_curing_raster",
         new=AsyncMock(return_value=GRASS_CURING_KEY),
     )
-    processor = mocker.patch(
-        "wps_sfms.raster_graph.nodes.fbp.PrimaryFireBehaviourProcessor"
-    ).return_value
+    processor = mocker.patch("wps_sfms.steps.fbp.PrimaryFireBehaviourProcessor").return_value
     processor.process = AsyncMock(side_effect=RuntimeError("fbp failed"))
     run = a_run(addresser=addresser)
 
     with pytest.raises(RuntimeError, match="fbp failed"):
-        await calculate_primary_fbp(run, READS, WRITES)
+        await calculate(run)
 
     assert run.manifest.failed_step == SFMSRunLogJobName.PRIMARY_FBP_CALCULATION.value
     assert run.manifest.input.static_rasters == {

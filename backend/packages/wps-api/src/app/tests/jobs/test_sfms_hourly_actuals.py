@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
-from wps_sfms.raster_graph import HOURLY_GRAPH, GraphResult, RasterGraph, Target
+from wps_sfms.hourly import HourlyRasters
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.tests.run_test_utils import WEATHER_KEYS
+from wps_sfms.steps.weather import Weather, weather_keys
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.sfms.cadence import DAILY_CADENCE, HOURLY_CADENCE
@@ -29,7 +29,14 @@ from app.jobs.sfms_hourly_actuals import (
 
 MODULE = "app.jobs.sfms_hourly_actuals"
 CURRENT_HOUR = datetime(2025, 7, 4, 21, tzinfo=timezone.utc)
-FWI_KEYS = {FWIParameter.FFMC: "ffmc.tif"}
+WEATHER = Weather("temperature", "rh", "wind_speed", "wind_direction", "precipitation")
+HOUR_RASTERS = HourlyRasters(weather=WEATHER, ffmc="ffmc.tif", isi="isi.tif", fwi="fwi.tif")
+
+
+def ffmc_of(hour: datetime) -> str:
+    return SFMSNGRasterAddresser().get_index_key(
+        hour, FWIParameter.FFMC, RunType.ACTUAL, HOURLY_CADENCE
+    )
 
 
 def s3_with_complete_hours(
@@ -170,7 +177,7 @@ def job(mocker: MockerFixture, monkeypatch):
     mocker.patch(f"{MODULE}.ClientSession", return_value=client_session)
     mocker.patch(f"{MODULE}.WfwxApi")
     return mocker.patch(
-        f"{MODULE}.run_sfms_hourly_actual", new_callable=AsyncMock, return_value=FWI_KEYS
+        f"{MODULE}.run_sfms_hourly_actual", new_callable=AsyncMock, return_value=HOUR_RASTERS
     )
 
 
@@ -180,17 +187,23 @@ def use_s3(mocker: MockerFixture, s3_client: MagicMock) -> None:
     mocker.patch(f"{MODULE}.S3Client", return_value=s3_client)
 
 
-def runs(run_hour: AsyncMock) -> list[tuple[datetime, bool]]:
-    return [(call.args[0], call.kwargs["reset_from_stations"]) for call in run_hour.await_args_list]
+def runs(run_hour: AsyncMock) -> list[tuple[datetime, str | None]]:
+    """Each hour run, and the FFMC it was handed to calculate forward from."""
+    return [(call.args[0], call.kwargs["previous_ffmc"]) for call in run_hour.await_args_list]
 
 
 @pytest.mark.anyio
 async def test_calculates_forward_from_the_hour_before_the_gap(mocker: MockerFixture, job):
-    use_s3(mocker, s3_with_complete_hours(hours_before(CURRENT_HOUR - timedelta(hours=1), 60)))
+    first_hour = CURRENT_HOUR - timedelta(hours=1)
+    use_s3(mocker, s3_with_complete_hours(hours_before(first_hour, 60)))
 
     await run_sfms_hourly_actuals(CURRENT_HOUR)
 
-    assert runs(job) == [(CURRENT_HOUR - timedelta(hours=1), False), (CURRENT_HOUR, False)]
+    # the first hour reads the FFMC an earlier run wrote, the next the one the first hour wrote
+    assert runs(job) == [
+        (first_hour, ffmc_of(first_hour - HOURLY_CADENCE.step)),
+        (CURRENT_HOUR, HOUR_RASTERS.ffmc),
+    ]
 
 
 @pytest.mark.anyio
@@ -202,22 +215,22 @@ async def test_resets_ffmc_from_stations_when_no_hour_before_the_gap_is_complete
     await run_sfms_hourly_actuals(CURRENT_HOUR)
 
     # only the first hour resets: the rest calculate forward from the hour before
-    assert [reset for _, reset in runs(job)] == [True] + [False] * (LOOKBACK_HOURS - 1)
+    assert [previous_ffmc for _, previous_ffmc in runs(job)] == [None] + [HOUR_RASTERS.ffmc] * (
+        LOOKBACK_HOURS - 1
+    )
 
 
 @pytest.mark.anyio
-async def test_resets_ffmc_after_an_hour_that_produced_none(mocker: MockerFixture, job):
+async def test_resets_ffmc_after_an_hour_that_started_no_run_and_has_no_ffmc(
+    mocker: MockerFixture, job
+):
     use_s3(mocker, s3_with_complete_hours(hours_before(CURRENT_HOUR - timedelta(hours=2), 60)))
-    job.side_effect = [FWI_KEYS, {}, FWI_KEYS]
+    job.side_effect = [HOUR_RASTERS, None, HOUR_RASTERS]
 
     await run_sfms_hourly_actuals(CURRENT_HOUR)
 
     # the hour after it has no FFMC to calculate forward from, so it resets from stations
-    assert runs(job) == [
-        (CURRENT_HOUR - timedelta(hours=2), False),
-        (CURRENT_HOUR - timedelta(hours=1), False),
-        (CURRENT_HOUR, True),
-    ]
+    assert [previous_ffmc for _, previous_ffmc in runs(job)][1:] == [HOUR_RASTERS.ffmc, None]
 
 
 @pytest.mark.anyio
@@ -232,11 +245,11 @@ async def test_calculates_forward_from_an_earlier_runs_ffmc_without_its_fwi(
         ),
     )
     # the hour without its FWI starts no run, since it can't calculate FWI without the BUI
-    job.side_effect = [{}, FWI_KEYS]
+    job.side_effect = [None, HOUR_RASTERS]
 
     await run_sfms_hourly_actuals(CURRENT_HOUR)
 
-    assert runs(job) == [(without_fwi, False), (CURRENT_HOUR, False)]
+    assert runs(job)[1] == (CURRENT_HOUR, ffmc_of(without_fwi))
 
 
 @pytest.mark.anyio
@@ -261,7 +274,7 @@ async def test_does_nothing_when_every_hour_is_complete(mocker: MockerFixture, j
 
 @pytest.fixture
 def hour_run(mocker: MockerFixture, monkeypatch):
-    """One hour's run, with its steps mocked."""
+    """One hour's run, with its run and the pipeline it starts mocked."""
     monkeypatch.setenv("OBJECT_STORE_BUCKET", "test-bucket")
 
     @asynccontextmanager
@@ -272,8 +285,8 @@ def hour_run(mocker: MockerFixture, monkeypatch):
     save_run = mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
     return {
         "save_run": save_run,
-        "execute": mocker.patch.object(
-            RasterGraph, "execute", autospec=True, return_value=GraphResult(FWI_KEYS)
+        "run_hour": mocker.patch(
+            f"{MODULE}.run_hour", new_callable=AsyncMock, return_value=HOUR_RASTERS
         ),
     }
 
@@ -288,25 +301,20 @@ def a_wfwx_api(hourlies=None) -> MagicMock:
 
 DAILY_BUI = "sfms_ng/actual/2025/07/04/bui_20250704.tif"
 """The daily BUI 21:00 reads: today's, since it's after 20:00 UTC."""
+PREVIOUS_FFMC = "sfms_ng/actual/hourly/2025/07/04/20/ffmc_2025070420.tif"
 
 
-def weather_of(hour: datetime) -> set[str]:
-    addresser = SFMSNGRasterAddresser()
-    return {
-        addresser.get_weather_key(hour, param, RunType.ACTUAL, HOURLY_CADENCE)
-        for param in SFMSInterpolatedWeatherParameter
-    }
+def weather_of(hour: datetime) -> Weather:
+    return weather_keys(SFMSNGRasterAddresser(), hour, RunType.ACTUAL, HOURLY_CADENCE)
 
 
-async def run_one_hour(reset_from_stations: bool, hourlies=None, wfwx_api=None, existing=()):
-    s3_client = MagicMock()
-    s3_client.all_objects_exist = AsyncMock(return_value=True)
+async def run_one_hour(previous_ffmc, hourlies=None, wfwx_api=None, existing=(), s3_client=None):
     return await run_sfms_hourly_actual(
         CURRENT_HOUR,
         existing=set(existing),
-        reset_from_stations=reset_from_stations,
+        previous_ffmc=previous_ffmc,
         wfwx_api=wfwx_api or a_wfwx_api(hourlies),
-        s3_client=s3_client,
+        s3_client=s3_client or MagicMock(),
         raster_addresser=SFMSNGRasterAddresser(),
         fuel_type_raster=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
     )
@@ -314,55 +322,64 @@ async def run_one_hour(reset_from_stations: bool, hourlies=None, wfwx_api=None, 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "reset_from_stations",
-    [False, True],
+    "previous_ffmc",
+    [PREVIOUS_FFMC, None],
     ids=["forward from the previous hour", "reset from stations"],
 )
-async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
-    fwi_keys = await run_one_hour(reset_from_stations)
+async def test_an_hour_runs_with_the_ffmc_and_daily_bui_it_reads(hour_run, previous_ffmc):
+    hour_rasters = await run_one_hour(previous_ffmc, existing={DAILY_BUI})
 
-    assert fwi_keys == FWI_KEYS
+    assert hour_rasters == HOUR_RASTERS
     assert hour_run["save_run"].await_args.kwargs["cadence"] == HOURLY_CADENCE
-    (graph, ctx, plan, station_hourlies), _ = hour_run["execute"].await_args
-    assert graph is HOURLY_GRAPH
+    (run_context, station_hourlies), kwargs = hour_run["run_hour"].await_args
+    assert run_context.target_datetime == CURRENT_HOUR
+    assert run_context.run_type == RunType.ACTUAL
+    assert run_context.cadence == HOURLY_CADENCE
     assert [hourly.code for hourly in station_hourlies] == [101, 102]
-    # the hour has no weather yet, so the graph interpolates it
-    assert plan.provided == {}
-    assert ctx.target == Target(
-        CURRENT_HOUR, RunType.ACTUAL, reset_from_stations=reset_from_stations
-    )
+    assert kwargs == {
+        # the hour has no weather yet, so the run interpolates it
+        "interpolated_weather": None,
+        "previous_ffmc": previous_ffmc,
+        "daily_bui": DAILY_BUI,
+    }
 
 
 @pytest.mark.anyio
 async def test_an_hour_reuses_weather_that_is_already_interpolated(hour_run):
-    fwi_keys = await run_one_hour(False, existing=weather_of(CURRENT_HOUR) | {DAILY_BUI})
+    existing = set(weather_of(CURRENT_HOUR).by_parameter().values()) | {DAILY_BUI}
 
-    assert fwi_keys == FWI_KEYS
-    # handed to the graph as provided, so its weather node doesn't run
-    (_, _, plan, _), _ = hour_run["execute"].await_args
-    assert set(plan.provided.values()) == weather_of(CURRENT_HOUR)
+    await run_one_hour(PREVIOUS_FFMC, existing=existing)
+
+    assert hour_run["run_hour"].await_args.kwargs["interpolated_weather"] == weather_of(
+        CURRENT_HOUR
+    )
 
 
 @pytest.mark.anyio
-async def test_an_hour_with_its_weather_but_no_daily_bui_starts_no_run(
-    mocker: MockerFixture, hour_run
-):
+async def test_an_hour_without_a_daily_bui_is_run_without_one(hour_run):
+    await run_one_hour(PREVIOUS_FFMC)
+
+    assert hour_run["run_hour"].await_args.kwargs["daily_bui"] is None
+
+
+@pytest.mark.anyio
+async def test_an_hour_with_its_weather_but_no_daily_bui_starts_no_run(hour_run):
     # all winter, or until that evening's daily run writes the BUI
     wfwx_api = a_wfwx_api()
-    save_sfms_run = mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock)
+    existing = set(weather_of(CURRENT_HOUR).by_parameter().values())
 
-    fwi_keys = await run_one_hour(True, wfwx_api=wfwx_api, existing=weather_of(CURRENT_HOUR))
+    hour_rasters = await run_one_hour(None, wfwx_api=wfwx_api, existing=existing)
 
-    assert fwi_keys == {}
+    assert hour_rasters is None
     wfwx_api.get_sfms_hourly_weather_all_stations.assert_not_awaited()
-    save_sfms_run.assert_not_awaited()
-    hour_run["execute"].assert_not_awaited()
+    hour_run["save_run"].assert_not_awaited()
+    hour_run["run_hour"].assert_not_awaited()
 
 
 @pytest.mark.anyio
 async def test_an_hour_without_station_observations_fails(hour_run):
     with pytest.raises(RuntimeError, match="No hourly station observations"):
-        await run_one_hour(False, hourlies=[])
+        await run_one_hour(PREVIOUS_FFMC, hourlies=[])
 
 
 @pytest.mark.anyio
@@ -378,26 +395,17 @@ async def test_an_hour_uploads_a_manifest_tracing_its_seeds_and_outputs(
     mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
     mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
     mocker.patch(
-        "wps_sfms.raster_graph.nodes.weather.interpolate_weather",
+        "wps_sfms.hourly.interpolate_weather",
         new_callable=AsyncMock,
-        return_value=WEATHER_KEYS,
+        return_value=weather_of(CURRENT_HOUR),
     )
     fwi_processor = MagicMock()
     fwi_processor.calculate_index = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.nodes.fwi.FWIProcessor", return_value=fwi_processor)
+    mocker.patch("wps_sfms.steps.fwi.FWIProcessor", return_value=fwi_processor)
     s3_client = MagicMock()
-    s3_client.all_objects_exist = AsyncMock(return_value=True)
     s3_client.put_object = AsyncMock()
 
-    fwi_keys = await run_sfms_hourly_actual(
-        CURRENT_HOUR,
-        existing=set(),
-        reset_from_stations=False,
-        wfwx_api=a_wfwx_api(),
-        s3_client=s3_client,
-        raster_addresser=SFMSNGRasterAddresser(),
-        fuel_type_raster=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
-    )
+    hour_rasters = await run_one_hour(PREVIOUS_FFMC, existing={DAILY_BUI}, s3_client=s3_client)
 
     s3_client.put_object.assert_awaited_once()
     upload = s3_client.put_object.await_args.kwargs
@@ -407,71 +415,18 @@ async def test_an_hour_uploads_a_manifest_tracing_its_seeds_and_outputs(
     assert manifest["sfms_run_id"] == 7
     assert manifest["for_date"] == "2025-07-04"
     # 21:00 starts from the 20:00 FFMC and, being after 20:00 UTC, today's daily BUI
-    assert manifest["input"]["seed_rasters"] == {
-        "ffmc": "sfms_ng/actual/hourly/2025/07/04/20/ffmc_2025070420.tif",
-        "bui": "sfms_ng/actual/2025/07/04/bui_20250704.tif",
+    assert manifest["input"]["seed_rasters"] == {"ffmc": PREVIOUS_FFMC, "bui": DAILY_BUI}
+    assert manifest["output"]["fwi"] == {
+        "ffmc": hour_rasters.ffmc,
+        "isi": hour_rasters.isi,
+        "fwi": hour_rasters.fwi,
     }
-    assert manifest["output"]["fwi"] == {param.value: key for param, key in fwi_keys.items()}
-    assert manifest["output"]["fwi"]["ffmc"] == (
-        "sfms_ng/actual/hourly/2025/07/04/21/ffmc_2025070421.tif"
-    )
-    assert set(manifest["output"]["fwi"]) == {"ffmc", "isi", "fwi"}
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("reset_from_stations", [False, True], ids=["forward", "reset"])
-async def test_an_hour_missing_its_daily_bui_still_calculates_all_but_fwi(
-    mocker: MockerFixture, monkeypatch, tracked_jobs, reset_from_stations: bool
-):
-    monkeypatch.setenv("OBJECT_STORE_BUCKET", "test-bucket")
-
-    @asynccontextmanager
-    async def _session_scope():
-        yield MagicMock()
-
-    mocker.patch(f"{MODULE}.get_async_write_session_scope", _session_scope)
-    mocker.patch(f"{MODULE}.save_sfms_run", new_callable=AsyncMock, return_value=7)
-    interpolate_weather = mocker.patch(
-        "wps_sfms.raster_graph.nodes.weather.interpolate_weather",
-        new_callable=AsyncMock,
-        return_value=WEATHER_KEYS,
-    )
-    fwi_processor = MagicMock()
-    fwi_processor.calculate_index = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.nodes.fwi.FWIProcessor", return_value=fwi_processor)
-    interpolator = MagicMock()
-    interpolator.process = AsyncMock()
-    mocker.patch("wps_sfms.raster_graph.nodes.fwi.Interpolator", return_value=interpolator)
-    daily_bui = "sfms_ng/actual/2025/07/04/bui_20250704.tif"
-    s3_client = MagicMock()
-    s3_client.all_objects_exist = AsyncMock(side_effect=lambda *keys: daily_bui not in keys)
-    s3_client.put_object = AsyncMock()
-
-    fwi_keys = await run_sfms_hourly_actual(
-        CURRENT_HOUR,
-        existing=set(),
-        reset_from_stations=reset_from_stations,
-        wfwx_api=a_wfwx_api(),
-        s3_client=s3_client,
-        raster_addresser=SFMSNGRasterAddresser(),
-        fuel_type_raster=MagicMock(year=2025, object_store_path="sfms/fuel/2025/fuel.tif"),
-    )
-
-    assert set(fwi_keys) == {FWIParameter.FFMC, FWIParameter.ISI}
-    interpolate_weather.assert_awaited_once()
-    # FFMC and ISI don't read the daily BUI, so only FWI is skipped
-    ffmc_job = (
-        SFMSRunLogJobName.HOURLY_FFMC_INTERPOLATION
-        if reset_from_stations
-        else SFMSRunLogJobName.HOURLY_FFMC_CALCULATION
-    )
-    assert tracked_jobs == [ffmc_job, SFMSRunLogJobName.HOURLY_ISI_CALCULATION]
-    manifest = json.loads(s3_client.put_object.await_args.kwargs["body"])
-    assert set(manifest["output"]["fwi"]) == {"ffmc", "isi"}
-    assert manifest["status"] == "failed"
-    assert manifest["failed_step"] == "fwi_seed_check"
-    # 21:00 is after 20:00 UTC, so it reads today's daily BUI
-    assert f"bui={daily_bui}" in manifest["failure_message"]
+    assert hour_rasters.ffmc == "sfms_ng/actual/hourly/2025/07/04/21/ffmc_2025070421.tif"
+    assert tracked_jobs == [
+        SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
+        SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
+        SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
+    ]
 
 
 @pytest.mark.anyio
@@ -485,22 +440,26 @@ async def test_an_hour_with_its_ffmc_but_no_daily_bui_calculates_the_next_forwar
             hours_before(CURRENT_HOUR - timedelta(hours=1), 60), daily_bui=False
         ),
     )
-    # the real hour run, with its graph mocked to produce all but FWI
+    # the real hour run, with the pipeline it starts mocked to produce all but FWI
     job.side_effect = run_sfms_hourly_actual
     mocker.patch(f"{MODULE}.WfwxApi", return_value=a_wfwx_api())
-    hour_run["execute"].return_value = GraphResult(
-        {FWIParameter.FFMC: "ffmc.tif", FWIParameter.ISI: "isi.tif"}
+    hour_run["run_hour"].return_value = HourlyRasters(
+        weather=WEATHER, ffmc="ffmc.tif", isi="isi.tif", fwi=None
     )
 
     await run_sfms_hourly_actuals(CURRENT_HOUR)
 
-    targets = [call.args[1].target for call in hour_run["execute"].await_args_list]
-    assert [target.target_datetime for target in targets] == [
+    calls = hour_run["run_hour"].await_args_list
+    assert [call.args[0].target_datetime for call in calls] == [
         CURRENT_HOUR - timedelta(hours=1),
         CURRENT_HOUR,
     ]
     # the hour before wrote its FFMC, so neither hour resets from stations
-    assert [target.reset_from_stations for target in targets] == [False, False]
+    assert [call.kwargs["previous_ffmc"] for call in calls] == [
+        ffmc_of(CURRENT_HOUR - timedelta(hours=2)),
+        "ffmc.tif",
+    ]
+    assert [call.kwargs["daily_bui"] for call in calls] == [None, None]
 
 
 def test_main_runs_up_to_the_current_hour(mocker: MockerFixture):
@@ -540,7 +499,7 @@ def test_main_rejects_an_hour_in_the_wrong_format(mocker: MockerFixture):
 def test_main_reports_a_failed_run(mocker: MockerFixture):
     mocker.patch.object(sys, "argv", ["sfms_hourly_actuals.py"])
     mocker.patch(f"{MODULE}.get_utc_now", return_value=CURRENT_HOUR)
-    error = RuntimeError("Missing daily seeds for hourly FWI")
+    error = RuntimeError("No hourly station observations found")
     mocker.patch(f"{MODULE}.run_sfms_hourly_actuals", new_callable=AsyncMock, side_effect=error)
     notify = mocker.patch(f"{MODULE}.send_chatops_notification")
 

@@ -1,6 +1,6 @@
 """Shared helpers for testing the steps of an SFMS run."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,9 +9,9 @@ from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
 from wps_shared.schemas.sfms import SFMSDaily
+from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
 from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
 
-from wps_sfms.raster_graph import Target
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
@@ -42,26 +42,20 @@ def a_run(
     addresser: MagicMock | None = None,
     s3_client: MagicMock | None = None,
     fuel_type_raster: MagicMock | None = None,
-    seed_actual_date: date | None = None,
     hour: int = 20,
-    reset_from_stations: bool = False,
+    cadence: Cadence = DAILY_CADENCE,
 ) -> SFMSRunContext:
     """A run for one target date, tracing into a real manifest.
 
-    It runs at 20:00 UTC unless given another ``hour``, and seeds from the previous day's actuals
-    unless given another ``seed_actual_date``.
+    It's a daily run at 20:00 UTC unless given another ``hour`` and ``cadence``.
     """
     addresser = addresser or MagicMock()
     # the manifest strips GDAL prefixes from the keys it records with the run's addresser
     addresser.s3_key.side_effect = SFMSNGRasterAddresser().s3_key
-    target = Target(
-        datetime_to_process_for(for_date).replace(hour=hour),
-        run_type,
-        seed_actual_date=seed_actual_date or for_date - timedelta(days=1),
-        reset_from_stations=reset_from_stations,
-    )
     return SFMSRunContext.start(
-        target=target,
+        target_datetime=datetime_to_process_for(for_date).replace(hour=hour),
+        run_type=run_type,
+        cadence=cadence,
         sfms_run_id=sfms_run_id,
         run_datetime=RUN_DATETIME,
         s3_client=s3_client or MagicMock(),

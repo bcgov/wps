@@ -13,6 +13,8 @@ from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
+from wps_sfms.daily import MissingSeedsError
+
 from app.jobs.sfms_daily_actuals import (
     is_fwi_interpolation_day,
     main,
@@ -164,9 +166,7 @@ class TestRunSfmsDailyActuals:
     async def test_missing_danger_ratings_do_not_stop_actuals(
         self, mock_dependencies: MockDailySFMSDeps, mocker: MockerFixture
     ):
-        chatops = mocker.patch(
-            "wps_sfms.raster_graph.nodes.danger_rating.send_chatops_notification"
-        )
+        chatops = mocker.patch("wps_sfms.steps.danger_rating.send_chatops_notification")
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(
             return_value=create_mock_sfms_actuals()
         )
@@ -358,31 +358,24 @@ class TestRunSfmsDailyActuals:
         assert payload["reused"] == {"fuel_raster": "temporal/2024-07-04.tif"}
 
     @pytest.mark.anyio
-    async def test_skips_fwi_and_fbp_when_seeds_are_missing(
+    async def test_missing_seeds_fail_the_run_before_anything_is_written(
         self, mock_dependencies: MockDailySFMSDeps
     ):
-        """A run without previous-day seeds skips FWI and FBP, and its manifest says so."""
+        """A run without the day before's FFMC, DMC and DC fails before it saves a run."""
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
-        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
-
-        await run_sfms_daily_actuals(target_date)
-
-        payload = json.loads(mock_dependencies.s3_client.put_object.await_args.kwargs["body"])
-        assert payload["output"]["weather"]["temperature"] == (
-            "sfms_ng/actual/2024/07/04/temperature_20240704.tif"
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(
+            side_effect=lambda key: "dmc" not in key
         )
-        assert payload["output"]["danger_rating_raster"] == (
-            "sfms_ng/actual/2024/07/04/danger_rating_20240704.tif"
-        )
-        assert payload["output"]["fwi"] == {}
-        assert payload["output"]["fbp"] == {}
-        assert payload["input"]["seed_rasters"] == {}
-        assert payload["status"] == "failed"
-        assert payload["failed_step"] == "fwi_seed_check"
-        mock_dependencies.fwi_processor.calculate_index.assert_not_called()
-        # temporal fuel has no inputs, so it's still resolved
-        mock_dependencies.find_temporal_fuel.assert_awaited_once()
-        mock_dependencies.primary_fbp_processor.process.assert_not_called()
+
+        with pytest.raises(
+            MissingSeedsError,
+            match="Missing seed rasters: dmc=sfms_ng/actual/2024/07/03/dmc_20240703.tif",
+        ):
+            await run_sfms_daily_actuals(target_date)
+
+        mock_dependencies.save_sfms_run.assert_not_awaited()
+        mock_dependencies.temp_processor.process.assert_not_called()
+        mock_dependencies.s3_client.put_object.assert_not_called()
 
 
 class TestFWIBranches:
@@ -479,26 +472,16 @@ class TestResetFwi:
     async def test_reset_fwi_interpolates_the_codes_from_stations_on_any_date(
         self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
     ):
-        # a Thursday in July: never a scheduled reset day
-        calculated = await run_sfms_daily_actuals(
-            datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True
-        )
+        # a Thursday in July: never a scheduled reset day. A reset reads no seeds, so it
+        # doesn't matter that they're missing
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
 
-        assert calculated is True
+        await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True)
+
         assert SFMSRunLogJobName.FFMC_INTERPOLATION in tracked_jobs
         assert SFMSRunLogJobName.DMC_INTERPOLATION in tracked_jobs
         assert SFMSRunLogJobName.DC_INTERPOLATION in tracked_jobs
         assert SFMSRunLogJobName.FFMC_CALCULATION not in tracked_jobs
-
-    @pytest.mark.anyio
-    async def test_a_run_without_previous_day_seeds_reports_fwi_was_not_calculated(
-        self, mock_dependencies: MockDailySFMSDeps
-    ):
-        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
-
-        calculated = await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
-
-        assert calculated is False
 
 
 class TestMain:

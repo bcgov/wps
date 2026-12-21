@@ -13,6 +13,8 @@ from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
+from wps_sfms.daily import MissingSeedsError
+
 from app.jobs.sfms_daily_forecasts import (
     expected_actual_target_date,
     forecast_datetimes,
@@ -115,9 +117,7 @@ class TestRunSfmsDailyForecasts:
     async def test_missing_danger_ratings_do_not_stop_forecasts(
         self, mock_dependencies: MockDailySFMSDeps, mocker: MockerFixture
     ):
-        chatops = mocker.patch(
-            "wps_sfms.raster_graph.nodes.danger_rating.send_chatops_notification"
-        )
+        chatops = mocker.patch("wps_sfms.steps.danger_rating.send_chatops_notification")
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(
             return_value=create_mock_sfms_actuals()
         )
@@ -369,39 +369,6 @@ class TestRunSfmsDailyForecasts:
         mock_dependencies.s3_client.put_object.assert_not_awaited()
 
     @pytest.mark.anyio
-    async def test_date_missing_its_forecast_seeds_records_it_and_stops_the_batch(
-        self, mock_dependencies: MockDailySFMSDeps
-    ):
-        """A date whose previous-day forecast seeds vanished mid-run fails the batch."""
-        # the actual seeds exist, so the batch starts, but the first date's forecast
-        # rasters, which the second date seeds from, are missing
-        mock_dependencies.s3_client.all_objects_exist = AsyncMock(
-            side_effect=lambda *keys: not any("forecast/2024/07/05" in key for key in keys)
-        )
-        run_datetime = datetime(2024, 7, 5, 0, 45, tzinfo=timezone.utc)
-
-        with pytest.raises(
-            RuntimeError, match="Missing previous-day seeds for forecast 2024-07-06"
-        ):
-            await run_sfms_daily_forecasts(run_datetime)
-
-        manifests = {
-            manifest["for_date"]: manifest
-            for manifest in (
-                json.loads(call.kwargs["body"])
-                for call in mock_dependencies.s3_client.put_object.await_args_list
-                if call.kwargs["key"].startswith("sfms_ng/runs/")
-            )
-        }
-        assert manifests["2024-07-06"]["status"] == "failed"
-        assert manifests["2024-07-06"]["failed_step"] == "fwi_seed_check"
-        assert manifests["2024-07-06"]["output"]["fbp"] == {}
-        assert manifests["2024-07-05"]["status"] == "success"
-        # only the first date got FBP, and the third date never started
-        assert "2024-07-07" not in manifests
-        assert mock_dependencies.primary_fbp_processor.process.await_count == 1
-
-    @pytest.mark.anyio
     async def test_raises_on_empty_forecasts(self, mock_dependencies: MockDailySFMSDeps):
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(return_value=[])
 
@@ -422,7 +389,10 @@ class TestRunSfmsDailyForecasts:
 
         target_date = datetime(2024, 7, 5, 0, 45, tzinfo=timezone.utc)
 
-        with pytest.raises(RuntimeError, match="Missing actual seed rasters for 2024-07-04"):
+        with pytest.raises(
+            MissingSeedsError,
+            match="Missing seed rasters: ffmc=sfms_ng/actual/2024/07/04/ffmc_20240704.tif",
+        ):
             await run_sfms_daily_forecasts(target_date)
 
         mock_dependencies.get_fuel_type_raster_by_year.assert_not_called()
