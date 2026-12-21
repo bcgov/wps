@@ -1,0 +1,151 @@
+"""parameter types and response models for the SFMS NG raster API."""
+
+from datetime import date as Date
+from datetime import datetime as DateTime
+from enum import Enum, StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from wps_shared.run_type import RunType
+from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter
+
+
+class DailyFWIParameter(StrEnum):
+    FFMC = "ffmc"
+    DMC = "dmc"
+    DC = "dc"
+    ISI = "isi"
+    BUI = "bui"
+    FWI = "fwi"
+    DANGER_RATING = "danger_rating"
+
+
+class DailyFBPParameter(StrEnum):
+    SFC = "sfc"
+    ROS = "ros"
+    HFI = "hfi"
+    TFC = "tfc"
+    CFB = "cfb"
+    FIRE_AREA_30MIN = "fire_area_30min"
+    FMC = "fmc"
+    IGNITION_PROBABILITY = "ignition_probability"
+
+
+class DailyWeatherParameter(StrEnum):
+    TEMPERATURE = "temperature"
+    RELATIVE_HUMIDITY = "relative_humidity"
+    WIND_SPEED = "wind_speed"
+    WIND_DIRECTION = "wind_direction"
+    PRECIPITATION = "precipitation"
+    GRASS_CURING = "grass_curing"
+
+
+class HourlyFWIParameter(StrEnum):
+    FFMC = "ffmc"
+    ISI = "isi"
+    FWI = "fwi"
+
+
+DailyParameter = DailyFWIParameter | DailyFBPParameter | DailyWeatherParameter
+HourlyParameter = HourlyFWIParameter | SFMSInterpolatedWeatherParameter
+
+
+class WeatherValues(BaseModel):
+    temperature: float | None = Field(description="Temperature, °C")
+    relative_humidity: float | None = Field(description="Relative humidity, %")
+    wind_speed: float | None = Field(description="Wind speed, km/h")
+    wind_direction: float | None = Field(description="Direction the wind blows from, degrees")
+    precipitation: float | None = Field(description="Precipitation, mm")
+
+
+class DailyPointResponse(BaseModel):
+    date: Date = Field(description="Target date of the sampled rasters")
+    run_type: RunType = Field(description="Requested modernized SFMS run type")
+    latitude: float = Field(description="Latitude supplied in the request")
+    longitude: float = Field(description="Longitude supplied in the request")
+
+
+class DailyValueResponse(DailyPointResponse):
+    parameter: str = Field(description="Sampled parameter")
+    value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
+
+
+def _unavailable_description(parameters: type[Enum]) -> str:
+    names = ", ".join(f"`{parameter.value}`" for parameter in parameters)
+    return (
+        f"Names of the parameter fields in this response ({names}) whose raster or required "
+        "archived input is unavailable for the target. They are null in the response. A null "
+        "value for a parameter not listed here means its raster exists but has no valid value "
+        "at the requested coordinate."
+    )
+
+
+class DailyFWIValuesResponse(DailyPointResponse):
+    ffmc: float | None = Field(description="Fine Fuel Moisture Code, unitless index")
+    dmc: float | None = Field(description="Duff Moisture Code, unitless index")
+    dc: float | None = Field(description="Drought Code, unitless index")
+    isi: float | None = Field(description="Initial Spread Index, unitless index")
+    bui: float | None = Field(description="Buildup Index, unitless index")
+    fwi: float | None = Field(description="Fire Weather Index, unitless index")
+    danger_rating: float | None = Field(
+        description="Fire danger rating class, a whole number from 1 to 5"
+    )
+    unavailable: list[DailyFWIParameter] = Field(
+        description=_unavailable_description(DailyFWIParameter)
+    )
+
+
+class DailyFBPValuesResponse(DailyPointResponse):
+    sfc: float | None = Field(description="Surface fuel consumption, kg/m²")
+    ros: float | None = Field(description="Equilibrium head fire rate of spread, m/min")
+    hfi: float | None = Field(description="Head fire intensity, kW/m")
+    tfc: float | None = Field(description="Total fuel consumption, kg/m²")
+    cfb: float | None = Field(description="Crown fraction burned, a fraction from 0 to 1")
+    fire_area_30min: float | None = Field(description="Elliptical fire area after 30 minutes, ha")
+    fmc: float | None = Field(description="Foliar moisture content, %")
+    ignition_probability: float | None = Field(
+        description="Probability of sustained flaming ignition, % from 0 to 100"
+    )
+    unavailable: list[DailyFBPParameter] = Field(
+        description=_unavailable_description(DailyFBPParameter)
+    )
+
+
+class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
+    precipitation: float | None = Field(description="24-hour precipitation, mm")
+    grass_curing: float | None = Field(description="Grass curing, %")
+    unavailable: list[DailyWeatherParameter] = Field(
+        description=_unavailable_description(DailyWeatherParameter)
+    )
+
+
+class HourlyPointResponse(BaseModel):
+    datetime: DateTime = Field(
+        description="Target raster hour in UTC",
+        examples=["2026-10-13T20:00:00Z"],
+    )
+    run_type: Literal[RunType.ACTUAL]
+    latitude: float
+    longitude: float
+
+
+class HourlyValueResponse(HourlyPointResponse):
+    parameter: str
+    value: float | None
+
+
+class HourlyFWIValuesResponse(HourlyPointResponse):
+    ffmc: float | None = Field(description="Fine Fuel Moisture Code, unitless index")
+    isi: float | None = Field(description="Initial Spread Index, unitless index")
+    fwi: float | None = Field(description="Fire Weather Index, unitless index")
+    unavailable: list[HourlyFWIParameter] = Field(
+        description=_unavailable_description(HourlyFWIParameter)
+    )
+
+
+class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
+    """Hourly weather samples with UTC hour and point metadata."""
+
+    unavailable: list[SFMSInterpolatedWeatherParameter] = Field(
+        description=_unavailable_description(SFMSInterpolatedWeatherParameter)
+    )
