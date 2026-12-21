@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.daily import DailySeeds, run_daily
+from wps_sfms.daily import DailySeedKeys, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -62,7 +62,7 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     seeds = (
         None
         if reset_from_stations
-        else DailySeeds.from_actuals_before(raster_addresser, datetime_to_process)
+        else DailySeedKeys.from_actuals_before(raster_addresser, datetime_to_process)
     )
 
     async with get_async_read_session_scope() as db_session:

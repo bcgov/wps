@@ -53,7 +53,7 @@ HOURLY_WEATHER_JOBS: WeatherJobs = {
 
 
 @dataclass(frozen=True)
-class Weather:
+class WeatherKeys:
     """The S3 keys of one step's weather rasters."""
 
     temperature: S3Key
@@ -77,13 +77,13 @@ def weather_keys(
     target_datetime: datetime,
     run_type: RunType,
     cadence: Cadence,
-) -> Weather:
+) -> WeatherKeys:
     """The keys a step's weather is written to, so a job can check for weather already there."""
 
     def key(parameter: SFMSInterpolatedWeatherParameter) -> S3Key:
         return raster_addresser.get_weather_key(target_datetime, parameter, run_type, cadence)
 
-    return Weather(
+    return WeatherKeys(
         temperature=key(SFMSInterpolatedWeatherParameter.TEMP),
         relative_humidity=key(SFMSInterpolatedWeatherParameter.RH),
         wind_speed=key(SFMSInterpolatedWeatherParameter.WIND_SPEED),
@@ -96,7 +96,7 @@ async def interpolate_weather(
     run_context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
     interpolation_jobs: WeatherJobs,
-) -> Weather:
+) -> WeatherKeys:
     """
     Interpolate the step's weather from its station observations, each parameter tracked as its
     own job and recorded in the manifest once it's written.

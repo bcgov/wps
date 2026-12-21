@@ -12,7 +12,7 @@ from wps_shared.sfms.raster_addresser import SFMSInterpolatedWeatherParameter as
 
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
 from wps_sfms.steps.fbp import _resolve_percent_conifer_path, calculate_primary_fbp
-from wps_sfms.steps.weather import Weather
+from wps_sfms.steps.weather import WeatherKeys
 from wps_sfms.tests.run_test_utils import (
     FMC_KEY,
     FWI_KEYS,
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures("some_bucket")
 
 GRASS_CURING_KEY = "sfms_ng/static/archive/percent_grass_curing/abc123.tif"
 
-WEATHER = Weather(
+WEATHER = WeatherKeys(
     temperature=WEATHER_KEYS[WeatherParameter.TEMP],
     relative_humidity=WEATHER_KEYS[WeatherParameter.RH],
     wind_speed=WEATHER_KEYS[WeatherParameter.WIND_SPEED],

@@ -7,12 +7,12 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.sfms.raster_addresser import FBPParameter
 
-from wps_sfms.daily import DailySeeds, MissingSeedsError, require_seeds, run_daily
+from wps_sfms.daily import DailySeedKeys, MissingSeedsError, require_seeds, run_daily
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.steps.weather import Weather
+from wps_sfms.steps.weather import WeatherKeys
 from wps_sfms.tests.run_test_utils import a_run, station_weather
 
-WEATHER = Weather("temperature", "rh", "wind_speed", "wind_direction", "precipitation")
+WEATHER = WeatherKeys("temperature", "rh", "wind_speed", "wind_direction", "precipitation")
 PRIMARY_FBP = {FBPParameter.ROS: "ros"}
 
 pytestmark = pytest.mark.usefixtures("some_bucket")
@@ -56,10 +56,10 @@ async def test_each_step_reads_the_outputs_of_the_steps_before_it(steps):
     run = a_daily_run()
     stations = station_weather()
 
-    day = await run_daily(
+    daily_raster_keys = await run_daily(
         run,
         stations,
-        seeds=DailySeeds(ffmc="previous_ffmc", dmc="previous_dmc", dc="previous_dc"),
+        seeds=DailySeedKeys(ffmc="previous_ffmc", dmc="previous_dmc", dc="previous_dc"),
     )
 
     assert steps.mock_calls == [
@@ -78,9 +78,11 @@ async def test_each_step_reads_the_outputs_of_the_steps_before_it(steps):
             run, "temporal_fuel", "ffmc", "dmc", "dc", "isi", "bui"
         ),
     ]
-    assert day.fwi == "fwi"
-    assert day.seeds_for_the_next_day() == DailySeeds(ffmc="ffmc", dmc="dmc", dc="dc")
-    assert day.primary_fbp == PRIMARY_FBP
+    assert daily_raster_keys.fwi == "fwi"
+    assert daily_raster_keys.seeds_for_the_next_day() == DailySeedKeys(
+        ffmc="ffmc", dmc="dmc", dc="dc"
+    )
+    assert daily_raster_keys.primary_fbp == PRIMARY_FBP
     # a run that succeeds writes its manifest once
     run.s3_client.put_object.assert_awaited_once()
     assert run.manifest.status == "success"
@@ -104,7 +106,7 @@ async def test_a_reset_interpolates_ffmc_dmc_and_dc_and_derives_the_rest_from_th
 @pytest.mark.anyio
 async def test_missing_seeds_fail_the_run_after_the_rasters_that_need_none(steps):
     run = a_daily_run(seeds_exist=False)
-    seeds = DailySeeds(ffmc="previous_ffmc", dmc="previous_dmc", dc="previous_dc")
+    seeds = DailySeedKeys(ffmc="previous_ffmc", dmc="previous_dmc", dc="previous_dc")
 
     with pytest.raises(MissingSeedsError, match="ffmc=previous_ffmc"):
         await run_daily(run, station_weather(), seeds=seeds)
@@ -146,7 +148,7 @@ async def test_a_failed_step_stops_the_run_and_writes_its_manifest_with_the_fail
 async def test_require_seeds_names_every_missing_seed():
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(side_effect=lambda key: key == "ffmc.tif")
-    seeds = DailySeeds(ffmc="ffmc.tif", dmc="dmc.tif", dc="dc.tif")
+    seeds = DailySeedKeys(ffmc="ffmc.tif", dmc="dmc.tif", dc="dc.tif")
 
     with pytest.raises(MissingSeedsError, match="dmc=dmc.tif, dc=dc.tif"):
         await require_seeds(s3_client, seeds)
@@ -157,15 +159,15 @@ async def test_require_seeds_passes_when_every_seed_exists():
     s3_client = MagicMock()
     s3_client.all_objects_exist = AsyncMock(return_value=True)
 
-    await require_seeds(s3_client, DailySeeds(ffmc="ffmc.tif", dmc="dmc.tif", dc="dc.tif"))
+    await require_seeds(s3_client, DailySeedKeys(ffmc="ffmc.tif", dmc="dmc.tif", dc="dc.tif"))
 
 
 def test_a_days_seeds_are_the_actual_ffmc_dmc_and_dc_of_the_day_before():
-    seeds = DailySeeds.from_actuals_before(
+    seeds = DailySeedKeys.from_actuals_before(
         SFMSNGRasterAddresser(), datetime(2025, 7, 4, 20, tzinfo=timezone.utc)
     )
 
-    assert seeds == DailySeeds(
+    assert seeds == DailySeedKeys(
         ffmc="sfms_ng/actual/2025/07/03/ffmc_20250703.tif",
         dmc="sfms_ng/actual/2025/07/03/dmc_20250703.tif",
         dc="sfms_ng/actual/2025/07/03/dc_20250703.tif",

@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.daily import DailySeeds, require_seeds, run_daily
+from wps_sfms.daily import DailySeedKeys, require_seeds, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -83,7 +83,7 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     async with S3Client() as s3_client:
         # the first date seeds from the latest actuals, so a missing one fails the batch before
         # anything is written
-        seeds = DailySeeds.from_actuals_before(raster_addresser, datetimes_to_process[0])
+        seeds = DailySeedKeys.from_actuals_before(raster_addresser, datetimes_to_process[0])
         await require_seeds(s3_client, seeds)
 
         async with get_async_read_session_scope() as read_session:
@@ -134,9 +134,9 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 fuel_type_raster=fuel_type_raster,
                 station_codes=station_codes,
             )
-            forecast_rasters = await run_daily(run_context, sfms_forecasts, seeds=seeds)
+            daily_raster_keys = await run_daily(run_context, sfms_forecasts, seeds=seeds)
             # the next date calculates forward from this date's forecasts, not from actuals
-            seeds = forecast_rasters.seeds_for_the_next_day()
+            seeds = daily_raster_keys.seeds_for_the_next_day()
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())
 

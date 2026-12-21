@@ -6,12 +6,12 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.sfms.cadence import HOURLY_CADENCE
 
-from wps_sfms.hourly import HourlyRasters, run_hour
+from wps_sfms.hourly import HourlyRasterKeys, run_hour
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.steps.weather import Weather
+from wps_sfms.steps.weather import WeatherKeys
 from wps_sfms.tests.run_test_utils import a_run, station_weather
 
-WEATHER = Weather("temperature", "rh", "wind_speed", "wind_direction", "precipitation")
+WEATHER = WeatherKeys("temperature", "rh", "wind_speed", "wind_direction", "precipitation")
 
 pytestmark = pytest.mark.usefixtures("some_bucket")
 
@@ -51,7 +51,7 @@ async def test_an_hour_calculates_forward_from_the_previous_hours_ffmc(steps):
     run = an_hourly_run()
     stations = station_weather()
 
-    hour = await run_hour(
+    hourly_raster_keys = await run_hour(
         run,
         stations,
         interpolated_weather=None,
@@ -62,7 +62,9 @@ async def test_an_hour_calculates_forward_from_the_previous_hours_ffmc(steps):
     steps.calculate_hourly_ffmc.assert_awaited_once_with(run, WEATHER, "previous_ffmc")
     steps.calculate_hourly_isi.assert_awaited_once_with(run, "ffmc", "wind_speed")
     steps.calculate_hourly_fwi.assert_awaited_once_with(run, "isi", "daily_bui")
-    assert hour == HourlyRasters(weather=WEATHER, ffmc="ffmc", isi="isi", fwi="fwi")
+    assert hourly_raster_keys == HourlyRasterKeys(
+        weather=WEATHER, ffmc="ffmc", isi="isi", fwi="fwi"
+    )
     assert run.manifest.status == "success"
 
 
@@ -87,7 +89,7 @@ async def test_weather_an_earlier_run_interpolated_isnt_interpolated_again(steps
 async def test_without_a_daily_bui_only_fwi_is_skipped_and_the_run_succeeds(steps):
     run = an_hourly_run()
 
-    hour = await run_hour(
+    hourly_raster_keys = await run_hour(
         run,
         station_weather(),
         interpolated_weather=None,
@@ -96,7 +98,11 @@ async def test_without_a_daily_bui_only_fwi_is_skipped_and_the_run_succeeds(step
     )
 
     steps.calculate_hourly_fwi.assert_not_awaited()
-    assert (hour.ffmc, hour.isi, hour.fwi) == ("ffmc", "isi", None)
+    assert (hourly_raster_keys.ffmc, hourly_raster_keys.isi, hourly_raster_keys.fwi) == (
+        "ffmc",
+        "isi",
+        None,
+    )
     # the winter gap is expected, so it's not a failure
     assert run.manifest.status == "success"
 

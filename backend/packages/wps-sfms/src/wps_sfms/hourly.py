@@ -17,16 +17,16 @@ from wps_sfms.steps.fwi import (
     calculate_hourly_isi,
     interpolate_hourly_ffmc_from_stations,
 )
-from wps_sfms.steps.weather import HOURLY_WEATHER_JOBS, Weather, interpolate_weather
+from wps_sfms.steps.weather import HOURLY_WEATHER_JOBS, WeatherKeys, interpolate_weather
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class HourlyRasters:
+class HourlyRasterKeys:
     """The S3 keys of the rasters one hour's run wrote or reused."""
 
-    weather: Weather
+    weather: WeatherKeys
     ffmc: S3Key
     isi: S3Key
     fwi: S3Key | None
@@ -37,10 +37,10 @@ async def run_hour(
     run_context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
     *,
-    interpolated_weather: Weather | None,
+    interpolated_weather: WeatherKeys | None,
     previous_ffmc: S3Key | None,
     daily_bui: S3Key | None,
-) -> HourlyRasters:
+) -> HourlyRasterKeys:
     """
     Calculate one hour's rasters and write the run's manifest, with the error if a step fails.
 
@@ -73,4 +73,4 @@ async def run_hour(
         await run_context.write_manifest(error)
         raise
     await run_context.write_manifest()
-    return HourlyRasters(weather=weather, ffmc=ffmc, isi=isi, fwi=fwi)
+    return HourlyRasterKeys(weather=weather, ffmc=ffmc, isi=isi, fwi=fwi)

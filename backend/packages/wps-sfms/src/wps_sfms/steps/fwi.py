@@ -33,7 +33,7 @@ from wps_sfms.processors.fwi_calculators import (
 from wps_sfms.processors.idw import Interpolator
 from wps_sfms.raster_inputs import FWIInputs
 from wps_sfms.run_context import SFMSRunContext
-from wps_sfms.steps.weather import Weather, interpolate_raster
+from wps_sfms.steps.weather import WeatherKeys, interpolate_raster
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 
 async def calculate_ffmc(
-    run_context: SFMSRunContext, weather: Weather, previous_ffmc: S3Key
+    run_context: SFMSRunContext, weather: WeatherKeys, previous_ffmc: S3Key
 ) -> S3Key:
     """Daily FFMC, from the day's weather and the day before's FFMC."""
     run_context.manifest.record_seed_rasters({FWIParameter.FFMC: previous_ffmc})
@@ -56,7 +56,7 @@ async def calculate_ffmc(
 
 
 async def calculate_hourly_ffmc(
-    run_context: SFMSRunContext, weather: Weather, previous_ffmc: S3Key
+    run_context: SFMSRunContext, weather: WeatherKeys, previous_ffmc: S3Key
 ) -> S3Key:
     """Hourly FFMC, from the hour's weather and the hour before's FFMC."""
     run_context.manifest.record_seed_rasters({FWIParameter.FFMC: previous_ffmc})
@@ -70,7 +70,7 @@ async def calculate_hourly_ffmc(
 
 
 async def calculate_dmc(
-    run_context: SFMSRunContext, weather: Weather, previous_dmc: S3Key
+    run_context: SFMSRunContext, weather: WeatherKeys, previous_dmc: S3Key
 ) -> S3Key:
     """DMC, from the day's weather and the day before's DMC."""
     run_context.manifest.record_seed_rasters({FWIParameter.DMC: previous_dmc})
@@ -83,7 +83,9 @@ async def calculate_dmc(
     )
 
 
-async def calculate_dc(run_context: SFMSRunContext, weather: Weather, previous_dc: S3Key) -> S3Key:
+async def calculate_dc(
+    run_context: SFMSRunContext, weather: WeatherKeys, previous_dc: S3Key
+) -> S3Key:
     """DC, from the day's weather and the day before's DC."""
     run_context.manifest.record_seed_rasters({FWIParameter.DC: previous_dc})
     return await _calculate(
@@ -214,7 +216,7 @@ async def interpolate_dc_from_stations(
     )
 
 
-def _ffmc_weather(weather: Weather) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
+def _ffmc_weather(weather: WeatherKeys) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
     return {
         SFMSInterpolatedWeatherParameter.TEMP: weather.temperature,
         SFMSInterpolatedWeatherParameter.RH: weather.relative_humidity,
@@ -223,7 +225,7 @@ def _ffmc_weather(weather: Weather) -> dict[SFMSInterpolatedWeatherParameter, S3
     }
 
 
-def _dmc_and_dc_weather(weather: Weather) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
+def _dmc_and_dc_weather(weather: WeatherKeys) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
     return {
         SFMSInterpolatedWeatherParameter.TEMP: weather.temperature,
         SFMSInterpolatedWeatherParameter.RH: weather.relative_humidity,

@@ -30,14 +30,14 @@ from wps_sfms.steps.fwi import (
     interpolate_dmc_from_stations,
     interpolate_hourly_ffmc_from_stations,
 )
-from wps_sfms.steps.weather import Weather
+from wps_sfms.steps.weather import WeatherKeys
 from wps_sfms.tests.run_test_utils import WEATHER_KEYS, a_run, station_weather
 
 # manifest keys strip this bucket's GDAL prefix
 pytestmark = pytest.mark.usefixtures("some_bucket")
 
 GDAL = "/vsis3/some bucket/"
-WEATHER = Weather(
+WEATHER = WeatherKeys(
     temperature=WEATHER_KEYS[WeatherParameter.TEMP],
     relative_humidity=WEATHER_KEYS[WeatherParameter.RH],
     wind_speed=WEATHER_KEYS[WeatherParameter.WIND_SPEED],

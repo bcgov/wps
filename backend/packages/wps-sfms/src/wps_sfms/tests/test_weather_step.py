@@ -12,7 +12,7 @@ from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.steps.weather import (
     DAILY_WEATHER_JOBS,
     HOURLY_WEATHER_JOBS,
-    Weather,
+    WeatherKeys,
     interpolate_weather,
 )
 from wps_sfms.tests.run_test_utils import a_run, station_weather
@@ -49,7 +49,7 @@ async def test_weather_interpolation_records_statics_and_outputs(
         "dem": "sfms/static/bc_elevation.tif",
         "mask": "sfms/static/bc_mask.tif",
     }
-    assert weather == Weather(
+    assert weather == WeatherKeys(
         temperature="sfms_ng/actual/2025/07/04/temperature_20250704.tif",
         relative_humidity="sfms_ng/actual/2025/07/04/relative_humidity_20250704.tif",
         wind_speed="sfms_ng/actual/2025/07/04/wind_speed_20250704.tif",

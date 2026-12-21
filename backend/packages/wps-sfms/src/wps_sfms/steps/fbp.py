@@ -17,7 +17,7 @@ from wps_sfms.processors.primary_fire_behaviour import PrimaryFireBehaviourProce
 from wps_sfms.raster_inputs import PrimaryFireBehaviourInputs
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.steps.weather import Weather
+from wps_sfms.steps.weather import WeatherKeys
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ async def calculate_primary_fbp(
     fmc: S3Key,
     ffmc: S3Key,
     bui: S3Key,
-    weather: Weather,
+    weather: WeatherKeys,
 ) -> dict[FBPParameter, S3Key]:
     """
     Calculate the same-day primary FBP products on the date's temporal fuel, from its FMC, FFMC,

@@ -32,12 +32,13 @@ from wps_sfms.steps.fwi import (
 )
 from wps_sfms.steps.ignition_probability import calculate_ignition_probability
 from wps_sfms.steps.temporal_fuel import resolve_temporal_fuel
-from wps_sfms.steps.weather import DAILY_WEATHER_JOBS, Weather, interpolate_weather
+from wps_sfms.steps.weather import DAILY_WEATHER_JOBS, WeatherKeys, interpolate_weather
 
 
 @dataclass(frozen=True)
-class DailySeeds:
-    """The FFMC, DMC and DC a day's run calculates forward from: the day before's."""
+class DailySeedKeys:
+    """The S3 keys of the FFMC, DMC and DC a day's run calculates forward from: the day
+    before's."""
 
     ffmc: S3Key
     dmc: S3Key
@@ -46,7 +47,7 @@ class DailySeeds:
     @classmethod
     def from_actuals_before(
         cls, raster_addresser: SFMSNGRasterAddresser, day: datetime
-    ) -> "DailySeeds":
+    ) -> "DailySeedKeys":
         """
         The seeds of ``day``: the actual FFMC, DMC and DC of the day before it.
 
@@ -67,11 +68,11 @@ class DailySeeds:
 
 
 @dataclass(frozen=True)
-class DailyRasters:
+class DailyRasterKeys:
     """The S3 keys of the rasters one day's run wrote or reused."""
 
     fmc: S3Key
-    weather: Weather
+    weather: WeatherKeys
     danger_rating: S3Key | None
     """None when no station had a danger rating."""
     ffmc: S3Key
@@ -84,16 +85,16 @@ class DailyRasters:
     primary_fbp: Mapping[FBPParameter, S3Key]
     ignition_probability: S3Key
 
-    def seeds_for_the_next_day(self) -> DailySeeds:
+    def seeds_for_the_next_day(self) -> DailySeedKeys:
         """This day's FFMC, DMC and DC, which the next day calculates forward from."""
-        return DailySeeds(ffmc=self.ffmc, dmc=self.dmc, dc=self.dc)
+        return DailySeedKeys(ffmc=self.ffmc, dmc=self.dmc, dc=self.dc)
 
 
 class MissingSeedsError(RuntimeError):
     """A run's seed rasters don't exist, so it can't be calculated."""
 
 
-async def require_seeds(s3_client: S3Client, seeds: DailySeeds) -> None:
+async def require_seeds(s3_client: S3Client, seeds: DailySeedKeys) -> None:
     """
     Check a run's seeds exist, so a missing seed fails it before anything is calculated from it.
 
@@ -112,8 +113,8 @@ async def run_daily(
     run_context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
     *,
-    seeds: DailySeeds | None,
-) -> DailyRasters:
+    seeds: DailySeedKeys | None,
+) -> DailyRasterKeys:
     """
     Calculate one day's rasters and write the run's manifest, with the error if a step fails.
 
@@ -156,7 +157,7 @@ async def run_daily(
         await run_context.write_manifest(error)
         raise
     await run_context.write_manifest()
-    return DailyRasters(
+    return DailyRasterKeys(
         fmc=fmc,
         weather=weather,
         danger_rating=danger_rating,

@@ -17,7 +17,7 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.hourly import HourlyRasters, run_hour
+from wps_sfms.hourly import HourlyRasterKeys, run_hour
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.steps.weather import weather_keys
@@ -111,7 +111,7 @@ async def run_sfms_hourly_actual(
     s3_client: S3Client,
     raster_addresser: SFMSNGRasterAddresser,
     fuel_type_raster: FuelTypeRaster,
-) -> HourlyRasters | None:
+) -> HourlyRasterKeys | None:
     """
     Interpolate one hour's weather and calculate its hourly FFMC, ISI and FWI, doing only what
     the hour is missing: its weather is reused when it's already there, and its FWI is skipped
@@ -212,7 +212,7 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
         async with ClientSession() as client_session:
             wfwx_api = WfwxApi(client_session)
             for hour in hours:
-                hour_rasters = await run_sfms_hourly_actual(
+                hour_raster_keys = await run_sfms_hourly_actual(
                     hour,
                     existing=existing,
                     previous_ffmc=previous_ffmc,
@@ -223,8 +223,8 @@ async def run_sfms_hourly_actuals(current_hour: datetime) -> None:
                 )
                 # the next hour calculates forward from this hour's FFMC: written by this run, or
                 # by an earlier one when this run started none
-                if hour_rasters is not None:
-                    previous_ffmc = hour_rasters.ffmc
+                if hour_raster_keys is not None:
+                    previous_ffmc = hour_raster_keys.ffmc
                 else:
                     ffmc = fwi_output_keys(hour, raster_addresser)[FWIParameter.FFMC]
                     previous_ffmc = ffmc if ffmc in existing else None
