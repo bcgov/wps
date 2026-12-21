@@ -28,7 +28,7 @@ async def calculate_primary_fbp(
     fmc: S3Key,
     ffmc: S3Key,
     bui: S3Key,
-    weather: WeatherKeys,
+    weather_keys: WeatherKeys,
 ) -> dict[FBPParameter, S3Key]:
     """
     Calculate the same-day primary FBP products on the date's temporal fuel, from its FMC, FFMC,
@@ -52,8 +52,8 @@ async def calculate_primary_fbp(
             fuel_key=addresser.gdal_path(temporal_fuel),
             ffmc_key=addresser.gdal_path(ffmc),
             bui_key=addresser.gdal_path(bui),
-            wind_speed_key=addresser.gdal_path(weather.wind_speed),
-            wind_direction_key=addresser.gdal_path(weather.wind_direction),
+            wind_speed_key=addresser.gdal_path(weather_keys.wind_speed),
+            wind_direction_key=addresser.gdal_path(weather_keys.wind_direction),
             slope_key=addresser.gdal_path(slope_key),
             aspect_key=addresser.gdal_path(aspect_key),
             percent_conifer_key=percent_conifer_path,

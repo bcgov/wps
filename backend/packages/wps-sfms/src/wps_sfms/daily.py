@@ -130,7 +130,7 @@ async def run_daily(
     """
     try:
         fmc = await calculate_fmc(run_context)
-        weather = await interpolate_weather(run_context, station_weather, DAILY_WEATHER_JOBS)
+        weather_keys = await interpolate_weather(run_context, station_weather, DAILY_WEATHER_JOBS)
         danger_rating = await interpolate_danger_rating(run_context, station_weather)
 
         if seeds is None:
@@ -139,16 +139,16 @@ async def run_daily(
             dc = await interpolate_dc_from_stations(run_context, station_weather)
         else:
             await require_seeds(run_context.s3_client, seeds)
-            ffmc = await calculate_ffmc(run_context, weather, seeds.ffmc)
-            dmc = await calculate_dmc(run_context, weather, seeds.dmc)
-            dc = await calculate_dc(run_context, weather, seeds.dc)
-        isi = await calculate_isi(run_context, ffmc, weather.wind_speed)
+            ffmc = await calculate_ffmc(run_context, weather_keys, seeds.ffmc)
+            dmc = await calculate_dmc(run_context, weather_keys, seeds.dmc)
+            dc = await calculate_dc(run_context, weather_keys, seeds.dc)
+        isi = await calculate_isi(run_context, ffmc, weather_keys.wind_speed)
         bui = await calculate_bui(run_context, dmc, dc)
         fwi = await calculate_fwi(run_context, isi, bui)
 
         temporal_fuel = await resolve_temporal_fuel(run_context)
         primary_fbp = await calculate_primary_fbp(
-            run_context, temporal_fuel, fmc, ffmc, bui, weather
+            run_context, temporal_fuel, fmc, ffmc, bui, weather_keys
         )
         ignition_probability = await calculate_ignition_probability(
             run_context, temporal_fuel, ffmc, dmc, dc, isi, bui
@@ -159,7 +159,7 @@ async def run_daily(
     await run_context.write_manifest()
     return DailyRasterKeys(
         fmc=fmc,
-        weather=weather,
+        weather=weather_keys,
         danger_rating=danger_rating,
         ffmc=ffmc,
         dmc=dmc,

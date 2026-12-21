@@ -54,14 +54,14 @@ async def run_hour(
     :return: The keys of the hour's rasters
     """
     try:
-        weather = interpolated_weather or await interpolate_weather(
+        weather_keys = interpolated_weather or await interpolate_weather(
             run_context, station_weather, HOURLY_WEATHER_JOBS
         )
         if previous_ffmc is None:
             ffmc = await interpolate_hourly_ffmc_from_stations(run_context, station_weather)
         else:
-            ffmc = await calculate_hourly_ffmc(run_context, weather, previous_ffmc)
-        isi = await calculate_hourly_isi(run_context, ffmc, weather.wind_speed)
+            ffmc = await calculate_hourly_ffmc(run_context, weather_keys, previous_ffmc)
+        isi = await calculate_hourly_isi(run_context, ffmc, weather_keys.wind_speed)
         if daily_bui is None:
             logger.info(
                 "No daily BUI for %s yet: skipping its FWI", run_context.target_datetime.isoformat()
@@ -73,4 +73,4 @@ async def run_hour(
         await run_context.write_manifest(error)
         raise
     await run_context.write_manifest()
-    return HourlyRasterKeys(weather=weather, ffmc=ffmc, isi=isi, fwi=fwi)
+    return HourlyRasterKeys(weather=weather_keys, ffmc=ffmc, isi=isi, fwi=fwi)

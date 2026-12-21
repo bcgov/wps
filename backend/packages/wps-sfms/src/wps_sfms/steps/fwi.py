@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 
 async def calculate_ffmc(
-    run_context: SFMSRunContext, weather: WeatherKeys, previous_ffmc: S3Key
+    run_context: SFMSRunContext, weather_keys: WeatherKeys, previous_ffmc: S3Key
 ) -> S3Key:
     """Daily FFMC, from the day's weather and the day before's FFMC."""
     run_context.manifest.record_seed_rasters({FWIParameter.FFMC: previous_ffmc})
@@ -50,13 +50,13 @@ async def calculate_ffmc(
         run_context,
         FFMCCalculator(),
         SFMSRunLogJobName.FFMC_CALCULATION,
-        weather=_ffmc_weather(weather),
-        indices={FWIParameter.FFMC: previous_ffmc},
+        weather_keys=_weather_keys_ffmc_reads(weather_keys),
+        index_keys={FWIParameter.FFMC: previous_ffmc},
     )
 
 
 async def calculate_hourly_ffmc(
-    run_context: SFMSRunContext, weather: WeatherKeys, previous_ffmc: S3Key
+    run_context: SFMSRunContext, weather_keys: WeatherKeys, previous_ffmc: S3Key
 ) -> S3Key:
     """Hourly FFMC, from the hour's weather and the hour before's FFMC."""
     run_context.manifest.record_seed_rasters({FWIParameter.FFMC: previous_ffmc})
@@ -64,13 +64,13 @@ async def calculate_hourly_ffmc(
         run_context,
         HourlyFFMCCalculator(),
         SFMSRunLogJobName.HOURLY_FFMC_CALCULATION,
-        weather=_ffmc_weather(weather),
-        indices={FWIParameter.FFMC: previous_ffmc},
+        weather_keys=_weather_keys_ffmc_reads(weather_keys),
+        index_keys={FWIParameter.FFMC: previous_ffmc},
     )
 
 
 async def calculate_dmc(
-    run_context: SFMSRunContext, weather: WeatherKeys, previous_dmc: S3Key
+    run_context: SFMSRunContext, weather_keys: WeatherKeys, previous_dmc: S3Key
 ) -> S3Key:
     """DMC, from the day's weather and the day before's DMC."""
     run_context.manifest.record_seed_rasters({FWIParameter.DMC: previous_dmc})
@@ -78,13 +78,13 @@ async def calculate_dmc(
         run_context,
         DMCCalculator(),
         SFMSRunLogJobName.DMC_CALCULATION,
-        weather=_dmc_and_dc_weather(weather),
-        indices={FWIParameter.DMC: previous_dmc},
+        weather_keys=_weather_keys_dmc_and_dc_read(weather_keys),
+        index_keys={FWIParameter.DMC: previous_dmc},
     )
 
 
 async def calculate_dc(
-    run_context: SFMSRunContext, weather: WeatherKeys, previous_dc: S3Key
+    run_context: SFMSRunContext, weather_keys: WeatherKeys, previous_dc: S3Key
 ) -> S3Key:
     """DC, from the day's weather and the day before's DC."""
     run_context.manifest.record_seed_rasters({FWIParameter.DC: previous_dc})
@@ -92,8 +92,8 @@ async def calculate_dc(
         run_context,
         DCCalculator(),
         SFMSRunLogJobName.DC_CALCULATION,
-        weather=_dmc_and_dc_weather(weather),
-        indices={FWIParameter.DC: previous_dc},
+        weather_keys=_weather_keys_dmc_and_dc_read(weather_keys),
+        index_keys={FWIParameter.DC: previous_dc},
     )
 
 
@@ -106,8 +106,8 @@ async def calculate_isi(run_context: SFMSRunContext, ffmc: S3Key, wind_speed: S3
         run_context,
         ISICalculator(),
         SFMSRunLogJobName.ISI_CALCULATION,
-        weather={SFMSInterpolatedWeatherParameter.WIND_SPEED: wind_speed},
-        indices={FWIParameter.FFMC: ffmc},
+        weather_keys={SFMSInterpolatedWeatherParameter.WIND_SPEED: wind_speed},
+        index_keys={FWIParameter.FFMC: ffmc},
     )
 
 
@@ -119,8 +119,8 @@ async def calculate_hourly_isi(
         run_context,
         ISICalculator(),
         SFMSRunLogJobName.HOURLY_ISI_CALCULATION,
-        weather={SFMSInterpolatedWeatherParameter.WIND_SPEED: wind_speed},
-        indices={FWIParameter.FFMC: ffmc},
+        weather_keys={SFMSInterpolatedWeatherParameter.WIND_SPEED: wind_speed},
+        index_keys={FWIParameter.FFMC: ffmc},
     )
 
 
@@ -130,8 +130,8 @@ async def calculate_bui(run_context: SFMSRunContext, dmc: S3Key, dc: S3Key) -> S
         run_context,
         BUICalculator(),
         SFMSRunLogJobName.BUI_CALCULATION,
-        weather={},
-        indices={FWIParameter.DMC: dmc, FWIParameter.DC: dc},
+        weather_keys={},
+        index_keys={FWIParameter.DMC: dmc, FWIParameter.DC: dc},
     )
 
 
@@ -141,8 +141,8 @@ async def calculate_fwi(run_context: SFMSRunContext, isi: S3Key, bui: S3Key) -> 
         run_context,
         FWIFinalCalculator(),
         SFMSRunLogJobName.FWI_CALCULATION,
-        weather={},
-        indices={FWIParameter.ISI: isi, FWIParameter.BUI: bui},
+        weather_keys={},
+        index_keys={FWIParameter.ISI: isi, FWIParameter.BUI: bui},
     )
 
 
@@ -156,8 +156,8 @@ async def calculate_hourly_fwi(run_context: SFMSRunContext, isi: S3Key, daily_bu
         run_context,
         FWIFinalCalculator(),
         SFMSRunLogJobName.HOURLY_FWI_CALCULATION,
-        weather={},
-        indices={FWIParameter.ISI: isi, FWIParameter.BUI: daily_bui},
+        weather_keys={},
+        index_keys={FWIParameter.ISI: isi, FWIParameter.BUI: daily_bui},
     )
 
 
@@ -216,20 +216,24 @@ async def interpolate_dc_from_stations(
     )
 
 
-def _ffmc_weather(weather: WeatherKeys) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
+def _weather_keys_ffmc_reads(
+    weather_keys: WeatherKeys,
+) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
     return {
-        SFMSInterpolatedWeatherParameter.TEMP: weather.temperature,
-        SFMSInterpolatedWeatherParameter.RH: weather.relative_humidity,
-        SFMSInterpolatedWeatherParameter.WIND_SPEED: weather.wind_speed,
-        SFMSInterpolatedWeatherParameter.PRECIP: weather.precipitation,
+        SFMSInterpolatedWeatherParameter.TEMP: weather_keys.temperature,
+        SFMSInterpolatedWeatherParameter.RH: weather_keys.relative_humidity,
+        SFMSInterpolatedWeatherParameter.WIND_SPEED: weather_keys.wind_speed,
+        SFMSInterpolatedWeatherParameter.PRECIP: weather_keys.precipitation,
     }
 
 
-def _dmc_and_dc_weather(weather: WeatherKeys) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
+def _weather_keys_dmc_and_dc_read(
+    weather_keys: WeatherKeys,
+) -> dict[SFMSInterpolatedWeatherParameter, S3Key]:
     return {
-        SFMSInterpolatedWeatherParameter.TEMP: weather.temperature,
-        SFMSInterpolatedWeatherParameter.RH: weather.relative_humidity,
-        SFMSInterpolatedWeatherParameter.PRECIP: weather.precipitation,
+        SFMSInterpolatedWeatherParameter.TEMP: weather_keys.temperature,
+        SFMSInterpolatedWeatherParameter.RH: weather_keys.relative_humidity,
+        SFMSInterpolatedWeatherParameter.PRECIP: weather_keys.precipitation,
     }
 
 
@@ -238,15 +242,17 @@ async def _calculate(
     calculator: FWICalculator,
     calculation_job: SFMSRunLogJobName,
     *,
-    weather: Mapping[SFMSInterpolatedWeatherParameter, S3Key],
-    indices: Mapping[FWIParameter, S3Key],
+    weather_keys: Mapping[SFMSInterpolatedWeatherParameter, S3Key],
+    index_keys: Mapping[FWIParameter, S3Key],
 ) -> S3Key:
     """Calculate one index with its equation as a tracked job, and record it once it's written."""
     addresser = run_context.raster_addresser
     index = calculator.fwi_param
     inputs = FWIInputs(
-        weather_keys={parameter: addresser.gdal_path(key) for parameter, key in weather.items()},
-        index_keys={parameter: addresser.gdal_path(key) for parameter, key in indices.items()},
+        weather_keys={
+            parameter: addresser.gdal_path(key) for parameter, key in weather_keys.items()
+        },
+        index_keys={parameter: addresser.gdal_path(key) for parameter, key in index_keys.items()},
         output_key=addresser.get_index_key(
             run_context.target_datetime, index, run_context.run_type, run_context.cadence
         ),
