@@ -82,10 +82,8 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
 
     async with S3Client() as s3_client:
         # the first date seeds from the latest actuals, so a missing one fails the batch before
-        # anything is written. Each later date seeds from the forecasts the date before it wrote.
-        seeds = DailySeeds.written_on(
-            raster_addresser, DAILY_CADENCE.step_for(seed_actual_date), RunType.ACTUAL
-        )
+        # anything is written
+        seeds = DailySeeds.from_actuals_before(raster_addresser, datetimes_to_process[0])
         await require_seeds(s3_client, seeds)
 
         async with get_async_read_session_scope() as read_session:
@@ -109,8 +107,8 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     raise RuntimeError(f"No station forecasts found for {datetime_to_process}")
                 station_forecasts_by_datetime[datetime_to_process] = sfms_forecasts
 
-        # each date runs in turn and later dates seed from earlier ones, so the batch stops at the
-        # first date that fails
+        # each date runs in turn and seeds the date after it, so the batch stops at the first date
+        # that fails
         for datetime_to_process, sfms_forecasts in station_forecasts_by_datetime.items():
             station_codes = [forecast.code for forecast in sfms_forecasts]
             saved_run_datetime = get_utc_now()
@@ -136,8 +134,9 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 fuel_type_raster=fuel_type_raster,
                 station_codes=station_codes,
             )
-            day = await run_daily(run_context, sfms_forecasts, seeds=seeds)
-            seeds = day.seeds_for_the_next_day()
+            forecast_rasters = await run_daily(run_context, sfms_forecasts, seeds=seeds)
+            # the next date calculates forward from this date's forecasts, not from actuals
+            seeds = forecast_rasters.seeds_for_the_next_day()
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())
 

@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from pytest_mock import MockerFixture
-from wps_shared.run_type import RunType
 from wps_shared.sfms.raster_addresser import FBPParameter
 
 from wps_sfms.daily import DailySeeds, MissingSeedsError, require_seeds, run_daily
@@ -161,13 +160,13 @@ async def test_require_seeds_passes_when_every_seed_exists():
     await require_seeds(s3_client, DailySeeds(ffmc="ffmc.tif", dmc="dmc.tif", dc="dc.tif"))
 
 
-def test_seeds_are_the_ffmc_dmc_and_dc_a_day_wrote():
-    seeds = DailySeeds.written_on(
-        SFMSNGRasterAddresser(), datetime(2025, 7, 3, 20, tzinfo=timezone.utc), RunType.FORECAST
+def test_a_days_seeds_are_the_actual_ffmc_dmc_and_dc_of_the_day_before():
+    seeds = DailySeeds.from_actuals_before(
+        SFMSNGRasterAddresser(), datetime(2025, 7, 4, 20, tzinfo=timezone.utc)
     )
 
     assert seeds == DailySeeds(
-        ffmc="sfms_ng/forecast/2025/07/03/ffmc_20250703.tif",
-        dmc="sfms_ng/forecast/2025/07/03/dmc_20250703.tif",
-        dc="sfms_ng/forecast/2025/07/03/dc_20250703.tif",
+        ffmc="sfms_ng/actual/2025/07/03/ffmc_20250703.tif",
+        dmc="sfms_ng/actual/2025/07/03/dmc_20250703.tif",
+        dc="sfms_ng/actual/2025/07/03/dc_20250703.tif",
     )

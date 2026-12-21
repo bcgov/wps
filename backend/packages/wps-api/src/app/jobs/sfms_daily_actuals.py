@@ -62,9 +62,7 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     seeds = (
         None
         if reset_from_stations
-        else DailySeeds.written_on(
-            raster_addresser, DAILY_CADENCE.previous(datetime_to_process), RunType.ACTUAL
-        )
+        else DailySeeds.from_actuals_before(raster_addresser, datetime_to_process)
     )
 
     async with get_async_read_session_scope() as db_session:

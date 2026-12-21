@@ -44,19 +44,21 @@ class DailySeeds:
     dc: S3Key
 
     @classmethod
-    def written_on(
-        cls, raster_addresser: SFMSNGRasterAddresser, day: datetime, run_type: RunType
+    def from_actuals_before(
+        cls, raster_addresser: SFMSNGRasterAddresser, day: datetime
     ) -> "DailySeeds":
         """
-        The FFMC, DMC and DC a daily run of ``day`` wrote, to seed the day after it.
+        The seeds of ``day``: the actual FFMC, DMC and DC of the day before it.
 
         :param raster_addresser: Addresser naming the keys
-        :param day: The daily step that wrote them, at 20:00 UTC
-        :param run_type: The run type that wrote them
+        :param day: The daily step being calculated, at 20:00 UTC
         """
+        previous_day = DAILY_CADENCE.previous(day)
 
         def key(index: FWIParameter) -> S3Key:
-            return raster_addresser.get_index_key(day, index, run_type, DAILY_CADENCE)
+            return raster_addresser.get_index_key(
+                previous_day, index, RunType.ACTUAL, DAILY_CADENCE
+            )
 
         return cls(ffmc=key(FWIParameter.FFMC), dmc=key(FWIParameter.DMC), dc=key(FWIParameter.DC))
 
