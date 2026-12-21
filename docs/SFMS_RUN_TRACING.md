@@ -161,8 +161,9 @@ run whose BUI calculation failed has `status` `failed` with `failed_step` `bui_c
 records `input.station_codes`, `input.fuel_raster.base`, `input.seed_rasters`, `output.weather` and
 the FFMC, DMC, DC and ISI it wrote before BUI in `output.fwi`, leaves `output.fbp` as an empty object,
 and records no temporal fuel grid in `input`, `output` or `reused`. Each raster is recorded as soon
-as it's written, so a failure leaves every raster written before it recorded. A run whose
-previous-day FFMC, DMC or DC is missing fails before its run is saved, so it writes no manifest.
+as it's written, so a failure leaves every raster written before it recorded. A daily actuals run
+whose previous-day FFMC, DMC or DC is missing still writes its FMC, weather and danger rating,
+then fails with `failed_step` `daily_actuals` and a `failure_message` naming the missing rasters.
 
 #### `input`
 

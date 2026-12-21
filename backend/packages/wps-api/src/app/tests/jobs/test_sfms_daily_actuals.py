@@ -358,10 +358,10 @@ class TestRunSfmsDailyActuals:
         assert payload["reused"] == {"fuel_raster": "temporal/2024-07-04.tif"}
 
     @pytest.mark.anyio
-    async def test_missing_seeds_fail_the_run_before_anything_is_written(
-        self, mock_dependencies: MockDailySFMSDeps
+    async def test_missing_seeds_fail_the_run_after_the_rasters_that_need_none(
+        self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
     ):
-        """A run without the day before's FFMC, DMC and DC fails before it saves a run."""
+        """A run without the day before's FFMC, DMC and DC still writes its weather, then fails."""
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
         mock_dependencies.s3_client.all_objects_exist = AsyncMock(
             side_effect=lambda key: "dmc" not in key
@@ -373,9 +373,26 @@ class TestRunSfmsDailyActuals:
         ):
             await run_sfms_daily_actuals(target_date)
 
-        mock_dependencies.save_sfms_run.assert_not_awaited()
-        mock_dependencies.temp_processor.process.assert_not_called()
-        mock_dependencies.s3_client.put_object.assert_not_called()
+        assert tracked_jobs == [
+            SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
+            SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
+            SFMSRunLogJobName.RH_INTERPOLATION,
+            SFMSRunLogJobName.WIND_SPEED_INTERPOLATION,
+            SFMSRunLogJobName.WIND_DIRECTION_INTERPOLATION,
+            SFMSRunLogJobName.PRECIPITATION_INTERPOLATION,
+            SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,
+        ]
+        mock_dependencies.fwi_processor.calculate_index.assert_not_called()
+        mock_dependencies.primary_fbp_processor.process.assert_not_called()
+        payload = json.loads(mock_dependencies.s3_client.put_object.await_args.kwargs["body"])
+        assert payload["status"] == "failed"
+        assert payload["failed_step"] == "daily_actuals"
+        assert "dmc=sfms_ng/actual/2024/07/03/dmc_20240703.tif" in payload["failure_message"]
+        assert payload["output"]["weather"]["temperature"] == (
+            "sfms_ng/actual/2024/07/04/temperature_20240704.tif"
+        )
+        assert payload["output"]["fwi"] == {}
+        assert payload["input"]["seed_rasters"] == {}
 
 
 class TestFWIBranches:

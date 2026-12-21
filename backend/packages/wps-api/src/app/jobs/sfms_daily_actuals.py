@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.daily import DailySeeds, require_seeds, run_daily
+from wps_sfms.daily import DailySeeds, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_shared.chatops_notification import send_chatops_notification
@@ -48,8 +48,8 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     :param target_date: The date to run, as a UTC datetime
     :param reset_fwi: Reset FFMC, DMC and DC from station observations, whatever the date,
         rather than calculating them forward from the day before
-    :raises MissingSeedsError: when the day before's FFMC, DMC or DC is missing, before anything
-        is written
+    :raises MissingSeedsError: when the day before's FFMC, DMC or DC is missing, once the day's
+        FMC, weather and danger rating are written
     """
     assert_all_utc(target_date)
     logger.info("Starting SFMS daily actuals for %s", target_date.date())
@@ -74,10 +74,6 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     logger.info("Using reference raster: %s", fuel_type_raster.object_store_path)
 
     async with S3Client() as s3_client:
-        # a missing seed fails the run before it writes anything
-        if seeds is not None:
-            await require_seeds(s3_client, seeds)
-
         # Fetch station observations from WF1
         async with ClientSession() as session:
             wfwx_api = WfwxApi(session)

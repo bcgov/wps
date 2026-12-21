@@ -93,8 +93,7 @@ class MissingSeedsError(RuntimeError):
 
 async def require_seeds(s3_client: S3Client, seeds: DailySeeds) -> None:
     """
-    Check a run's seeds exist before it starts, so a missing seed fails it before it writes
-    anything.
+    Check a run's seeds exist, so a missing seed fails it before anything is calculated from it.
 
     :raises MissingSeedsError: naming every seed that doesn't exist
     """
@@ -116,6 +115,10 @@ async def run_daily(
     """
     Calculate one day's rasters and write the run's manifest, with the error if a step fails.
 
+    A missing seed fails the run once FMC, weather and danger rating, which don't need one, are
+    written. A day after a failed day still gets its weather, and the failure is reported every
+    day until FFMC, DMC and DC are reset from the stations.
+
     :param run_context: The day's run
     :param station_weather: The day's station observations or forecasts
     :param seeds: The day before's FFMC, DMC and DC to calculate forward from, or None to
@@ -132,6 +135,7 @@ async def run_daily(
             dmc = await interpolate_dmc_from_stations(run_context, station_weather)
             dc = await interpolate_dc_from_stations(run_context, station_weather)
         else:
+            await require_seeds(run_context.s3_client, seeds)
             ffmc = await calculate_ffmc(run_context, weather, seeds.ffmc)
             dmc = await calculate_dmc(run_context, weather, seeds.dmc)
             dc = await calculate_dc(run_context, weather, seeds.dc)

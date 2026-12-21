@@ -45,9 +45,10 @@ def steps(mocker: MockerFixture) -> MagicMock:
     return parent
 
 
-def a_daily_run():
+def a_daily_run(*, seeds_exist: bool = True):
     s3_client = MagicMock()
     s3_client.put_object = AsyncMock()
+    s3_client.all_objects_exist = AsyncMock(return_value=seeds_exist)
     return a_run(s3_client=s3_client, addresser=MagicMock(wraps=SFMSNGRasterAddresser()))
 
 
@@ -99,6 +100,32 @@ async def test_a_reset_interpolates_ffmc_dmc_and_dc_and_derives_the_rest_from_th
     steps.calculate_ffmc.assert_not_awaited()
     steps.calculate_isi.assert_awaited_once_with(run, "ffmc_from_stations", "wind_speed")
     steps.calculate_bui.assert_awaited_once_with(run, "dmc_from_stations", "dc_from_stations")
+
+
+@pytest.mark.anyio
+async def test_missing_seeds_fail_the_run_after_the_rasters_that_need_none(steps):
+    run = a_daily_run(seeds_exist=False)
+    seeds = DailySeeds(ffmc="previous_ffmc", dmc="previous_dmc", dc="previous_dc")
+
+    with pytest.raises(MissingSeedsError, match="ffmc=previous_ffmc"):
+        await run_daily(run, station_weather(), seeds=seeds)
+
+    steps.calculate_fmc.assert_awaited_once()
+    steps.interpolate_weather.assert_awaited_once()
+    steps.interpolate_danger_rating.assert_awaited_once()
+    steps.calculate_ffmc.assert_not_awaited()
+    run.s3_client.put_object.assert_awaited_once()
+    assert run.manifest.failed_step == "daily_actuals"
+
+
+@pytest.mark.anyio
+async def test_a_reset_reads_no_seeds(steps):
+    run = a_daily_run(seeds_exist=False)
+
+    await run_daily(run, station_weather(), seeds=None)
+
+    run.s3_client.all_objects_exist.assert_not_awaited()
+    assert run.manifest.status == "success"
 
 
 @pytest.mark.anyio
