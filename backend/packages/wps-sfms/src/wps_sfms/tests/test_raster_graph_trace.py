@@ -7,8 +7,8 @@ from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeath
 
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_sfms.raster_graph import DAILY_GRAPH, SEED_CHECK_FAILURE, DerivedRaster
-from wps_sfms.raster_graph.node import NodeResult, PlannedNode, Produced
-from wps_sfms.raster_graph.trace import trace_node
+from wps_sfms.raster_graph.node import PlannedNode, Produced
+from wps_sfms.raster_graph.trace import trace_node, trace_skipped
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.tests.run_test_utils import a_run
@@ -35,7 +35,7 @@ def test_a_node_that_ran_traces_its_seeds_and_outputs():
         run,
         DAILY_CADENCE,
         planned(run, "ffmc"),
-        NodeResult(Produced(written={FWIParameter.FFMC: ffmc_key})),
+        Produced(written={FWIParameter.FFMC: ffmc_key}),
     )
 
     assert run.manifest.input.seed_rasters == {"ffmc": YESTERDAYS_FFMC}
@@ -50,7 +50,7 @@ def test_weather_is_traced_by_parameter():
         run,
         DAILY_CADENCE,
         planned(run, "weather"),
-        NodeResult(Produced(written={SFMSInterpolatedWeatherParameter.TEMP: temperature_key})),
+        Produced(written={SFMSInterpolatedWeatherParameter.TEMP: temperature_key}),
     )
 
     assert run.manifest.output.weather == {"temperature": temperature_key}
@@ -63,7 +63,7 @@ def test_a_built_fmc_raster_is_an_input_and_an_output_read_from_static_rasters()
         run,
         DAILY_CADENCE,
         planned(run, "fmc"),
-        NodeResult(Produced(written={DerivedRaster.FMC: FMC_KEY})),
+        Produced(written={DerivedRaster.FMC: FMC_KEY}),
     )
 
     traced = run.manifest
@@ -84,7 +84,7 @@ def test_a_reused_fmc_raster_is_an_input_but_not_an_output():
         run,
         DAILY_CADENCE,
         planned(run, "fmc"),
-        NodeResult(Produced(reused={DerivedRaster.FMC: FMC_KEY})),
+        Produced(reused={DerivedRaster.FMC: FMC_KEY}),
     )
 
     traced = run.manifest
@@ -97,7 +97,7 @@ def test_a_reused_fmc_raster_is_an_input_but_not_an_output():
 
 def test_a_built_fuel_grid_is_an_input_and_an_output():
     run = a_daily_run()
-    result = NodeResult(Produced(written={DerivedRaster.TEMPORAL_FUEL: FUEL_KEY}))
+    result = Produced(written={DerivedRaster.TEMPORAL_FUEL: FUEL_KEY})
 
     trace_node(run, DAILY_CADENCE, planned(run, "temporal_fuel"), result)
 
@@ -109,7 +109,7 @@ def test_a_built_fuel_grid_is_an_input_and_an_output():
 
 def test_a_reused_fuel_grid_is_an_input_but_not_an_output():
     run = a_daily_run()
-    result = NodeResult(Produced(reused={DerivedRaster.TEMPORAL_FUEL: FUEL_KEY}))
+    result = Produced(reused={DerivedRaster.TEMPORAL_FUEL: FUEL_KEY})
 
     trace_node(run, DAILY_CADENCE, planned(run, "temporal_fuel"), result)
 
@@ -121,36 +121,30 @@ def test_a_reused_fuel_grid_is_an_input_but_not_an_output():
 
 def test_only_fmc_and_temporal_fuel_can_be_reused():
     run = a_daily_run()
-    result = NodeResult(Produced(reused={FWIParameter.FFMC: "ffmc.tif"}))
+    result = Produced(reused={FWIParameter.FFMC: "ffmc.tif"})
 
     with pytest.raises(ValueError, match="ffmc reused ffmc, which isn't reusable"):
         trace_node(run, DAILY_CADENCE, planned(run, "ffmc"), result)
 
 
-def test_missing_seeds_are_the_runs_failure_and_nothing_is_read_or_written():
+def test_missing_seeds_are_the_runs_failure_naming_the_nodes_they_skipped():
     run = a_daily_run()
     missing = (f"ffmc={YESTERDAYS_FFMC}",)
 
-    trace_node(run, DAILY_CADENCE, planned(run, "ffmc"), NodeResult(missing_seeds=missing))
+    trace_skipped(run, DAILY_CADENCE, missing, ("ffmc", "isi", "fwi"))
 
     traced = run.manifest
     assert traced.status == "failed"
     assert traced.failed_step == SEED_CHECK_FAILURE
     assert f"ffmc={YESTERDAYS_FFMC}" in traced.failure_message
+    assert "Skipped ffmc, isi, fwi" in traced.failure_message
     assert traced.input.seed_rasters == {}
     assert traced.output.fwi == {}
 
 
-def test_a_node_skipped_for_an_unproduced_input_traces_nothing():
+def test_no_missing_seeds_is_no_failure():
     run = a_daily_run()
 
-    trace_node(
-        run,
-        DAILY_CADENCE,
-        planned(run, "isi"),
-        NodeResult(unproduced_inputs=(FWIParameter.FFMC,)),
-    )
+    trace_skipped(run, DAILY_CADENCE, (), ())
 
-    traced = run.manifest
-    assert traced.status == "running"
-    assert traced.output.fwi == {}
+    assert run.manifest.status == "running"

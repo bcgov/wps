@@ -323,11 +323,11 @@ async def test_an_hour_runs_the_hourly_graph(hour_run, reset_from_stations):
 
     assert fwi_keys == FWI_KEYS
     assert hour_run["save_run"].await_args.kwargs["cadence"] == HOURLY_CADENCE
-    (graph, ctx, station_hourlies), kwargs = hour_run["execute"].await_args
+    (graph, ctx, plan, station_hourlies), _ = hour_run["execute"].await_args
     assert graph is HOURLY_GRAPH
     assert [hourly.code for hourly in station_hourlies] == [101, 102]
     # the hour has no weather yet, so the graph interpolates it
-    assert kwargs["provided"] is None
+    assert plan.provided == {}
     assert ctx.target == Target(
         CURRENT_HOUR, RunType.ACTUAL, reset_from_stations=reset_from_stations
     )
@@ -339,8 +339,8 @@ async def test_an_hour_reuses_weather_that_is_already_interpolated(hour_run):
 
     assert fwi_keys == FWI_KEYS
     # handed to the graph as provided, so its weather node doesn't run
-    _, kwargs = hour_run["execute"].await_args
-    assert set(kwargs["provided"].values()) == weather_of(CURRENT_HOUR)
+    (_, _, plan, _), _ = hour_run["execute"].await_args
+    assert set(plan.provided.values()) == weather_of(CURRENT_HOUR)
 
 
 @pytest.mark.anyio
@@ -489,9 +489,7 @@ async def test_an_hour_with_its_ffmc_but_no_daily_bui_calculates_the_next_forwar
     job.side_effect = run_sfms_hourly_actual
     mocker.patch(f"{MODULE}.WfwxApi", return_value=a_wfwx_api())
     hour_run["execute"].return_value = GraphResult(
-        {FWIParameter.FFMC: "ffmc.tif", FWIParameter.ISI: "isi.tif"},
-        missing_seeds=(f"bui={DAILY_BUI}",),
-        skipped_nodes=("fwi",),
+        {FWIParameter.FFMC: "ffmc.tif", FWIParameter.ISI: "isi.tif"}
     )
 
     await run_sfms_hourly_actuals(CURRENT_HOUR)

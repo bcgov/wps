@@ -1,7 +1,7 @@
 """Tests for the foliar moisture content node."""
 
 from datetime import date
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from pytest_mock import MockerFixture
@@ -27,16 +27,10 @@ async def test_calculating_fmc_records_its_failure(mocker: MockerFixture, tracke
         "wps_sfms.raster_graph.nodes.fmc.FoliarMoistureContentProcessor"
     ).return_value
     processor.process = AsyncMock(side_effect=RuntimeError("fmc failed"))
-    addresser = MagicMock()
-    addresser.get_fmc_inputs.return_value = MagicMock(
-        elevation_key="sfms_ng/static/bc_elevation.tif",
-        latitude_key="sfms_ng/static/latitude.tif",
-        longitude_key="sfms_ng/static/longitude.tif",
-    )
-    run = a_run(addresser=addresser)
+    run = a_run()
 
     with pytest.raises(RuntimeError, match="fmc failed"):
-        await calculate_fmc(run)
+        await calculate_fmc(run, FMC_KEY)
 
     assert run.manifest.failed_step == SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT.value
     # nothing is recorded until it's known whether it calculated or reused FMC
@@ -57,12 +51,12 @@ async def test_fmc_is_calculated_from_its_static_inputs(mocker: MockerFixture, t
     )
     run = a_run()
 
-    fmc = await calculate_fmc(run)
+    fmc = await calculate_fmc(run, FMC_KEY)
 
     assert fmc == Produced(written={DerivedRaster.FMC: FMC_KEY})
-    run.raster_addresser.get_fmc_inputs.assert_called_once_with(
-        [date(2025, 7, 4)], run.base_fuel_raster_path
-    )
+    fmc_inputs = processor.process.await_args.args[2]
+    assert fmc_inputs.fuel_key == run.base_fuel_raster_path
+    assert fmc_inputs.output_keys == {date(2025, 7, 4): FMC_KEY}
 
 
 @pytest.mark.anyio
@@ -78,6 +72,6 @@ async def test_fmc_reuses_an_existing_raster(mocker: MockerFixture, tracked_jobs
     )
     run = a_run()
 
-    fmc = await calculate_fmc(run)
+    fmc = await calculate_fmc(run, FMC_KEY)
 
     assert fmc == Produced(reused={DerivedRaster.FMC: FMC_KEY})

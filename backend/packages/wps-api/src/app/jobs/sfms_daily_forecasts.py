@@ -81,18 +81,16 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
+        # the first date seeds from actuals, so it's planned before anything is written, and a
+        # missing actual fails the batch. Each later date seeds from the date before it.
         first_day = Target(
             datetimes_to_process[0], RunType.FORECAST, seed_actual_date=seed_actual_date
         )
-        missing_actual_seed_keys = [
-            seed
-            for planned in DAILY_GRAPH.walk(first_day, raster_addresser)
-            for seed in await planned.find_missing_seeds(s3_client)
-        ]
-        if missing_actual_seed_keys:
+        first_day_plan = await DAILY_GRAPH.plan(first_day, raster_addresser, s3_client)
+        if first_day_plan.missing_seeds:
             raise RuntimeError(
                 f"Missing actual seed rasters for {seed_actual_date}: "
-                f"{', '.join(missing_actual_seed_keys)}"
+                f"{', '.join(first_day_plan.missing_seeds)}"
             )
 
         async with get_async_read_session_scope() as read_session:
@@ -119,6 +117,9 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
         # each date runs in turn and later dates seed from earlier ones, so the batch stops at the
         # first date that fails
         for datetime_to_process, sfms_forecasts in station_forecasts_by_datetime.items():
+            target = Target(
+                datetime_to_process, RunType.FORECAST, seed_actual_date=seed_actual_date
+            )
             station_codes = [forecast.code for forecast in sfms_forecasts]
             saved_run_datetime = get_utc_now()
             # committed before any job runs, so every run log row and manifest can be joined to it
@@ -132,9 +133,6 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     cadence=DAILY_CADENCE,
                 )
 
-            target = Target(
-                datetime_to_process, RunType.FORECAST, seed_actual_date=seed_actual_date
-            )
             ctx = SFMSRunContext.start(
                 target=target,
                 sfms_run_id=sfms_run_id,
@@ -144,13 +142,18 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                 fuel_type_raster=fuel_type_raster,
                 station_codes=station_codes,
             )
-            result = await DAILY_GRAPH.execute(ctx, sfms_forecasts)
-            # the actual seeds were checked up front and each later date seeds from the one
-            # before it, so missing seeds here mean they changed mid-run. The run's manifest
-            # already records them as its failure.
-            if result.missing_seeds:
+            plan = (
+                first_day_plan
+                if target == first_day
+                else await DAILY_GRAPH.plan(target, raster_addresser, s3_client)
+            )
+            await DAILY_GRAPH.execute(ctx, plan, sfms_forecasts)
+            # a later date's seeds are the forecasts the date before it just wrote, so missing
+            # seeds mean they changed mid-run. The run's manifest records them as its failure.
+            if plan.missing_seeds:
                 raise RuntimeError(
-                    f"Missing previous-day seeds for forecast {datetime_to_process.date()}"
+                    f"Missing previous-day seeds for forecast {datetime_to_process.date()}: "
+                    f"{', '.join(plan.missing_seeds)}"
                 )
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())

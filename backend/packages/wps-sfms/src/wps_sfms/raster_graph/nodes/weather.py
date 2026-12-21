@@ -11,7 +11,6 @@ from wps_shared.sfms.raster_addresser import (
     S3Key,
     SFMSInterpolatedWeatherParameter,
 )
-from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.interpolation.field import (
     build_dewpoint_field,
@@ -24,8 +23,8 @@ from wps_sfms.processors.idw import Interpolator, RasterProcessor
 from wps_sfms.processors.relative_humidity import RHInterpolator
 from wps_sfms.processors.temperature import TemperatureInterpolator
 from wps_sfms.processors.wind import WindDirectionInterpolator, WindSpeedInterpolator
-from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
-from wps_sfms.rasters import WeatherKeys
+from wps_sfms.raster_graph.node import Node, Produced
+from wps_sfms.rasters import RasterKeys, RasterPaths, WeatherKeys
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
@@ -48,10 +47,14 @@ class Weather(Node):
         return tuple(self.interpolation_jobs.values())
 
     async def produce(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self,
+        run_context: SFMSRunContext,
+        reads: RasterPaths,
+        writes: RasterKeys,
+        station_weather: Sequence[SFMSStationWeather],
     ) -> Produced:
         weather_keys = await interpolate_weather(
-            run_context, inputs.station_weather, cadence, self.interpolation_jobs
+            run_context, station_weather, writes, self.interpolation_jobs
         )
         return Produced(written=weather_keys)
 
@@ -87,7 +90,7 @@ async def interpolate_raster(
 async def interpolate_weather(
     run_context: SFMSRunContext,
     station_weather: Sequence[SFMSStationWeather],
-    cadence: Cadence,
+    output_keys: RasterKeys,
     interpolation_jobs: WeatherJobs,
 ) -> WeatherKeys:
     """
@@ -95,11 +98,10 @@ async def interpolate_weather(
 
     :param run_context: The run's run_context
     :param station_weather: The run's station weather
-    :param cadence: Whether the weather is daily or hourly, which sets its raster keys
+    :param output_keys: The key each weather raster is written to
     :param interpolation_jobs: The job each weather raster's interpolation is tracked as
     :return: Keys of the temperature, RH, wind speed, wind direction and precipitation rasters
     """
-    target = run_context.target
     raster_addresser = run_context.raster_addresser
     mask_path = raster_addresser.get_mask_key()
     dem_path = raster_addresser.get_dem_key()
@@ -108,11 +110,8 @@ async def interpolate_weather(
     async def interpolate(
         param: SFMSInterpolatedWeatherParameter, processor: RasterProcessor
     ) -> S3Key:
-        output_key = raster_addresser.get_weather_key(
-            target.target_datetime, param, target.run_type, cadence
-        )
         return await interpolate_raster(
-            run_context, interpolation_jobs[param], param, output_key, processor
+            run_context, interpolation_jobs[param], param, output_keys[param], processor
         )
 
     temp_key = await interpolate(

@@ -10,17 +10,16 @@ from dataclasses import dataclass
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.schemas.sfms import SFMSStationWeather
-from wps_shared.sfms.raster_addresser import FWIParameter, SFMSInterpolatedWeatherParameter
-from wps_shared.sfms.cadence import Cadence
+from wps_shared.sfms.raster_addresser import FWIParameter, S3Key, SFMSInterpolatedWeatherParameter
 
 from wps_sfms.interpolation.field import ScalarField
 from wps_sfms.processors.fwi import FWIProcessor
 from wps_sfms.processors.fwi_calculators import FWICalculator
 from wps_sfms.processors.idw import Interpolator
-from wps_sfms.raster_graph.node import Node, NodeInputs, Produced, raster_names
+from wps_sfms.raster_graph.node import Node, Produced, raster_names
 from wps_sfms.raster_graph.nodes.weather import interpolate_raster
 from wps_sfms.raster_inputs import FWIInputs
-from wps_sfms.rasters import Raster, RasterKeys
+from wps_sfms.rasters import Raster, RasterKeys, RasterPaths
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
@@ -90,81 +89,63 @@ class FWIEquation(Node):
         super().check(earlier=earlier, daily_nodes=daily_nodes)
 
     async def produce(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self,
+        run_context: SFMSRunContext,
+        reads: RasterPaths,
+        writes: RasterKeys,
+        station_weather: Sequence[SFMSStationWeather],
     ) -> Produced:
-        if inputs.reset_from_stations:
+        output_key = writes[self.fwi_param]
+        if run_context.target.reset_from_stations and self.can_reset_from_stations:
             return Produced(
                 written=await self.interpolate_from_stations(
-                    run_context, cadence, inputs.station_weather
+                    run_context, output_key, station_weather
                 )
             )
-        return Produced(written=await self.calculate(run_context, cadence, inputs))
+        return Produced(written=await self.calculate(run_context, reads, output_key))
 
     async def calculate(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self, run_context: SFMSRunContext, reads: RasterPaths, output_key: S3Key
     ) -> RasterKeys:
-        """Calculate the index with its equation, from its inputs."""
+        """Calculate the index with its equation, from the weather and index rasters it reads."""
         target = run_context.target
-        weather_keys = {
-            raster: inputs.same_step(raster)
-            for raster in self.same_step_rasters
-            if isinstance(raster, SFMSInterpolatedWeatherParameter)
-        }
-        index_keys = {
-            **{
-                raster: inputs.same_step(raster)
-                for raster in self.same_step_rasters
-                if isinstance(raster, FWIParameter)
+        inputs = FWIInputs(
+            weather_keys={
+                raster: path
+                for raster, path in reads.items()
+                if isinstance(raster, SFMSInterpolatedWeatherParameter)
             },
-            **{raster: inputs.previous_step(raster) for raster in self.previous_step_inputs},
-            **{raster: inputs.latest_daily(raster) for raster in self.latest_daily_rasters},
-        }
-
-        async def _calculate_index() -> FWIInputs:
-            fwi_inputs = run_context.raster_addresser.get_fwi_inputs(
-                target.target_datetime,
-                self.fwi_param,
-                target.run_type,
-                weather_keys,
-                index_keys,
-                cadence,
-            )
-            await FWIProcessor(target.target_datetime).calculate_index(
-                run_context.s3_client, multi_wps_dataset_context, self.calculator, fwi_inputs
-            )
-            return fwi_inputs
-
-        fwi_inputs = await run_context.track(self.calculation_job, _calculate_index)
-        return {self.fwi_param: fwi_inputs.output_key}
+            index_keys={
+                raster: path for raster, path in reads.items() if isinstance(raster, FWIParameter)
+            },
+            output_key=output_key,
+            run_type=target.run_type,
+        )
+        await run_context.track(
+            self.calculation_job,
+            lambda: FWIProcessor(target.target_datetime).calculate_index(
+                run_context.s3_client, multi_wps_dataset_context, self.calculator, inputs
+            ),
+        )
+        return {self.fwi_param: output_key}
 
     async def interpolate_from_stations(
         self,
         run_context: SFMSRunContext,
-        cadence: Cadence,
+        output_key: S3Key,
         station_weather: Sequence[SFMSStationWeather],
     ) -> RasterKeys:
         """Interpolate the index from the step's station observations, instead of calculating it."""
         if self.station_reset is None:
             raise ValueError(f"{self.name} has no station reset")
-        target = run_context.target
-        logger.info(
-            "Interpolating %s %s from station observations for %s",
-            cadence.name,
-            self.name,
-            target.target_datetime.isoformat(),
-        )
+        logger.info("Interpolating %s from station observations: %s", self.name, output_key)
         mask_path = run_context.raster_addresser.get_mask_key()
         run_context.manifest.record_static_rasters({"mask": mask_path})
         key = await interpolate_raster(
             run_context,
             self.station_reset.interpolation_job,
             self.fwi_param,
-            run_context.raster_addresser.get_index_key(
-                target.target_datetime,
-                self.fwi_param,
-                target.run_type,
-                cadence,
-            ),
+            output_key,
             Interpolator(mask_path, self.station_reset.build_field(station_weather)),
         )
         return {self.fwi_param: key}

@@ -1,13 +1,14 @@
 """
 Tracing a raster graph's run in its manifest. ``RasterGraph.execute`` traces each node once it's
-run: the seeds it read and the rasters it wrote or reused from an earlier run, or the seeds it was
-missing if it was skipped, and the static rasters FMC is calculated from. Other nodes record
-what only they know, such as the static and Julian date rasters they read.
+run: the seeds it read and the rasters it wrote or reused from an earlier run, and the static
+rasters FMC is calculated from. Once every node has run, it records the plan's missing seeds as
+the run's failure. Other nodes record what only they know, such as the static and Julian date
+rasters they read.
 """
 
 from wps_shared.sfms.cadence import Cadence
 
-from wps_sfms.raster_graph.node import NodeResult, PlannedNode
+from wps_sfms.raster_graph.node import PlannedNode, Produced
 from wps_sfms.raster_graph.target import seed_run_type
 from wps_sfms.rasters import DerivedRaster
 from wps_sfms.run_context import SFMSRunContext
@@ -17,30 +18,20 @@ SEED_CHECK_FAILURE = "fwi_seed_check"
 
 
 def trace_node(
-    run_context: SFMSRunContext, cadence: Cadence, planned: PlannedNode, result: NodeResult
+    run_context: SFMSRunContext, cadence: Cadence, planned: PlannedNode, produced: Produced
 ) -> None:
     """
     Record a node's run in the run's manifest: the seeds it read and the rasters it wrote or
-    reused, or, when it was skipped for missing seeds, those seeds as the run's failure.
+    reused.
 
     :param run_context: The run it's part of, whose manifest it's recorded in
     :param cadence: The cadence of the graph it ran in
-    :param planned: The node, with the keys the graph's walk planned for it
-    :param result: What running it produced, or why it was skipped
+    :param planned: The node, with the keys the graph's plan gave it
+    :param produced: The rasters it wrote or reused
     """
-    manifest, target = run_context.manifest, run_context.target
-    if result.missing_seeds:
-        message = (
-            f"Missing {seed_run_type(cadence, target).value} seed rasters for {planned.node.name} "
-            f"in the {cadence.name} run at {target.target_datetime.isoformat()}: "
-            f"{', '.join(result.missing_seeds)}"
-        )
-        # the first failure is kept, so a node that failed earlier stays the run's failed step
-        manifest.record_failure(SEED_CHECK_FAILURE, RuntimeError(message))
-    if result.skipped:
-        return
+    manifest = run_context.manifest
     manifest.record_seed_rasters(planned.seed_keys)
-    for raster, key in result.produced.written.items():
+    for raster, key in produced.written.items():
         match raster:
             case DerivedRaster.FMC:
                 manifest.record_fmc_raster(key)
@@ -57,7 +48,7 @@ def trace_node(
                 manifest.record_danger_rating_raster(key)
             case _:
                 manifest.record_raster_output(raster, key)
-    for raster, key in result.produced.reused.items():
+    for raster, key in produced.reused.items():
         match raster:
             case DerivedRaster.FMC:
                 manifest.record_reused_fmc_raster(key)
@@ -65,3 +56,29 @@ def trace_node(
                 manifest.record_reused_temporal_fuel_raster(key)
             case _:
                 raise ValueError(f"{planned.node.name} reused {raster.value}, which isn't reusable")
+
+
+def trace_skipped(
+    run_context: SFMSRunContext,
+    cadence: Cadence,
+    missing_seeds: tuple[str, ...],
+    skipped_nodes: tuple[str, ...],
+) -> None:
+    """
+    Record a plan's missing seeds as the run's failure, naming the nodes they skipped. Nothing is
+    recorded when every seed exists.
+
+    :param run_context: The run, whose manifest it's recorded in
+    :param cadence: The cadence of the graph it ran in
+    :param missing_seeds: ``raster=key`` of each seed that doesn't exist
+    :param skipped_nodes: Names of the nodes that didn't run
+    """
+    if not missing_seeds:
+        return
+    target = run_context.target
+    message = (
+        f"Missing {seed_run_type(cadence, target).value} seed rasters in the {cadence.name} run "
+        f"at {target.target_datetime.isoformat()}: {', '.join(missing_seeds)}. "
+        f"Skipped {', '.join(skipped_nodes)}"
+    )
+    run_context.manifest.record_failure(SEED_CHECK_FAILURE, RuntimeError(message))

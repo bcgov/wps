@@ -1,6 +1,7 @@
 """The temporal fuel node: the date's fuel grid, set by green-up and curing."""
 
 import logging
+from collections.abc import Sequence
 
 from botocore.exceptions import ClientError
 from wps_shared.db.crud.fuel_layer import (
@@ -11,15 +12,15 @@ from wps_shared.db.crud.fuel_layer import (
 from wps_shared.db.database import get_async_write_session_scope
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.db.models.temporal_fuel_raster import TemporalFuelRaster
+from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import get_utc_now
-from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.julian_rasters import ensure_julian_archives, read_julian_rasters
 from wps_sfms.processors.temporal_fuel import publish_temporal_fuel_raster
-from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
-from wps_sfms.rasters import DerivedRaster
+from wps_sfms.raster_graph.node import Node, Produced
+from wps_sfms.rasters import DerivedRaster, RasterKeys, RasterPaths
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,11 @@ class TemporalFuel(Node):
     job_names = (SFMSRunLogJobName.TEMPORAL_FUEL,)
 
     async def produce(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self,
+        run_context: SFMSRunContext,
+        reads: RasterPaths,
+        writes: RasterKeys,
+        station_weather: Sequence[SFMSStationWeather],
     ) -> Produced:
         return await resolve_temporal_fuel(run_context)
 

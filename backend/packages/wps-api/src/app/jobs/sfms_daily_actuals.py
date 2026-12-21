@@ -99,18 +99,19 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
             fuel_type_raster=fuel_type_raster,
             station_codes=station_codes,
         )
-        result = await DAILY_GRAPH.execute(ctx, sfms_actuals)
+        plan = await DAILY_GRAPH.plan(target, raster_addresser, s3_client)
+        await DAILY_GRAPH.execute(ctx, plan, sfms_actuals)
 
-    if result.skipped_nodes:
+    if plan.skipped_nodes:
         logger.info(
             "SFMS daily actuals completed for %s, skipping %s. Missing seeds: %s",
             target_date.date(),
-            ", ".join(result.skipped_nodes),
-            ", ".join(result.missing_seeds) or "none",
+            ", ".join(plan.skipped_nodes),
+            ", ".join(plan.missing_seeds),
         )
     else:
         logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
-    return not result.missing_seeds
+    return not plan.missing_seeds
 
 
 def main():

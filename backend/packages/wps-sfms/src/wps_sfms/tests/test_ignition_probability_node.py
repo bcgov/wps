@@ -1,62 +1,57 @@
 """Tests for the ignition probability node."""
 
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
+from wps_shared.sfms.raster_addresser import FBPParameter, FWIParameter
 
-from wps_sfms.raster_graph.nodes.ignition_probability import (
-    INDEX_INPUTS,
-    calculate_ignition_probability,
-)
+from wps_sfms.raster_graph.nodes.ignition_probability import calculate_ignition_probability
+from wps_sfms.raster_inputs import IgnitionProbabilityInputs
+from wps_sfms.rasters import DerivedRaster
 from wps_sfms.tests.run_test_utils import FWI_KEYS, a_run
 
 # manifest keys strip this bucket's GDAL prefix
 pytestmark = pytest.mark.usefixtures("some_bucket")
 
-INDEX_KEYS = {raster: FWI_KEYS[raster] for raster in INDEX_INPUTS}
-IGNITION_PROBABILITY_KEY = "sfms_ng/actual/2025/07/04/ignition_probability_20250704.tif"
-
-
-def an_addresser() -> MagicMock:
-    addresser = MagicMock()
-    addresser.gdal_path.side_effect = lambda key: f"/vsis3/some bucket/{key}"
-    addresser.get_ignition_probability_inputs.return_value = MagicMock(
-        output_key=IGNITION_PROBABILITY_KEY
-    )
-    return addresser
+GDAL = "/vsis3/some bucket/"
+# the GDAL paths the graph hands it: the temporal fuel and every index but FWI
+READS = {
+    DerivedRaster.TEMPORAL_FUEL: f"{GDAL}fuel.tif",
+    **{index: GDAL + key for index, key in FWI_KEYS.items() if index != FWIParameter.FWI},
+}
+IGNITION_PROBABILITY_KEY = "sfms_ng/forecast/2025/07/04/ignition_probability_20250704.tif"
+WRITES = {FBPParameter.IGNITION_PROBABILITY: IGNITION_PROBABILITY_KEY}
 
 
 @pytest.mark.anyio
 async def test_publishes_ignition_probability_as_its_own_tracked_job(
     mocker: MockerFixture, tracked_jobs
 ):
-    addresser = an_addresser()
-    s3_client = MagicMock()
     processor = mocker.patch(
         "wps_sfms.raster_graph.nodes.ignition_probability.IgnitionProbabilityProcessor"
     ).return_value
     processor.process = AsyncMock()
-    run = a_run(addresser=addresser, s3_client=s3_client)
+    run = a_run(run_type=RunType.FORECAST)
 
-    output_key = await calculate_ignition_probability(run, "fuel.tif", INDEX_KEYS)
+    written = await calculate_ignition_probability(run, READS, WRITES)
 
-    addresser.get_ignition_probability_inputs.assert_called_once_with(
-        datetime(2025, 7, 4, 20, tzinfo=timezone.utc),
-        RunType.ACTUAL,
-        fuel_key="/vsis3/some bucket/fuel.tif",
-        index_keys=INDEX_KEYS,
-    )
     processor.process.assert_awaited_once()
-    assert processor.process.await_args.args[0] is s3_client
-    assert processor.process.await_args.args[2] is (
-        addresser.get_ignition_probability_inputs.return_value
+    assert processor.process.await_args.args[0] is run.s3_client
+    assert processor.process.await_args.args[2] == IgnitionProbabilityInputs(
+        fuel_key=f"{GDAL}fuel.tif",
+        ffmc_key=GDAL + FWI_KEYS[FWIParameter.FFMC],
+        dmc_key=GDAL + FWI_KEYS[FWIParameter.DMC],
+        dc_key=GDAL + FWI_KEYS[FWIParameter.DC],
+        isi_key=GDAL + FWI_KEYS[FWIParameter.ISI],
+        bui_key=GDAL + FWI_KEYS[FWIParameter.BUI],
+        output_key=IGNITION_PROBABILITY_KEY,
+        run_type=RunType.FORECAST,
     )
     assert tracked_jobs == [SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION]
-    assert output_key == IGNITION_PROBABILITY_KEY
+    assert written == WRITES
     # the raster graph traces a node's outputs once it's produced them
     assert run.manifest.output.fbp == {}
 
@@ -67,10 +62,10 @@ async def test_a_failure_is_recorded_as_the_runs_failed_step(mocker: MockerFixtu
         "wps_sfms.raster_graph.nodes.ignition_probability.IgnitionProbabilityProcessor"
     ).return_value
     processor.process = AsyncMock(side_effect=RuntimeError("ignition probability failed"))
-    run = a_run(addresser=an_addresser())
+    run = a_run(addresser=MagicMock())
 
     with pytest.raises(RuntimeError, match="ignition probability failed"):
-        await calculate_ignition_probability(run, "fuel.tif", INDEX_KEYS)
+        await calculate_ignition_probability(run, READS, WRITES)
 
     assert tracked_jobs == [SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION]
     assert run.manifest.failed_step == SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION.value

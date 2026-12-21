@@ -164,12 +164,14 @@ async def run_sfms_hourly_actual(
         fuel_type_raster=fuel_type_raster,
         station_codes=station_codes,
     )
-    result = await HOURLY_GRAPH.execute(
-        ctx,
-        station_hourlies,
+    plan = await HOURLY_GRAPH.plan(
+        target,
+        raster_addresser,
+        s3_client,
         # an hour's weather from an earlier run is reused rather than interpolated again
         provided=weather_keys if weather_complete else None,
     )
+    result = await HOURLY_GRAPH.execute(ctx, plan, station_hourlies)
     return result.keys_of(FWIParameter)
 
 

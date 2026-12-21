@@ -3,22 +3,17 @@ A node of a raster graph: the rasters it reads and writes, how it checks it fits
 and how it runs in a step once its inputs exist.
 """
 
-import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
-from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.rasters import Raster, RasterKeys
+from wps_sfms.rasters import Raster, RasterKeys, RasterPaths
 from wps_sfms.run_context import SFMSRunContext
-
-logger = logging.getLogger(__name__)
-
 
 PlannedKeys = Mapping[Raster, S3Key | None]
 """S3 key of each raster, None when it's only decided when the node writing it runs."""
@@ -26,49 +21,6 @@ PlannedKeys = Mapping[Raster, S3Key | None]
 
 def raster_names(rasters: Iterable[Raster]) -> str:
     return ", ".join(raster.value for raster in rasters)
-
-
-@dataclass(frozen=True)
-class NodeInputs:
-    """What a node reads in a step: the S3 keys of its input rasters by the step they're from, and
-    the step's station observations."""
-
-    same_step_keys: RasterKeys
-    previous_step_keys: RasterKeys
-    latest_daily_keys: RasterKeys
-    station_weather: Sequence[SFMSStationWeather]
-    reset_from_stations: bool = False
-    """Whether it's calculated from ``station_weather`` instead of its previous value, as the
-    graph's walk decided."""
-
-    def same_step(self, raster: Raster) -> S3Key:
-        """The S3 key of a same step input, as an earlier node wrote it."""
-        if raster not in self.same_step_keys:
-            raise KeyError(
-                f"{raster.value} isn't a same step input: "
-                f"{raster_names(self.same_step_keys) or 'there are none'}"
-            )
-        return self.same_step_keys[raster]
-
-    def previous_step(self, raster: Raster) -> S3Key:
-        """The S3 key of a previous step input."""
-        if raster not in self.previous_step_keys:
-            reason = (
-                "the node is reset from stations instead"
-                if self.reset_from_stations
-                else raster_names(self.previous_step_keys) or "there are none"
-            )
-            raise KeyError(f"{raster.value} isn't a previous step input: {reason}")
-        return self.previous_step_keys[raster]
-
-    def latest_daily(self, raster: Raster) -> S3Key:
-        """The S3 key of a latest daily input."""
-        if raster not in self.latest_daily_keys:
-            raise KeyError(
-                f"{raster.value} isn't a latest daily input: "
-                f"{raster_names(self.latest_daily_keys) or 'there are none'}"
-            )
-        return self.latest_daily_keys[raster]
 
 
 @dataclass(frozen=True)
@@ -82,26 +34,6 @@ class Produced:
     def keys(self) -> RasterKeys:
         """S3 key of every raster it produced, for the nodes that read them."""
         return {**self.written, **self.reused}
-
-
-@dataclass(frozen=True)
-class NodeResult:
-    """What running a node did: the rasters it produced, or why it was skipped."""
-
-    produced: Produced = Produced()
-    """Nothing when it was skipped."""
-    unproduced_inputs: tuple[Raster, ...] = ()
-    """Same step inputs no earlier node produced."""
-    missing_seeds: tuple[str, ...] = ()
-    """``raster=key`` of each previous step or latest daily input that doesn't exist."""
-
-    @property
-    def skipped(self) -> bool:
-        return bool(self.unproduced_inputs or self.missing_seeds)
-
-    @property
-    def keys(self) -> RasterKeys:
-        return self.produced.keys
 
 
 @dataclass(frozen=True)
@@ -154,15 +86,21 @@ class Node(ABC):
 
     @abstractmethod
     async def produce(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self,
+        run_context: SFMSRunContext,
+        reads: RasterPaths,
+        writes: RasterKeys,
+        station_weather: Sequence[SFMSStationWeather],
     ) -> Produced:
         """
         Produce the node's rasters, giving the S3 key of each it wrote or reused.
 
         :param run_context: The run, whose target is the step it's produced for, which tracks
             the node's jobs and records them
-        :param cadence: The cadence of the graph producing it
-        :param inputs: What it reads
+        :param reads: The GDAL path of every raster it reads, whichever step it's from
+        :param writes: The S3 key the plan named for each raster it writes. Temporal fuel's
+            isn't named until it runs, so it has none.
+        :param station_weather: The step's station observations
         """
 
     @property
@@ -199,6 +137,16 @@ class Node(ABC):
             raise ValueError(f"{self.name} reads its previous value but has no station reset")
         if self.can_reset_from_stations and not self.previous_step_inputs:
             raise ValueError(f"{self.name} has a station reset but doesn't read its previous value")
+
+        # its inputs are handed to it by raster alone, so each comes from one step
+        all_inputs = [
+            *self.same_step_rasters,
+            *self.previous_step_inputs,
+            *self.latest_daily_rasters,
+        ]
+        read_twice = {raster for raster in all_inputs if all_inputs.count(raster) > 1}
+        if read_twice:
+            raise ValueError(f"{self.name} reads {raster_names(read_twice)} from two steps")
 
         for node_output in self.same_step_inputs:
             if node_output.node not in earlier:
@@ -241,8 +189,6 @@ class PlannedNode:
     """Its previous step inputs, none when it's reset from stations."""
     latest_daily_keys: RasterKeys
     output_keys: PlannedKeys
-    reset_from_stations: bool = False
-    """Whether it's calculated from station observations instead of its previous value."""
 
     @property
     def seed_keys(self) -> RasterKeys:
@@ -256,45 +202,3 @@ class PlannedNode:
             for raster, key in self.seed_keys.items()
             if not await s3_client.all_objects_exist(key)
         ]
-
-    async def find_missing_inputs(
-        self, s3_client: S3Client, produced_keys: RasterKeys
-    ) -> NodeResult | None:
-        """
-        The inputs it can't run without: same step inputs the step's earlier nodes didn't produce,
-        then seeds that don't exist.
-
-        :param s3_client: Client the seeds are looked up with
-        :param produced_keys: The rasters the step's earlier nodes produced
-        :return: A skipped result naming them, or None when every input exists
-        """
-        node = self.node
-        unproduced = [raster for raster in node.same_step_rasters if raster not in produced_keys]
-        if unproduced:
-            logger.warning("Skipping %s: %s wasn't produced", node.name, raster_names(unproduced))
-            return NodeResult(unproduced_inputs=tuple(unproduced))
-        missing_seeds = await self.find_missing_seeds(s3_client)
-        if missing_seeds:
-            logger.warning("Skipping %s: missing seeds %s", node.name, ", ".join(missing_seeds))
-            return NodeResult(missing_seeds=tuple(missing_seeds))
-        return None
-
-    def resolve_inputs(
-        self, produced_keys: RasterKeys, station_weather: Sequence[SFMSStationWeather]
-    ) -> NodeInputs:
-        """
-        Its inputs at the keys they were actually produced at: a same step input's key is what
-        its earlier node wrote, which for temporal fuel is only known once it's run.
-
-        :param produced_keys: The rasters the step's earlier nodes produced
-        :param station_weather: The step's station observations
-        """
-        return NodeInputs(
-            same_step_keys={
-                raster: produced_keys[raster] for raster in self.node.same_step_rasters
-            },
-            previous_step_keys=self.previous_step_keys,
-            latest_daily_keys=self.latest_daily_keys,
-            station_weather=station_weather,
-            reset_from_stations=self.reset_from_stations,
-        )

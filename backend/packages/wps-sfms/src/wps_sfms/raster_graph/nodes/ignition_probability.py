@@ -1,25 +1,18 @@
 """The ignition probability node: same-day Wildfire Ignition Probability on the date's temporal
 fuel."""
 
+from collections.abc import Sequence
+
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
-from wps_shared.sfms.cadence import Cadence
+from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import FBPParameter, FWIParameter, S3Key
 
 from wps_sfms.processors.ignition_probability import IgnitionProbabilityProcessor
-from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
+from wps_sfms.raster_graph.node import Node, Produced
 from wps_sfms.raster_inputs import IgnitionProbabilityInputs
-from wps_sfms.rasters import DerivedRaster, FWIKeys
+from wps_sfms.rasters import DerivedRaster, RasterKeys, RasterPaths
 from wps_sfms.run_context import SFMSRunContext
-
-# every index but FWI
-INDEX_INPUTS = (
-    FWIParameter.FFMC,
-    FWIParameter.DMC,
-    FWIParameter.DC,
-    FWIParameter.ISI,
-    FWIParameter.BUI,
-)
 
 
 class IgnitionProbability(Node):
@@ -33,40 +26,41 @@ class IgnitionProbability(Node):
     job_names = (SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,)
 
     async def produce(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self,
+        run_context: SFMSRunContext,
+        reads: RasterPaths,
+        writes: RasterKeys,
+        station_weather: Sequence[SFMSStationWeather],
     ) -> Produced:
-        output_key = await calculate_ignition_probability(
-            run_context,
-            inputs.same_step(DerivedRaster.TEMPORAL_FUEL),
-            {raster: inputs.same_step(raster) for raster in INDEX_INPUTS},
-        )
-        return Produced(written={FBPParameter.IGNITION_PROBABILITY: output_key})
+        return Produced(written=await calculate_ignition_probability(run_context, reads, writes))
 
 
 async def calculate_ignition_probability(
-    run_context: SFMSRunContext, temporal_fuel_key: S3Key, fwi_keys: FWIKeys
-) -> S3Key:
+    run_context: SFMSRunContext, reads: RasterPaths, writes: RasterKeys
+) -> dict[FBPParameter, S3Key]:
     """
-    Calculate and publish the date's Wildfire Ignition Probability on its temporal fuel raster.
+    Calculate and publish the date's Wildfire Ignition Probability on its temporal fuel raster,
+    from every FWI index but FWI.
 
     :param run_context: The run's run_context
-    :param temporal_fuel_key: The date's temporal fuel raster
-    :param fwi_keys: The run's index rasters, of which it reads every index but FWI
+    :param reads: The temporal fuel and index rasters it reads
+    :param writes: The key of the ignition probability raster
     :return: Key of the ignition probability raster
     """
-    raster_addresser = run_context.raster_addresser
-
-    async def _calculate() -> IgnitionProbabilityInputs:
-        inputs = raster_addresser.get_ignition_probability_inputs(
-            run_context.target.target_datetime,
-            run_context.target.run_type,
-            fuel_key=raster_addresser.gdal_path(temporal_fuel_key),
-            index_keys=fwi_keys,
-        )
-        await IgnitionProbabilityProcessor().process(
+    inputs = IgnitionProbabilityInputs(
+        fuel_key=reads[DerivedRaster.TEMPORAL_FUEL],
+        ffmc_key=reads[FWIParameter.FFMC],
+        dmc_key=reads[FWIParameter.DMC],
+        dc_key=reads[FWIParameter.DC],
+        isi_key=reads[FWIParameter.ISI],
+        bui_key=reads[FWIParameter.BUI],
+        output_key=writes[FBPParameter.IGNITION_PROBABILITY],
+        run_type=run_context.target.run_type,
+    )
+    await run_context.track(
+        SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
+        lambda: IgnitionProbabilityProcessor().process(
             run_context.s3_client, multi_wps_dataset_context, inputs
-        )
-        return inputs
-
-    inputs = await run_context.track(SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION, _calculate)
-    return inputs.output_key
+        ),
+    )
+    return {FBPParameter.IGNITION_PROBABILITY: inputs.output_key}

@@ -4,13 +4,12 @@ import json
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock
 
 import pytest
 from pytest_mock import MockerFixture
 from wps_sfms.processors.foliar_moisture_content import FoliarMoistureContentKeys
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
-from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
@@ -191,8 +190,8 @@ class TestRunSfmsDailyForecasts:
         await run_sfms_daily_forecasts(datetime(2024, 7, 5, 0, 45, tzinfo=timezone.utc))
 
         fbp_fuel_paths = [
-            call.kwargs["fuel_key"]
-            for call in mock_dependencies.addresser.get_primary_fire_behaviour_inputs.call_args_list
+            call.args[2].fuel_key
+            for call in mock_dependencies.primary_fbp_processor.process.await_args_list
         ]
         assert fbp_fuel_paths == [
             "/vsis3/test-bucket/temporal/2024-07-05.tif",
@@ -206,21 +205,16 @@ class TestRunSfmsDailyForecasts:
 
         await run_sfms_daily_forecasts(target_date)
 
-        assert mock_dependencies.addresser.get_fmc_inputs.call_args_list == [
-            call([for_date], "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif")
+        fmc_inputs = [
+            call.args[2] for call in mock_dependencies.fmc_processor.process.await_args_list
+        ]
+        assert [inputs.output_keys for inputs in fmc_inputs] == [
+            {for_date: fmc_key(for_date)}
             for for_date in (date(2024, 7, 5), date(2024, 7, 6), date(2024, 7, 7))
         ]
-        assert (
-            mock_dependencies.fmc_processor.process.await_args_list
-            == [
-                call(
-                    mock_dependencies.s3_client,
-                    multi_wps_dataset_context,
-                    mock_dependencies.fmc_inputs,
-                )
-            ]
-            * 3
-        )
+        assert {inputs.fuel_key for inputs in fmc_inputs} == {
+            "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif"
+        }
 
     @pytest.mark.anyio
     async def test_records_fmc_as_output_or_reused_per_forecast_date(
@@ -303,9 +297,12 @@ class TestRunSfmsDailyForecasts:
 
         # the run type of the seed raster each FFMC, DMC and DC calculation was handed
         seed_run_types = [
-            call.args[4][call.args[1]].split("/")[1]
-            for call in mock_dependencies.addresser.get_fwi_inputs.call_args_list
-            if call.args[1] in (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC)
+            call.args[3]
+            .index_keys[call.args[2].fwi_param]
+            .removeprefix("/vsis3/test-bucket/")
+            .split("/")[1]
+            for call in mock_dependencies.fwi_processor.calculate_index.await_args_list
+            if call.args[2].fwi_param in (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC)
         ]
         assert seed_run_types[:3] == ["actual"] * 3
         assert seed_run_types[3:] == ["forecast"] * 6

@@ -7,12 +7,11 @@ from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.schemas.sfms import SFMSStationWeather
 from wps_shared.sfms.raster_addresser import S3Key
-from wps_shared.sfms.cadence import Cadence
 
 from wps_sfms.interpolation.field import build_danger_rating_field
 from wps_sfms.processors.danger_rating import DangerRatingInterpolator
-from wps_sfms.raster_graph.node import Node, NodeInputs, Produced
-from wps_sfms.rasters import DerivedRaster
+from wps_sfms.raster_graph.node import Node, Produced
+from wps_sfms.rasters import DerivedRaster, RasterKeys, RasterPaths
 from wps_sfms.run_context import SFMSRunContext
 
 logger = logging.getLogger(__name__)
@@ -26,21 +25,30 @@ class DangerRating(Node):
     job_names = (SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,)
 
     async def produce(
-        self, run_context: SFMSRunContext, cadence: Cadence, inputs: NodeInputs
+        self,
+        run_context: SFMSRunContext,
+        reads: RasterPaths,
+        writes: RasterKeys,
+        station_weather: Sequence[SFMSStationWeather],
     ) -> Produced:
-        key = await interpolate_danger_rating(run_context, inputs.station_weather)
+        key = await interpolate_danger_rating(
+            run_context, station_weather, writes[DerivedRaster.DANGER_RATING]
+        )
         # None when no station has a danger rating, which has already been reported
         return Produced(written={} if key is None else {DerivedRaster.DANGER_RATING: key})
 
 
 async def interpolate_danger_rating(
-    run_context: SFMSRunContext, station_weather: Sequence[SFMSStationWeather]
+    run_context: SFMSRunContext,
+    station_weather: Sequence[SFMSStationWeather],
+    output_key: S3Key,
 ) -> S3Key | None:
     """
     Publish the station danger rating raster.
 
     :param run_context: The run's run_context
     :param station_weather: The run's station weather, some with a danger rating
+    :param output_key: Key the raster is written to
     :return: Key of the raster, or None when no station has a danger rating
     """
     field = build_danger_rating_field(station_weather)
@@ -55,9 +63,6 @@ async def interpolate_danger_rating(
         return None
 
     mask_path = run_context.raster_addresser.get_mask_key()
-    output_key = run_context.raster_addresser.get_danger_rating_key(
-        run_context.target.target_datetime, run_context.target.run_type
-    )
     processor = DangerRatingInterpolator(mask_path, field)
 
     async def _interpolate() -> None:

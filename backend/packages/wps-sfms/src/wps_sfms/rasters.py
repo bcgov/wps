@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
+    GDALPath,
     S3Key,
     SFMSInterpolatedWeatherParameter,
 )
@@ -26,6 +27,9 @@ Raster = SFMSInterpolatedWeatherParameter | FWIParameter | FBPParameter | Derive
 
 RasterKeys = Mapping[Raster, S3Key]
 """S3 key of each of a step's rasters."""
+
+RasterPaths = Mapping[Raster, GDALPath]
+"""GDAL path of each raster a node reads."""
 
 WeatherKeys = Mapping[SFMSInterpolatedWeatherParameter, S3Key]
 """The object store keys of the weather rasters a run interpolated, by parameter."""

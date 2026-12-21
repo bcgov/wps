@@ -21,6 +21,7 @@ from app.jobs.sfms_daily_actuals import (
 from app.tests.conftest import create_mock_sfms_actuals
 from app.tests.jobs.sfms_daily_job_fixtures import (
     MockDailySFMSDeps,
+    fmc_key,
     make_mock_daily_sfms_dependencies,
 )
 
@@ -87,8 +88,8 @@ class TestRunSfmsDailyActuals:
 
         mock_dependencies.find_temporal_fuel.assert_awaited_once()
         assert mock_dependencies.find_temporal_fuel.call_args.args[1] == date(2024, 7, 4)
-        fbp_call = mock_dependencies.addresser.get_primary_fire_behaviour_inputs.call_args
-        assert fbp_call.kwargs["fuel_key"] == "/vsis3/test-bucket/temporal/2024-07-04.tif"
+        fbp_inputs = mock_dependencies.primary_fbp_processor.process.await_args.args[2]
+        assert fbp_inputs.fuel_key == "/vsis3/test-bucket/temporal/2024-07-04.tif"
 
     @pytest.mark.anyio
     async def test_processes_shared_fmc_for_target_date(self, mock_dependencies: MockDailySFMSDeps):
@@ -96,18 +97,17 @@ class TestRunSfmsDailyActuals:
 
         await run_sfms_daily_actuals(target_date)
 
-        mock_dependencies.addresser.get_fmc_inputs.assert_called_once_with(
-            [target_date.date()],
-            "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif",
-        )
         mock_dependencies.fmc_processor_class.assert_called_once_with(
             mock_dependencies.addresser,
         )
-        mock_dependencies.fmc_processor.process.assert_awaited_once_with(
-            mock_dependencies.s3_client,
-            multi_wps_dataset_context,
-            mock_dependencies.fmc_inputs,
+        mock_dependencies.fmc_processor.process.assert_awaited_once()
+        s3_client, dataset_context, fmc_inputs = (
+            mock_dependencies.fmc_processor.process.await_args.args
         )
+        assert s3_client is mock_dependencies.s3_client
+        assert dataset_context is multi_wps_dataset_context
+        assert fmc_inputs.fuel_key == "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif"
+        assert fmc_inputs.output_keys == {target_date.date(): fmc_key(target_date.date())}
 
     @pytest.mark.anyio
     async def test_passes_s3_client_to_processors(self, mock_dependencies: MockDailySFMSDeps):
@@ -401,9 +401,11 @@ class TestFWIBranches:
         assert mock_dependencies.fwi_processor.calculate_index.call_count == 6
         # Each calculator must use its own FWIParameter — a wiring bug where calls
         # share the same fwi_param would silently produce wrong rasters.
-        actual_fwi_params = [
-            call.args[1] for call in mock_dependencies.addresser.get_fwi_inputs.call_args_list
-        ]
+        calls = mock_dependencies.fwi_processor.calculate_index.await_args_list
+        actual_fwi_params = [call.args[2].fwi_param for call in calls]
+        for call in calls:
+            calculator, fwi_inputs = call.args[2], call.args[3]
+            assert fwi_inputs.output_key.endswith(f"/{calculator.fwi_param.value}_20240704.tif")
         assert actual_fwi_params == [
             FWIParameter.FFMC,
             FWIParameter.DMC,

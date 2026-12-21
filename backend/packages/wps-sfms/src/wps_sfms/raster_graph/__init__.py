@@ -19,21 +19,21 @@ that reads its previous value can instead be reset from station observations, wh
 previous value or it needs correcting; it then has no previous step inputs.
 
 A node checks it fits in its graph when the graph is defined: its inputs are ones it can have,
-written by the nodes before it (``Node.check``). When a step runs, a node whose inputs don't exist
-is skipped (``PlannedNode.find_missing_inputs``), and so are the nodes that read it.
+written by the nodes before it (``Node.check``). Before a step runs it's planned against what
+exists in S3 (``RasterGraph.plan``): a node with a missing seed is skipped, and so are the nodes
+that read it. Executing the plan runs the rest, with nothing left to decide.
 
 A graph has no time in it. A ``Target`` names a step and how it's run: its datetime, run type,
 the actual date a forecast is calculated forward from, and whether it's reset. ``RasterGraph.walk``
 goes through a target's nodes in order with the keys each reads and writes, so a job can check
-which rasters exist before running anything.
-``RasterGraph.execute`` produces a run's (``SFMSRunContext``) target, tracing what each node read
-and wrote in the run's manifest (``SFMSRunManifest``) and writing it to the graph's cadence's
-folder. ``describe.py`` walks a target to print what it would read and write, for developers to
+which rasters exist before running anything. ``RasterGraph.execute`` runs a plan for a run
+(``SFMSRunContext``) of its target, tracing what each node read and wrote in the run's manifest
+(``SFMSRunManifest``) and writing it to the graph's cadence's folder. ``describe.py`` walks a target to print what it would read and write, for developers to
 check a graph's order. The job decides which targets to run, such as the hourly catch-up window or
 the forecast days in order.
 """
 
-from wps_sfms.raster_graph.graph import GraphResult, RasterGraph
+from wps_sfms.raster_graph.graph import GraphResult, RasterGraph, RunPlan
 from wps_sfms.raster_graph.graphs import DAILY_GRAPH, HOURLY_GRAPH
 from wps_sfms.raster_graph.target import Target
 from wps_sfms.raster_graph.trace import SEED_CHECK_FAILURE
@@ -48,5 +48,6 @@ __all__ = [
     "Raster",
     "RasterGraph",
     "RasterKeys",
+    "RunPlan",
     "Target",
 ]

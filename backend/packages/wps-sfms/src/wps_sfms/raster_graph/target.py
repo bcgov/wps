@@ -82,9 +82,9 @@ def output_key(
     cadence: Cadence, target: Target, raster_addresser: SFMSNGRasterAddresser, raster: Raster
 ) -> S3Key | None:
     """
-    The key the step writes ``raster`` to, from the addresser function its node writes with, so
-    the plan and the run name it the same way. None for temporal fuel, whose key is decided when
-    it runs: a version of the date's fuel grid is reused, or the next version built.
+    The key the step writes ``raster`` to, which the graph hands the node that writes it. None for
+    temporal fuel, whose key is decided when it runs: a version of the date's fuel grid is reused,
+    or the next version built.
     """
     target_datetime, run_type = target.target_datetime, target.run_type
     match raster:

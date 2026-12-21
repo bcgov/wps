@@ -25,12 +25,20 @@ HOURLY_JOBS = graphs.hourly_weather.interpolation_jobs
 
 
 def stub_weather_addresser(addresser: MagicMock) -> None:
-    """Give an addresser realistic static and weather keys."""
+    """Give an addresser realistic static keys."""
     addresser.get_mask_key.return_value = "/vsis3/some bucket/sfms/static/bc_mask.tif"
     addresser.get_dem_key.return_value = "/vsis3/some bucket/sfms/static/bc_elevation.tif"
-    addresser.get_weather_key.side_effect = lambda datetime_utc, param, run_type, cadence: (
-        SFMSNGRasterAddresser().get_raster_key(datetime_utc, run_type, param.value, cadence)
-    )
+
+
+def weather_keys_for(run, cadence) -> dict:
+    """The keys the graph hands the weather node: each parameter's, at the run's step."""
+    target = run.target
+    return {
+        param: SFMSNGRasterAddresser().get_weather_key(
+            target.target_datetime, param, target.run_type, cadence
+        )
+        for param in SFMSInterpolatedWeatherParameter
+    }
 
 
 @pytest.mark.anyio
@@ -42,7 +50,9 @@ async def test_weather_interpolation_records_statics_and_returns_outputs(
     mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
     run = a_run(addresser=addresser)
 
-    weather_keys = await interpolate_weather(run, station_weather(), DAILY_CADENCE, DAILY_JOBS)
+    weather_keys = await interpolate_weather(
+        run, station_weather(), weather_keys_for(run, DAILY_CADENCE), DAILY_JOBS
+    )
 
     assert tracked_jobs == [
         SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
@@ -68,13 +78,17 @@ async def test_weather_interpolation_records_statics_and_returns_outputs(
 
 
 @pytest.mark.anyio
-async def test_hourly_weather_is_written_to_the_hours_keys(mocker: MockerFixture, tracked_jobs):
+async def test_hourly_weather_is_written_to_the_keys_its_handed_as_hourly_jobs(
+    mocker: MockerFixture, tracked_jobs
+):
     addresser = MagicMock()
     stub_weather_addresser(addresser)
     mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
     run = a_run(hour=3, addresser=addresser)
 
-    weather_keys = await interpolate_weather(run, station_weather(), HOURLY_CADENCE, HOURLY_JOBS)
+    weather_keys = await interpolate_weather(
+        run, station_weather(), weather_keys_for(run, HOURLY_CADENCE), HOURLY_JOBS
+    )
 
     assert tracked_jobs == [
         SFMSRunLogJobName.HOURLY_TEMPERATURE_INTERPOLATION,
@@ -102,7 +116,9 @@ async def test_hourly_temperature_failure_records_the_hourly_job_name(
     observations = station_weather()
 
     with pytest.raises(RuntimeError, match="temperature failed"):
-        await interpolate_weather(run, observations, HOURLY_CADENCE, HOURLY_JOBS)
+        await interpolate_weather(
+            run, observations, weather_keys_for(run, HOURLY_CADENCE), HOURLY_JOBS
+        )
 
     assert tracked_jobs == [SFMSRunLogJobName.HOURLY_TEMPERATURE_INTERPOLATION]
     assert run.manifest.failed_step == "hourly_temperature_interpolation"
