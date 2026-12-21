@@ -64,8 +64,13 @@ async def sample_raster_value(
 ) -> float | None:
     logger.info("Sampling raster at (%s, %s) from %s", lat, lon, key)
     raster_bytes = await _read_object(s3_client, key)
-    with WPSDataset.from_bytes(raster_bytes) as dataset:
-        value = dataset.extract_value_at_point(lat, lon)
+    try:
+        with WPSDataset.from_bytes(raster_bytes) as dataset:
+            value = dataset.extract_value_at_point(lat, lon)
+    except RuntimeError as error:
+        # GDAL raises RuntimeError for a raster it can't open or read
+        logger.error("Unreadable raster: %s", key, exc_info=True)
+        raise HTTPException(status_code=502, detail="Unreadable raster") from error
     return value if value is not None and math.isfinite(value) else None
 
 

@@ -118,8 +118,13 @@ _VALUES_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     404: {"description": "No raster in this family was produced for the date"},
 }
-_HOURLY_VALUES_ERROR_RESPONSES = {
+_HOURLY_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
+    404: {"description": "Raster not found"},
+    422: {"description": "Invalid date, hour, parameter, run type, or coordinates"},
+}
+_HOURLY_VALUES_ERROR_RESPONSES = {
+    **_HOURLY_ERROR_RESPONSES,
     404: {"description": "No raster in this family was produced for the hour"},
 }
 _RASTER_RESPONSES = {
@@ -128,6 +133,7 @@ _RASTER_RESPONSES = {
     206: {"description": "GeoTIFF byte range", "content": {"image/tiff": {}}},
     403: {"description": "Object store denied access to the raster"},
 }
+_HOURLY_RASTER_RESPONSES = {**_RASTER_RESPONSES, **_HOURLY_ERROR_RESPONSES}
 
 
 def _validate_hourly_run_type(run_type: HourlyRunType = "actual") -> RunType:
@@ -195,6 +201,12 @@ async def _daily_values_response(s3_client, for_date, parameters, run_type, lat,
 async def _daily_download_raster(request, s3_client, for_date, parameter, run_type):
     key = await daily_raster_key(s3_client, for_date, parameter, run_type)
     logger.info("Streaming %s %s raster: %s", run_type.value, parameter.value, key)
+    return await _proxy(key, request.headers.get("range"), s3_client.stream)
+
+
+async def _hourly_download_raster(request, s3_client, for_date, hour, parameter):
+    key = hourly_raster_key(for_date, hour, parameter)
+    logger.info("Streaming hourly %s raster: %s", parameter.value, key)
     return await _proxy(key, request.headers.get("range"), s3_client.stream)
 
 
@@ -413,7 +425,7 @@ async def get_hourly_fwi_values(
 @hourly_router.get(
     "/fwi/{for_date}/{hour}/{parameter}/value",
     response_model=HourlyValueResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_HOURLY_ERROR_RESPONSES,
     summary="Get hourly FWI value",
     description=_HOURLY_VALUE_DESCRIPTION,
 )
@@ -431,7 +443,7 @@ async def get_hourly_fwi_value(
 @hourly_router.get(
     "/fwi/{for_date}/{hour}/{parameter}",
     response_class=Response,
-    responses=_RASTER_RESPONSES,
+    responses=_HOURLY_RASTER_RESPONSES,
     summary="Download an hourly FWI raster",
     description=_HOURLY_DOWNLOAD_DESCRIPTION,
 )
@@ -442,8 +454,7 @@ async def get_hourly_fwi_raster(
     parameter: HourlyFWIParameter,
     s3_client: SharedS3Client,
 ):
-    key = hourly_raster_key(for_date, hour, parameter)
-    return await _proxy(key, request.headers.get("range"), s3_client.stream)
+    return await _hourly_download_raster(request, s3_client, for_date, hour, parameter)
 
 
 @hourly_router.get(
@@ -468,7 +479,7 @@ async def get_hourly_weather_values(
 @hourly_router.get(
     "/weather/{for_date}/{hour}/{parameter}/value",
     response_model=HourlyValueResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_HOURLY_ERROR_RESPONSES,
     summary="Get hourly weather value",
     description=_HOURLY_VALUE_DESCRIPTION,
 )
@@ -486,7 +497,7 @@ async def get_hourly_weather_value(
 @hourly_router.get(
     "/weather/{for_date}/{hour}/{parameter}",
     response_class=Response,
-    responses=_RASTER_RESPONSES,
+    responses=_HOURLY_RASTER_RESPONSES,
     summary="Download an hourly weather raster",
     description=_HOURLY_DOWNLOAD_DESCRIPTION,
 )
@@ -497,8 +508,7 @@ async def get_hourly_weather_raster(
     parameter: SFMSInterpolatedWeatherParameter,
     s3_client: SharedS3Client,
 ):
-    key = hourly_raster_key(for_date, hour, parameter)
-    return await _proxy(key, request.headers.get("range"), s3_client.stream)
+    return await _hourly_download_raster(request, s3_client, for_date, hour, parameter)
 
 
 router.include_router(daily_router)

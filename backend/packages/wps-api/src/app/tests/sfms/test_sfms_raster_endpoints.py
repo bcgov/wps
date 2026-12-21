@@ -758,3 +758,29 @@ def test_family_storage_failure_is_not_treated_as_missing(client, hourly_storage
     path = f"{BASE_URL}/fwi/{FOR_DATE}" if cadence == "daily" else f"{HOURLY_URL}/fwi/{FOR_DATE}/20"
     response = client.get(f"{path}/values", params=COORDINATES)
     assert response.status_code == 502
+
+
+@pytest.mark.parametrize("raster", ["empty", "truncated", "not a raster"])
+@pytest.mark.parametrize("path", ["ffmc/value", "values"])
+@pytest.mark.parametrize("cadence", ["daily", "hourly"])
+def test_unreadable_raster_returns_502(client, hourly_storage, raster_bytes, cadence, path, raster):
+    bodies = {"empty": b"", "truncated": raster_bytes[:100], "not a raster": b"not a raster"}
+    key = hourly_key("ffmc") if cadence == "hourly" else expected_key("ffmc")
+    hourly_storage[1][key] = bodies[raster]
+    base = (
+        f"{HOURLY_URL}/fwi/{FOR_DATE}/20" if cadence == "hourly" else f"{BASE_URL}/fwi/{FOR_DATE}"
+    )
+
+    response = client.get(f"{base}/{path}", params=COORDINATES)
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Unreadable raster"}
+
+
+@pytest.mark.parametrize("family", HOURLY_FAMILIES)
+@pytest.mark.parametrize("suffix", ["{parameter}", "{parameter}/value"])
+def test_hourly_openapi_describes_hourly_errors(family, suffix):
+    path = f"{HOURLY_URL}/{family}/{{for_date}}/{{hour}}/{suffix}"
+    responses = sfms_main.api.openapi()["paths"][path.removeprefix("/api")]["get"]["responses"]
+    assert responses["404"]["description"] == "Raster not found"
+    assert "hour" in responses["422"]["description"]
