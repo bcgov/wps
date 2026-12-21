@@ -143,44 +143,57 @@ class DailyValueResponse(DailyPointResponse):
     value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
-_UNAVAILABLE_DESCRIPTION = (
-    "Parameters whose raster or required archived input wasn't produced for the date. "
-    "They are null in the response. A null value for a parameter not listed here means its "
-    "raster exists but has no valid value at the requested coordinate."
-)
+def _unavailable_description(parameters: type[StrEnum]) -> str:
+    names = ", ".join(f"`{parameter.value}`" for parameter in parameters)
+    return (
+        f"Names of the parameter fields in this response ({names}) whose raster or required "
+        "archived input wasn't produced for the date. They are null in the response. A null "
+        "value for a parameter not listed here means its raster exists but has no valid value "
+        "at the requested coordinate."
+    )
 
 
 class DailyFWIValuesResponse(DailyPointResponse):
-    ffmc: float | None
-    dmc: float | None
-    dc: float | None
-    isi: float | None
-    bui: float | None
-    fwi: float | None
-    danger_rating: float | None
-    unavailable: list[DailyFWIParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
+    ffmc: float | None = Field(description="Fine Fuel Moisture Code, unitless index")
+    dmc: float | None = Field(description="Duff Moisture Code, unitless index")
+    dc: float | None = Field(description="Drought Code, unitless index")
+    isi: float | None = Field(description="Initial Spread Index, unitless index")
+    bui: float | None = Field(description="Buildup Index, unitless index")
+    fwi: float | None = Field(description="Fire Weather Index, unitless index")
+    danger_rating: float | None = Field(
+        description="Fire danger rating class, a whole number from 1 to 5"
+    )
+    unavailable: list[DailyFWIParameter] = Field(
+        description=_unavailable_description(DailyFWIParameter)
+    )
 
 
 class DailyFBPValuesResponse(DailyPointResponse):
-    sfc: float | None
-    ros: float | None
-    hfi: float | None
-    tfc: float | None
-    cfb: float | None
-    fire_area_30min: float | None
-    fmc: float | None
-    ignition_probability: float | None
-    unavailable: list[DailyFBPParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
+    sfc: float | None = Field(description="Surface fuel consumption, kg/m²")
+    ros: float | None = Field(description="Equilibrium head fire rate of spread, m/min")
+    hfi: float | None = Field(description="Head fire intensity, kW/m")
+    tfc: float | None = Field(description="Total fuel consumption, kg/m²")
+    cfb: float | None = Field(description="Crown fraction burned, a fraction from 0 to 1")
+    fire_area_30min: float | None = Field(description="Elliptical fire area after 30 minutes, ha")
+    fmc: float | None = Field(description="Foliar moisture content, %")
+    ignition_probability: float | None = Field(
+        description="Probability of sustained flaming ignition, % from 0 to 100"
+    )
+    unavailable: list[DailyFBPParameter] = Field(
+        description=_unavailable_description(DailyFBPParameter)
+    )
 
 
 class DailyWeatherValuesResponse(DailyPointResponse):
-    temperature: float | None
-    relative_humidity: float | None
-    wind_speed: float | None
-    wind_direction: float | None
-    precipitation: float | None
-    grass_curing: float | None
-    unavailable: list[DailyWeatherParameter] = Field(description=_UNAVAILABLE_DESCRIPTION)
+    temperature: float | None = Field(description="Temperature, °C")
+    relative_humidity: float | None = Field(description="Relative humidity, %")
+    wind_speed: float | None = Field(description="Wind speed, km/h")
+    wind_direction: float | None = Field(description="Direction the wind blows from, degrees")
+    precipitation: float | None = Field(description="24-hour precipitation, mm")
+    grass_curing: float | None = Field(description="Grass curing, %")
+    unavailable: list[DailyWeatherParameter] = Field(
+        description=_unavailable_description(DailyWeatherParameter)
+    )
 
 
 class _ManifestInputs(BaseModel):
