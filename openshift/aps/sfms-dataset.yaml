@@ -4,21 +4,23 @@ title: SFMS API${DISPLAY_SUFFIX}
 notes: |
   The Spatial Fire Management System API provides raster downloads and point
   sampling for fire weather indices, fire behaviour predictions, and their inputs.
-  Currently available products include daily actuals and forecasts from the modernized SFMS
-  and legacy SFMS hourly FFMC.
+  Currently available products include daily actuals and forecasts and hourly actuals from
+  the modernized SFMS, and legacy SFMS hourly FFMC.
 
   FWI outputs include FFMC, DMC, DC, ISI, BUI, FWI, and danger rating.
   FBP outputs include SFC, ROS, HFI, TFC, CFB, 30 minute fire size, FMC, and wildfire
   ignition probability.
   Weather inputs include temperature, relative humidity, wind speed, wind direction,
   precipitation, and grass curing.
+  Hourly actuals cover FFMC, ISI, FWI, and all weather inputs except grass curing. Hours are
+  in UTC.
 
   The deprecated /api/sfms/daily-fwi endpoints remain available for legacy SFMS daily FWI
-  actuals and hourly FFMC. Hourly endpoints for the modernized SFMS are not available yet.
+  actuals and hourly FFMC.
   Each endpoint documents its source system. Downloads support HTTP range requests.
   Point samples return null on nodata or outside the raster extent. Multi-parameter
-  samples also return null for a product not produced for that date, and list it in
-  `unavailable`. They return 404 when nothing was produced for the date.
+  samples also return null for a product not produced for that date or hour, and list it in
+  `unavailable`. They return 404 when nothing was produced for the date or hour.
 
   Documentation and background:
 
