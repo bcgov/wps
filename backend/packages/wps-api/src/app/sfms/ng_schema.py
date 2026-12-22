@@ -1,5 +1,6 @@
 """parameter types and response models for the SFMS NG raster API."""
 
+from collections.abc import Iterable
 from datetime import date as Date
 from datetime import datetime as DateTime
 from enum import Enum, StrEnum
@@ -74,7 +75,7 @@ class DailyValueResponse(DailyPointResponse):
     value: float | None = Field(description="Raster value, or null on nodata or outside the extent")
 
 
-def _unavailable_description(parameters: type[Enum]) -> str:
+def _unavailable_description(parameters: Iterable[Enum]) -> str:
     names = ", ".join(f"`{parameter.value}`" for parameter in parameters)
     return (
         f"Names of the parameter fields in this response ({names}) whose raster or required "
