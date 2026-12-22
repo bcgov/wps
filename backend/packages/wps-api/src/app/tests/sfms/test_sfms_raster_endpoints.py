@@ -33,7 +33,7 @@ PARAMETERS = [
 ]
 RUN_TYPES = (None, "forecast")
 # raster values inside the response's ge/le bounds; every other parameter stores 42
-BOUNDED_VALUES = {"cfb": 0.5, "danger_rating": 3.0}
+BOUNDED_VALUES = {"cfb": 0.5, "danger_rating": 3.0, "fmc": 100.0}
 
 
 def stored_value(parameter):

@@ -58,7 +58,7 @@ class WeatherValues(BaseModel):
     )
     wind_speed: float | None = Field(description="Wind speed, km/h")
     wind_direction: float | None = Field(description="Direction the wind blows from, degrees")
-    precipitation: float | None = Field(description="Precipitation, mm")
+    precipitation: float | None = Field(ge=0, description="Precipitation, mm")
 
 
 class DailyPointResponse(BaseModel):
@@ -102,12 +102,13 @@ class DailyFWIValuesResponse(DailyPointResponse):
         description="Drought Code, a numeric rating of the average moisture content of "
         "deep, compact organic layers"
     )
-    isi: float | None = Field(description=_ISI_DESCRIPTION)
+    isi: float | None = Field(ge=0, description=_ISI_DESCRIPTION)
     bui: float | None = Field(
+        ge=0,
         description="Buildup Index, a numeric rating of the total amount of fuel "
-        "available for combustion"
+        "available for combustion",
     )
-    fwi: float | None = Field(description=_FWI_DESCRIPTION)
+    fwi: float | None = Field(ge=0, description=_FWI_DESCRIPTION)
     danger_rating: float | None = Field(
         ge=1, le=5, description="Fire danger rating class, a whole number from 1 to 5"
     )
@@ -117,15 +118,19 @@ class DailyFWIValuesResponse(DailyPointResponse):
 
 
 class DailyFBPValuesResponse(DailyPointResponse):
-    sfc: float | None = Field(description="Surface fuel consumption, kg/m²")
-    ros: float | None = Field(description="Equilibrium head fire rate of spread, m/min")
-    hfi: float | None = Field(description="Head fire intensity, kW/m")
-    tfc: float | None = Field(description="Total fuel consumption, kg/m²")
+    sfc: float | None = Field(ge=0, description="Surface fuel consumption, kg/m²")
+    ros: float | None = Field(ge=0, description="Equilibrium head fire rate of spread, m/min")
+    hfi: float | None = Field(ge=0, description="Head fire intensity, kW/m")
+    tfc: float | None = Field(ge=0, description="Total fuel consumption, kg/m²")
     cfb: float | None = Field(
         ge=0, le=1, description="Crown fraction burned, a fraction from 0 to 1"
     )
-    fire_area_30min: float | None = Field(description="Elliptical fire area after 30 minutes, ha")
-    fmc: float | None = Field(description="Foliar moisture content, %")
+    fire_area_30min: float | None = Field(
+        ge=0, description="Elliptical fire area after 30 minutes, ha"
+    )
+    fmc: float | None = Field(
+        ge=85, le=120, description="Foliar moisture content, % from 85 to 120"
+    )
     ignition_probability: float | None = Field(
         ge=0, le=100, description="Probability of sustained flaming ignition, % from 0 to 100"
     )
@@ -135,7 +140,7 @@ class DailyFBPValuesResponse(DailyPointResponse):
 
 
 class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
-    precipitation: float | None = Field(description="24-hour precipitation, mm")
+    precipitation: float | None = Field(ge=0, description="24-hour precipitation, mm")
     grass_curing: float | None = Field(description="Grass curing, %")
     unavailable: list[DailyWeatherParameter] = Field(
         description=_unavailable_description(DailyWeatherParameter)
@@ -160,8 +165,8 @@ class HourlyValueResponse(HourlyPointResponse):
 
 class HourlyFWIValuesResponse(HourlyPointResponse):
     ffmc: float | None = Field(description=_FFMC_DESCRIPTION)
-    isi: float | None = Field(description=_ISI_DESCRIPTION)
-    fwi: float | None = Field(description=_FWI_DESCRIPTION)
+    isi: float | None = Field(ge=0, description=_ISI_DESCRIPTION)
+    fwi: float | None = Field(ge=0, description=_FWI_DESCRIPTION)
     unavailable: list[HourlyFWIParameter] = Field(
         description=_unavailable_description(HourlyFWIParameter)
     )
@@ -170,7 +175,7 @@ class HourlyFWIValuesResponse(HourlyPointResponse):
 class HourlyWeatherValuesResponse(HourlyPointResponse, WeatherValues):
     """Hourly weather samples with UTC hour and point metadata."""
 
-    precipitation: float | None = Field(description="1-hour precipitation accumulation, mm")
+    precipitation: float | None = Field(ge=0, description="1-hour precipitation accumulation, mm")
     unavailable: list[SFMSInterpolatedWeatherParameter] = Field(
         description=_unavailable_description(SFMSInterpolatedWeatherParameter)
     )
