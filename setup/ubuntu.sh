@@ -14,7 +14,7 @@ GDAL_VERSION="3.13.3"
 GDAL_SHA256="5e0c388d83da2d686cc00a40272882432cdb54edff43d4af173e532844a0a0ea"
 
 # Keep uv in sync with .github/actions/python-setup/action.yml.
-UV_VERSION="0.13.6"
+UV_VERSION="0.13.15"
 
 # Pin the nvm installer. Check upstream releases when intentionally updating it:
 # https://github.com/nvm-sh/nvm/releases
