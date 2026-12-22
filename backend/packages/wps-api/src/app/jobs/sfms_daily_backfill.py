@@ -68,16 +68,14 @@ def actual_target_datetime(target_date: date) -> datetime:
 
 async def run_backfill_step(
     target_date: date,
-    action: Callable[[], Awaitable[bool]],
+    action: Callable[[], Awaitable[None]],
     failures: list[BackfillFailure],
     continue_on_error: bool,
 ) -> None:
     """Run one actuals date and optionally continue after a failure."""
     logger.info("Starting SFMS actuals backfill for %s", target_date)
     try:
-        if not await action():
-            # every later date calculates forward from this one, so none of them can be right
-            raise RuntimeError("FWI was skipped: its previous-day seeds are missing")
+        await action()
         logger.info("Completed SFMS actuals backfill for %s", target_date)
     except Exception as error:
         logger.exception("SFMS actuals backfill failed for %s", target_date)

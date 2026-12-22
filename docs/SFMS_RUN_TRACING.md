@@ -157,10 +157,13 @@ per version, so once a manifest records their keys, those keys keep naming the s
 
 Only sections the run actually used are present. A field is absent — not null — when the run did
 not record it, and groups that were recorded are objects keyed by parameter name. For example, a
-run whose FWI calculation was skipped for missing previous-day rasters has `status` `failed` with
-`failed_step` `fwi_seed_check`, records `input.station_codes`, `input.fuel_raster.base` and
-`output.weather`, leaves `input.seed_rasters`, `output.fwi` and `output.fbp` as empty objects, and
-records no temporal fuel grid in `input`, `output` or `reused`.
+run whose BUI calculation failed has `status` `failed` with `failed_step` `bui_calculation`,
+records `input.station_codes`, `input.fuel_raster.base`, `input.seed_rasters`, `output.weather` and
+the FFMC, DMC, DC and ISI it wrote before BUI in `output.fwi`, leaves `output.fbp` as an empty object,
+and records no temporal fuel grid in `input`, `output` or `reused`. Each raster is recorded as soon
+as it's written, so a failure leaves every raster written before it recorded. A daily actuals run
+whose previous-day FFMC, DMC or DC is missing still writes its FMC, weather and danger rating,
+then fails with `failed_step` `daily_actuals` and a `failure_message` naming the missing rasters.
 
 #### `input`
 

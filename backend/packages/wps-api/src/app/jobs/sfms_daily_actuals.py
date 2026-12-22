@@ -10,18 +10,12 @@ import asyncio
 import logging
 import os
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from aiohttp import ClientSession
-from wps_sfms.danger_rating_step import interpolate_danger_rating
-from wps_sfms.fbp_step import calculate_primary_fbp
-from wps_sfms.ignition_probability_step import calculate_ignition_probability
-from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
+from wps_sfms.daily import DailySeedKeys, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
-from wps_sfms.weather_step import interpolate_weather
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -47,14 +41,15 @@ def is_fwi_interpolation_day(dt: datetime) -> bool:
     return dt.weekday() == 0 and dt.month in (4, 5)
 
 
-async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False) -> bool:
+async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False) -> None:
     """
     Run SFMS daily weather interpolation and FWI updates for the given date.
 
     :param target_date: The date to run, as a UTC datetime
     :param reset_fwi: Reset FFMC, DMC and DC from station observations, whatever the date,
         rather than calculating them forward from the day before
-    :return: Whether FWI was calculated: False when its previous-day seeds were missing
+    :raises MissingSeedsError: when the day before's FFMC, DMC or DC is missing, once the day's
+        FMC, weather and danger rating are written
     """
     assert_all_utc(target_date)
     logger.info("Starting SFMS daily actuals for %s", target_date.date())
@@ -62,6 +57,13 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
     raster_addresser = SFMSNGRasterAddresser()
 
     datetime_to_process = DAILY_CADENCE.step_for(target_date.date())
+    # a reset interpolates FFMC, DMC and DC from the stations, so it reads no seeds
+    reset_from_stations = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
+    seeds = (
+        None
+        if reset_from_stations
+        else DailySeedKeys.from_actuals_before(raster_addresser, datetime_to_process)
+    )
 
     async with get_async_read_session_scope() as db_session:
         fuel_type_raster = await get_fuel_type_raster_by_year(db_session, datetime_to_process.year)
@@ -91,46 +93,24 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
                 cadence=DAILY_CADENCE,
             )
 
-        ctx = SFMSRunContext.start(
-            datetime_to_process=datetime_to_process,
+        run_context = SFMSRunContext.start(
+            target_datetime=datetime_to_process,
             run_type=RunType.ACTUAL,
+            cadence=DAILY_CADENCE,
             sfms_run_id=sfms_run_id,
             run_datetime=saved_run_datetime,
             s3_client=s3_client,
             raster_addresser=raster_addresser,
             fuel_type_raster=fuel_type_raster,
-            seed_actual_date=(datetime_to_process - timedelta(days=1)).date(),
             station_codes=station_codes,
         )
-        try:
-            fmc_key = await calculate_fmc(ctx)
-            weather_keys = await interpolate_weather(ctx, sfms_actuals)
-            await interpolate_danger_rating(ctx, sfms_actuals)
-            reset = reset_fwi or is_fwi_interpolation_day(datetime_to_process)
-            fwi_keys = await DAILY_FWI_GRAPH.execute(
-                ctx, weather_keys, reset_observations=sfms_actuals if reset else None
-            )
-            # None when the run had no previous-day seeds to calculate FWI from
-            if fwi_keys is not None:
-                temporal_fuel_path = await resolve_temporal_fuel(ctx)
-                await calculate_primary_fbp(
-                    ctx, temporal_fuel_path, fmc_key, weather_keys, fwi_keys
-                )
-                await calculate_ignition_probability(ctx, temporal_fuel_path, fwi_keys)
-            await ctx.write_manifest()
-        except Exception as error:
-            await ctx.write_manifest(error, step="daily_actuals")
-            raise
-
-    if fwi_keys is None:
-        logger.info(
-            "SFMS daily actuals completed for %s. "
-            "FWI and FBP skipped because seeds are unavailable",
-            target_date.date(),
+        await run_daily(
+            run_context,
+            sfms_actuals,
+            seeds=seeds,
         )
-    else:
-        logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
-    return fwi_keys is not None
+
+    logger.info("SFMS daily actuals completed successfully for %s", target_date.date())
 
 
 def main():

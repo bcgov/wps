@@ -8,6 +8,7 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.run_type import RunType
+from wps_shared.sfms.cadence import DAILY_CADENCE
 
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.run_manifest import SFMSRunManifest
@@ -34,7 +35,7 @@ class TestSFMSRunContext:
     def test_start_creates_a_manifest_describing_the_run(self):
         run = a_run(date(2026, 6, 1), RunType.FORECAST)
 
-        assert run.datetime_to_process == datetime(2026, 6, 1, 20, tzinfo=timezone.utc)
+        assert run.target_datetime == datetime(2026, 6, 1, 20, tzinfo=timezone.utc)
         assert run.run_type == RunType.FORECAST
         assert run.sfms_run_id == 42
         # the manifest joins to the run's sfms_run row by its id
@@ -64,19 +65,17 @@ class TestSFMSRunContext:
         ids=["another run type", "another target date"],
     )
     def test_rejects_a_manifest_describing_another_run(self, manifest: SFMSRunManifest):
-        datetime_to_process = datetime_to_process_for(date(2025, 7, 4))
         s3_client, addresser, fuel_type_raster = MagicMock(), MagicMock(), MagicMock()
-        seed_actual_date = date(2025, 7, 3)
         with pytest.raises(ValueError, match="the manifest must describe"):
             SFMSRunContext(
-                datetime_to_process,
+                datetime_to_process_for(date(2025, 7, 4)),
                 RunType.ACTUAL,
+                DAILY_CADENCE,
                 42,
                 manifest,
                 s3_client,
                 addresser,
                 fuel_type_raster,
-                seed_actual_date,
             )
 
     @pytest.mark.anyio
@@ -108,10 +107,11 @@ class TestSFMSRunContext:
         s3_client.put_object = AsyncMock()
         context = a_run(addresser=gdal_addresser(), s3_client=s3_client)
 
-        await context.write_manifest(RuntimeError("job failed"), step="daily_actuals")
+        await context.write_manifest(RuntimeError("job failed"))
 
         payload = json.loads(s3_client.put_object.await_args.kwargs["body"])
         assert payload["status"] == "failed"
+        # recorded as failing the run as a whole, named for its cadence and run type
         assert payload["failed_step"] == "daily_actuals"
         assert payload["failure_message"] == "job failed"
 

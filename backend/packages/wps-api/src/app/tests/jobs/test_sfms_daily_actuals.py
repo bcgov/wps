@@ -13,6 +13,8 @@ from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
+from wps_sfms.daily import MissingSeedsError
+
 from app.jobs.sfms_daily_actuals import (
     is_fwi_interpolation_day,
     main,
@@ -21,6 +23,7 @@ from app.jobs.sfms_daily_actuals import (
 from app.tests.conftest import create_mock_sfms_actuals
 from app.tests.jobs.sfms_daily_job_fixtures import (
     MockDailySFMSDeps,
+    fmc_key,
     make_mock_daily_sfms_dependencies,
 )
 
@@ -87,8 +90,8 @@ class TestRunSfmsDailyActuals:
 
         mock_dependencies.find_temporal_fuel.assert_awaited_once()
         assert mock_dependencies.find_temporal_fuel.call_args.args[1] == date(2024, 7, 4)
-        fbp_call = mock_dependencies.addresser.get_primary_fire_behaviour_inputs.call_args
-        assert fbp_call.kwargs["fuel_key"] == "/vsis3/test-bucket/temporal/2024-07-04.tif"
+        fbp_inputs = mock_dependencies.primary_fbp_processor.process.await_args.args[2]
+        assert fbp_inputs.fuel_key == "/vsis3/test-bucket/temporal/2024-07-04.tif"
 
     @pytest.mark.anyio
     async def test_processes_shared_fmc_for_target_date(self, mock_dependencies: MockDailySFMSDeps):
@@ -96,18 +99,17 @@ class TestRunSfmsDailyActuals:
 
         await run_sfms_daily_actuals(target_date)
 
-        mock_dependencies.addresser.get_fmc_inputs.assert_called_once_with(
-            [target_date.date()],
-            "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif",
-        )
         mock_dependencies.fmc_processor_class.assert_called_once_with(
             mock_dependencies.addresser,
         )
-        mock_dependencies.fmc_processor.process.assert_awaited_once_with(
-            mock_dependencies.s3_client,
-            multi_wps_dataset_context,
-            mock_dependencies.fmc_inputs,
+        mock_dependencies.fmc_processor.process.assert_awaited_once()
+        s3_client, dataset_context, fmc_inputs = (
+            mock_dependencies.fmc_processor.process.await_args.args
         )
+        assert s3_client is mock_dependencies.s3_client
+        assert dataset_context is multi_wps_dataset_context
+        assert fmc_inputs.fuel_key == "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif"
+        assert fmc_inputs.output_keys == {target_date.date(): fmc_key(target_date.date())}
 
     @pytest.mark.anyio
     async def test_passes_s3_client_to_processors(self, mock_dependencies: MockDailySFMSDeps):
@@ -164,7 +166,7 @@ class TestRunSfmsDailyActuals:
     async def test_missing_danger_ratings_do_not_stop_actuals(
         self, mock_dependencies: MockDailySFMSDeps, mocker: MockerFixture
     ):
-        chatops = mocker.patch("wps_sfms.danger_rating_step.send_chatops_notification")
+        chatops = mocker.patch("wps_sfms.steps.danger_rating.send_chatops_notification")
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(
             return_value=create_mock_sfms_actuals()
         )
@@ -356,31 +358,41 @@ class TestRunSfmsDailyActuals:
         assert payload["reused"] == {"fuel_raster": "temporal/2024-07-04.tif"}
 
     @pytest.mark.anyio
-    async def test_skips_fwi_fuel_and_fbp_when_seeds_are_missing(
-        self, mock_dependencies: MockDailySFMSDeps
+    async def test_missing_seeds_fail_the_run_after_the_rasters_that_need_none(
+        self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
     ):
-        """A run without previous-day seeds stops after weather, and its manifest says so."""
+        """A run without the day before's FFMC, DMC and DC still writes its weather, then fails."""
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
-        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(
+            side_effect=lambda key: "dmc" not in key
+        )
 
-        await run_sfms_daily_actuals(target_date)
+        with pytest.raises(
+            MissingSeedsError,
+            match="Missing seed rasters: dmc=sfms_ng/actual/2024/07/03/dmc_20240703.tif",
+        ):
+            await run_sfms_daily_actuals(target_date)
 
+        assert tracked_jobs == [
+            SFMSRunLogJobName.FOLIAR_MOISTURE_CONTENT,
+            SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
+            SFMSRunLogJobName.RH_INTERPOLATION,
+            SFMSRunLogJobName.WIND_SPEED_INTERPOLATION,
+            SFMSRunLogJobName.WIND_DIRECTION_INTERPOLATION,
+            SFMSRunLogJobName.PRECIPITATION_INTERPOLATION,
+            SFMSRunLogJobName.DANGER_RATING_INTERPOLATION,
+        ]
+        mock_dependencies.fwi_processor.calculate_index.assert_not_called()
+        mock_dependencies.primary_fbp_processor.process.assert_not_called()
         payload = json.loads(mock_dependencies.s3_client.put_object.await_args.kwargs["body"])
+        assert payload["status"] == "failed"
+        assert payload["failed_step"] == "daily_actuals"
+        assert "dmc=sfms_ng/actual/2024/07/03/dmc_20240703.tif" in payload["failure_message"]
         assert payload["output"]["weather"]["temperature"] == (
             "sfms_ng/actual/2024/07/04/temperature_20240704.tif"
         )
-        assert payload["output"]["danger_rating_raster"] == (
-            "sfms_ng/actual/2024/07/04/danger_rating_20240704.tif"
-        )
         assert payload["output"]["fwi"] == {}
-        assert payload["output"]["fbp"] == {}
-        assert "fuel_raster" not in payload["output"]
         assert payload["input"]["seed_rasters"] == {}
-        assert payload["status"] == "failed"
-        assert payload["failed_step"] == "fwi_seed_check"
-        mock_dependencies.fwi_processor.calculate_index.assert_not_called()
-        mock_dependencies.find_temporal_fuel.assert_not_awaited()
-        mock_dependencies.primary_fbp_processor.process.assert_not_called()
 
 
 class TestFWIBranches:
@@ -399,9 +411,11 @@ class TestFWIBranches:
         assert mock_dependencies.fwi_processor.calculate_index.call_count == 6
         # Each calculator must use its own FWIParameter — a wiring bug where calls
         # share the same fwi_param would silently produce wrong rasters.
-        actual_fwi_params = [
-            call.args[1] for call in mock_dependencies.addresser.get_fwi_inputs.call_args_list
-        ]
+        calls = mock_dependencies.fwi_processor.calculate_index.await_args_list
+        actual_fwi_params = [call.args[2].fwi_param for call in calls]
+        for call in calls:
+            calculator, fwi_inputs = call.args[2], call.args[3]
+            assert fwi_inputs.output_key.endswith(f"/{calculator.fwi_param.value}_20240704.tif")
         assert actual_fwi_params == [
             FWIParameter.FFMC,
             FWIParameter.DMC,
@@ -475,26 +489,16 @@ class TestResetFwi:
     async def test_reset_fwi_interpolates_the_codes_from_stations_on_any_date(
         self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
     ):
-        # a Thursday in July: never a scheduled reset day
-        calculated = await run_sfms_daily_actuals(
-            datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True
-        )
+        # a Thursday in July: never a scheduled reset day. A reset reads no seeds, so it
+        # doesn't matter that they're missing
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
 
-        assert calculated is True
+        await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True)
+
         assert SFMSRunLogJobName.FFMC_INTERPOLATION in tracked_jobs
         assert SFMSRunLogJobName.DMC_INTERPOLATION in tracked_jobs
         assert SFMSRunLogJobName.DC_INTERPOLATION in tracked_jobs
         assert SFMSRunLogJobName.FFMC_CALCULATION not in tracked_jobs
-
-    @pytest.mark.anyio
-    async def test_a_run_without_previous_day_seeds_reports_fwi_was_not_calculated(
-        self, mock_dependencies: MockDailySFMSDeps
-    ):
-        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
-
-        calculated = await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
-
-        assert calculated is False
 
 
 class TestMain:

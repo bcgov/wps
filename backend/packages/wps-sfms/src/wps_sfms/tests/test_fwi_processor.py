@@ -100,7 +100,9 @@ async def test_fwi_processor_ffmc(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch(
+        "wps_sfms.raster_dependencies.rasters_match", return_value=True
+    )
     clear_cache = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
 
     async with S3Client() as mock_s3_client:
@@ -345,7 +347,9 @@ async def test_fwi_processor_isi(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch(
+        "wps_sfms.raster_dependencies.rasters_match", return_value=True
+    )
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))
@@ -374,7 +378,9 @@ async def test_fwi_processor_bui(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch(
+        "wps_sfms.raster_dependencies.rasters_match", return_value=True
+    )
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))
@@ -403,7 +409,9 @@ async def test_fwi_processor_fwi(mocker: MockerFixture):
         "wps_sfms.processors.fwi.publish_dataset",
         new=AsyncMock(),
     )
-    rasters_match_spy = mocker.patch("wps_sfms.raster_dependencies.rasters_match", return_value=True)
+    rasters_match_spy = mocker.patch(
+        "wps_sfms.raster_dependencies.rasters_match", return_value=True
+    )
 
     async with S3Client() as mock_s3_client:
         mocker.patch.object(mock_s3_client, "all_objects_exist", new=AsyncMock(return_value=True))

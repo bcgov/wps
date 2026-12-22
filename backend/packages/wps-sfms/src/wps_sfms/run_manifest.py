@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
 from wps_shared.run_type import RunType
-from wps_shared.sfms.cadence import DAILY_CADENCE, Cadence
+from wps_shared.sfms.cadence import Cadence
 from wps_shared.sfms.raster_addresser import (
     FBPParameter,
     FWIParameter,
@@ -27,7 +27,6 @@ from wps_shared.sfms.raster_addresser import (
 )
 from wps_shared.utils.s3_client import S3Client
 
-from wps_sfms.raster_inputs import FoliarMoistureContentInputs
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 
 logger = logging.getLogger(__name__)
@@ -99,32 +98,27 @@ class SFMSRunManifest(BaseModel):
     output: SFMSRunOutputs = Field(default_factory=SFMSRunOutputs)
     reused: SFMSRunReused = Field(default_factory=SFMSRunReused)
     _raster_addresser: SFMSNGRasterAddresser = PrivateAttr()
-    _cadence: Cadence = PrivateAttr()
 
-    def __init__(
-        self, raster_addresser: SFMSNGRasterAddresser, cadence: Cadence = DAILY_CADENCE, **data
-    ):
+    def __init__(self, raster_addresser: SFMSNGRasterAddresser, **data):
         """
         Create a run's manifest.
 
         :param raster_addresser: The run's addresser, which names the manifest's key and strips
             the GDAL prefix from the raster paths it records
-        :param cadence: The run's cadence, whose manifests are kept in their own folder
         """
         super().__init__(**data)
         self._raster_addresser = raster_addresser
-        self._cadence = cadence
 
     def _object_store_key(self, path: str) -> str:
         """The plain object store key for a plain key or a GDAL ``/vsis3/{bucket}/`` path."""
         return self._raster_addresser.s3_key(path)
 
-    def record_failure(self, step: str, error: Exception) -> None:
-        """Record the first step failure, without replacing an earlier failure cause."""
+    def record_failure(self, failed_step: str, error: Exception) -> None:
+        """Record the run's first failure as ``failed_step``, without replacing an earlier cause."""
         if self.status != "running":
             return
         self.status = "failed"
-        self.failed_step = step
+        self.failed_step = failed_step
         self.failure_type = type(error).__name__
         message = str(error).strip()
         self.failure_message = message[:512] if message else None
@@ -141,7 +135,7 @@ class SFMSRunManifest(BaseModel):
         """Record the percent-conifer raster paired with the base fuel grid's year."""
         self.input.fuel_raster.percent_conifer = self._object_store_key(key)
 
-    def record_temporal_fuel_raster(self, raster_path: GDALPath) -> None:
+    def record_temporal_fuel_raster(self, raster_path: S3Key | GDALPath) -> None:
         """Record the temporal fuel grid the run built for the target date.
 
         The grid is recorded as an input, since primary FBP runs on it, and as an output. The
@@ -152,20 +146,18 @@ class SFMSRunManifest(BaseModel):
         self.input.fuel_raster.temporal = fuel_key
         self.output.fuel_raster = fuel_key
 
-    def record_reused_temporal_fuel_raster(self, raster_path: GDALPath) -> None:
+    def record_reused_temporal_fuel_raster(self, raster_path: S3Key | GDALPath) -> None:
         """Record the temporal fuel grid the run reused from an earlier run, as an input."""
         fuel_key = self._object_store_key(raster_path)
         self.input.fuel_raster.temporal = fuel_key
         self.reused.fuel_raster = fuel_key
 
-    def record_fmc_static_inputs(self, fmc_inputs: FoliarMoistureContentInputs) -> None:
+    def record_fmc_static_inputs(
+        self, elevation_key: str, latitude_key: str, longitude_key: str
+    ) -> None:
         """Record the static rasters used to calculate FMC."""
         self.record_static_rasters(
-            {
-                "elevation": fmc_inputs.elevation_key,
-                "latitude": fmc_inputs.latitude_key,
-                "longitude": fmc_inputs.longitude_key,
-            }
+            {"elevation": elevation_key, "latitude": latitude_key, "longitude": longitude_key}
         )
 
     def record_fmc_raster(self, key: str) -> None:
@@ -188,7 +180,7 @@ class SFMSRunManifest(BaseModel):
         self.reused.fmc_raster = fmc_key
 
     def record_seed_rasters(self, seed_keys: Mapping[FWIParameter, str]) -> None:
-        """Record the previous-day index rasters the run calculated FWI forward from."""
+        """Record the seed rasters the run read: previous step and latest daily indices."""
         self.input.seed_rasters.update(
             {param.value: self._object_store_key(key) for param, key in seed_keys.items()}
         )
@@ -221,15 +213,24 @@ class SFMSRunManifest(BaseModel):
         else:
             raise ValueError(f"Unsupported raster output parameter: {parameter}")
 
-    def key(self) -> S3Key:
-        """The object store key this manifest is written to."""
+    def key(self, cadence: Cadence) -> S3Key:
+        """
+        The object store key this manifest is written to.
+
+        :param cadence: The cadence of the run, whose manifests are kept in their own folder
+        """
         return self._raster_addresser.get_run_manifest_key(
-            self.run_type, self.for_date, self.run_datetime, self._cadence
+            self.run_type, self.for_date, self.run_datetime, cadence
         )
 
-    async def write(self, s3_client: S3Client) -> None:
-        """Upload this terminal manifest to the object store."""
-        key = self.key()
+    async def write(self, s3_client: S3Client, cadence: Cadence) -> None:
+        """
+        Upload this terminal manifest to the object store.
+
+        :param s3_client: Client it's uploaded with
+        :param cadence: The cadence of the run, which sets its folder
+        """
+        key = self.key(cadence)
         was_running = self.status == "running"
         if was_running:
             self.status = "success"

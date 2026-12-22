@@ -13,15 +13,9 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 
 from aiohttp import ClientSession
-from wps_sfms.danger_rating_step import interpolate_danger_rating
-from wps_sfms.fbp_step import calculate_primary_fbp
-from wps_sfms.ignition_probability_step import calculate_ignition_probability
-from wps_sfms.fmc_step import calculate_fmc
-from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
+from wps_sfms.daily import DailySeedKeys, require_seeds, run_daily
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
-from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
-from wps_sfms.weather_step import interpolate_weather
 from wps_shared.chatops_notification import send_chatops_notification
 from wps_shared.db.crud.fuel_layer import get_fuel_type_raster_by_year
 from wps_shared.db.crud.sfms_run import save_sfms_run
@@ -87,18 +81,10 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
     datetimes_to_process = forecast_datetimes(seed_actual_date)
 
     async with S3Client() as s3_client:
-        first_day = DAILY_FWI_GRAPH.raster_keys_for(
-            datetimes_to_process[0],
-            RunType.FORECAST,
-            raster_addresser,
-            seed_run_type=RunType.ACTUAL,
-        )
-        missing_actual_seed_keys = await first_day.missing_seeds(s3_client)
-        if missing_actual_seed_keys:
-            raise RuntimeError(
-                f"Missing actual seed rasters for {seed_actual_date}: "
-                f"{', '.join(missing_actual_seed_keys)}"
-            )
+        # the first date seeds from the latest actuals, so a missing one fails the batch before
+        # anything is written
+        seeds = DailySeedKeys.from_actuals_before(raster_addresser, datetimes_to_process[0])
+        await require_seeds(s3_client, seeds)
 
         async with get_async_read_session_scope() as read_session:
             # all the forecasts will use the same fuel raster (only 1 year needed)
@@ -121,8 +107,8 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     raise RuntimeError(f"No station forecasts found for {datetime_to_process}")
                 station_forecasts_by_datetime[datetime_to_process] = sfms_forecasts
 
-        # each date runs in turn and later dates seed from earlier ones, so the batch stops at the
-        # first date that fails
+        # each date runs in turn and seeds the date after it, so the batch stops at the first date
+        # that fails
         for datetime_to_process, sfms_forecasts in station_forecasts_by_datetime.items():
             station_codes = [forecast.code for forecast in sfms_forecasts]
             saved_run_datetime = get_utc_now()
@@ -137,37 +123,20 @@ async def run_sfms_daily_forecasts(run_datetime: datetime) -> None:
                     cadence=DAILY_CADENCE,
                 )
 
-            ctx = SFMSRunContext.start(
-                datetime_to_process=datetime_to_process,
+            run_context = SFMSRunContext.start(
+                target_datetime=datetime_to_process,
                 run_type=RunType.FORECAST,
+                cadence=DAILY_CADENCE,
                 sfms_run_id=sfms_run_id,
                 run_datetime=saved_run_datetime,
                 s3_client=s3_client,
                 raster_addresser=raster_addresser,
                 fuel_type_raster=fuel_type_raster,
-                seed_actual_date=seed_actual_date,
                 station_codes=station_codes,
             )
-            try:
-                fmc_key = await calculate_fmc(ctx)
-                weather_keys = await interpolate_weather(ctx, sfms_forecasts)
-                await interpolate_danger_rating(ctx, sfms_forecasts)
-                fwi_keys = await DAILY_FWI_GRAPH.execute(ctx, weather_keys)
-                # the actual seeds were checked up front and each later date seeds from the one
-                # before it, so missing seeds here mean they changed mid-run
-                if fwi_keys is None:
-                    raise RuntimeError(
-                        f"Missing previous-day seeds for forecast {datetime_to_process.date()}"
-                    )
-                temporal_fuel_path = await resolve_temporal_fuel(ctx)
-                await calculate_primary_fbp(
-                    ctx, temporal_fuel_path, fmc_key, weather_keys, fwi_keys
-                )
-                await calculate_ignition_probability(ctx, temporal_fuel_path, fwi_keys)
-                await ctx.write_manifest()
-            except Exception as error:
-                await ctx.write_manifest(error, step="daily_forecasts")
-                raise
+            daily_raster_keys = await run_daily(run_context, sfms_forecasts, seeds=seeds)
+            # the next date calculates forward from this date's forecasts, not from actuals
+            seeds = daily_raster_keys.seeds_for_the_next_day()
 
     logger.info("SFMS daily forecasts completed successfully from %s", run_datetime.date())
 

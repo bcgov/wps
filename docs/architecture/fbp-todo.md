@@ -163,6 +163,6 @@ model calculated from the daily FWI rasters rather than by CFFDRS.
 - [x] Publish the 30 minute fire area (`fire_area_30min`) from the spread distances and
       length-to-breadth ratio the shared FBP call returns.
 - [x] Publish Wildfire Ignition Probability (`ignition_probability`) in its own step,
-      `wps_sfms.ignition_probability_step`, which runs after primary FBP. It is a separate model,
+      `wps_sfms.steps.ignition_probability`, which runs after primary FBP. It is a separate model,
       not a CFFDRS output: `wps_sfms.processors.ignition_probability` calculates it from the daily
       FWI rasters and the temporal fuel grid.

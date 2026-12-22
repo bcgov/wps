@@ -4,15 +4,16 @@ import json
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock
 
 import pytest
 from pytest_mock import MockerFixture
 from wps_sfms.processors.foliar_moisture_content import FoliarMoistureContentKeys
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
-from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
 from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
+
+from wps_sfms.daily import MissingSeedsError
 
 from app.jobs.sfms_daily_forecasts import (
     expected_actual_target_date,
@@ -116,7 +117,7 @@ class TestRunSfmsDailyForecasts:
     async def test_missing_danger_ratings_do_not_stop_forecasts(
         self, mock_dependencies: MockDailySFMSDeps, mocker: MockerFixture
     ):
-        chatops = mocker.patch("wps_sfms.danger_rating_step.send_chatops_notification")
+        chatops = mocker.patch("wps_sfms.steps.danger_rating.send_chatops_notification")
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(
             return_value=create_mock_sfms_actuals()
         )
@@ -189,8 +190,8 @@ class TestRunSfmsDailyForecasts:
         await run_sfms_daily_forecasts(datetime(2024, 7, 5, 0, 45, tzinfo=timezone.utc))
 
         fbp_fuel_paths = [
-            call.kwargs["fuel_key"]
-            for call in mock_dependencies.addresser.get_primary_fire_behaviour_inputs.call_args_list
+            call.args[2].fuel_key
+            for call in mock_dependencies.primary_fbp_processor.process.await_args_list
         ]
         assert fbp_fuel_paths == [
             "/vsis3/test-bucket/temporal/2024-07-05.tif",
@@ -204,21 +205,16 @@ class TestRunSfmsDailyForecasts:
 
         await run_sfms_daily_forecasts(target_date)
 
-        assert mock_dependencies.addresser.get_fmc_inputs.call_args_list == [
-            call([for_date], "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif")
+        fmc_inputs = [
+            call.args[2] for call in mock_dependencies.fmc_processor.process.await_args_list
+        ]
+        assert [inputs.output_keys for inputs in fmc_inputs] == [
+            {for_date: fmc_key(for_date)}
             for for_date in (date(2024, 7, 5), date(2024, 7, 6), date(2024, 7, 7))
         ]
-        assert (
-            mock_dependencies.fmc_processor.process.await_args_list
-            == [
-                call(
-                    mock_dependencies.s3_client,
-                    multi_wps_dataset_context,
-                    mock_dependencies.fmc_inputs,
-                )
-            ]
-            * 3
-        )
+        assert {inputs.fuel_key for inputs in fmc_inputs} == {
+            "/vsis3/test-bucket/sfms/fuel/2024/fuel.tif"
+        }
 
     @pytest.mark.anyio
     async def test_records_fmc_as_output_or_reused_per_forecast_date(
@@ -301,9 +297,12 @@ class TestRunSfmsDailyForecasts:
 
         # the run type of the seed raster each FFMC, DMC and DC calculation was handed
         seed_run_types = [
-            call.args[4][call.args[1]].split("/")[1]
-            for call in mock_dependencies.addresser.get_fwi_inputs.call_args_list
-            if call.args[1] in (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC)
+            call.args[3]
+            .index_keys[call.args[2].fwi_param]
+            .removeprefix("/vsis3/test-bucket/")
+            .split("/")[1]
+            for call in mock_dependencies.fwi_processor.calculate_index.await_args_list
+            if call.args[2].fwi_param in (FWIParameter.FFMC, FWIParameter.DMC, FWIParameter.DC)
         ]
         assert seed_run_types[:3] == ["actual"] * 3
         assert seed_run_types[3:] == ["forecast"] * 6
@@ -370,39 +369,6 @@ class TestRunSfmsDailyForecasts:
         mock_dependencies.s3_client.put_object.assert_not_awaited()
 
     @pytest.mark.anyio
-    async def test_date_missing_its_forecast_seeds_records_it_and_stops_the_batch(
-        self, mock_dependencies: MockDailySFMSDeps
-    ):
-        """A date whose previous-day forecast seeds vanished mid-run fails the batch."""
-        # the actual seeds exist, so the batch starts, but the first date's forecast
-        # rasters, which the second date seeds from, are missing
-        mock_dependencies.s3_client.all_objects_exist = AsyncMock(
-            side_effect=lambda *keys: not any("forecast/2024/07/05" in key for key in keys)
-        )
-        run_datetime = datetime(2024, 7, 5, 0, 45, tzinfo=timezone.utc)
-
-        with pytest.raises(
-            RuntimeError, match="Missing previous-day seeds for forecast 2024-07-06"
-        ):
-            await run_sfms_daily_forecasts(run_datetime)
-
-        manifests = {
-            manifest["for_date"]: manifest
-            for manifest in (
-                json.loads(call.kwargs["body"])
-                for call in mock_dependencies.s3_client.put_object.await_args_list
-                if call.kwargs["key"].startswith("sfms_ng/runs/")
-            )
-        }
-        assert manifests["2024-07-06"]["status"] == "failed"
-        assert manifests["2024-07-06"]["failed_step"] == "fwi_seed_check"
-        assert manifests["2024-07-06"]["output"]["fbp"] == {}
-        assert manifests["2024-07-05"]["status"] == "success"
-        # only the first date got FBP, and the third date never started
-        assert "2024-07-07" not in manifests
-        assert mock_dependencies.primary_fbp_processor.process.await_count == 1
-
-    @pytest.mark.anyio
     async def test_raises_on_empty_forecasts(self, mock_dependencies: MockDailySFMSDeps):
         mock_dependencies.wfwx_api.get_sfms_daily_weather_all_stations = AsyncMock(return_value=[])
 
@@ -423,7 +389,10 @@ class TestRunSfmsDailyForecasts:
 
         target_date = datetime(2024, 7, 5, 0, 45, tzinfo=timezone.utc)
 
-        with pytest.raises(RuntimeError, match="Missing actual seed rasters for 2024-07-04"):
+        with pytest.raises(
+            MissingSeedsError,
+            match="Missing seed rasters: ffmc=sfms_ng/actual/2024/07/04/ffmc_20240704.tif",
+        ):
             await run_sfms_daily_forecasts(target_date)
 
         mock_dependencies.get_fuel_type_raster_by_year.assert_not_called()

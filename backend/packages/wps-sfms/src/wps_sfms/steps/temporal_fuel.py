@@ -1,4 +1,4 @@
-"""The temporal fuel step of an SFMS run."""
+"""The temporal fuel step: the date's fuel grid, set by green-up and curing."""
 
 import logging
 
@@ -11,7 +11,7 @@ from wps_shared.db.crud.fuel_layer import (
 from wps_shared.db.database import get_async_write_session_scope
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName
 from wps_shared.db.models.temporal_fuel_raster import TemporalFuelRaster
-from wps_shared.sfms.raster_addresser import GDALPath
+from wps_shared.sfms.raster_addresser import S3Key
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import get_utc_now
 
@@ -22,7 +22,7 @@ from wps_sfms.run_context import SFMSRunContext
 logger = logging.getLogger(__name__)
 
 
-async def resolve_temporal_fuel(context: SFMSRunContext) -> GDALPath:
+async def resolve_temporal_fuel(run_context: SFMSRunContext) -> S3Key:
     """
     Resolve the date's temporal fuel raster from the base fuel grid and Julian rasters, creating
     a new version when needed.
@@ -32,19 +32,19 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> GDALPath:
     recorded hash. The Julian rasters are recorded by archive key, since the live Julian keys are
     replaced over time.
 
-    :param context: The run's context
-    :return: Path of the temporal fuel raster
+    :param run_context: The run
+    :return: Key of the temporal fuel raster, written by this run or reused from an earlier one
     """
-    target_date = context.datetime_to_process.date()
-    fuel_type_raster = context.fuel_type_raster
-    raster_addresser = context.raster_addresser
-    s3_client = context.s3_client
+    target_date = run_context.target_datetime.date()
+    fuel_type_raster = run_context.fuel_type_raster
+    raster_addresser = run_context.raster_addresser
+    s3_client = run_context.s3_client
 
-    async def _resolve() -> GDALPath:
+    async def _resolve() -> tuple[S3Key, bool]:
         julian = await read_julian_rasters(s3_client, raster_addresser)
         # outside the date lock: concurrent runs would write identical bytes to the same keys
         await ensure_julian_archives(s3_client, julian)
-        context.manifest.record_julian_rasters(
+        run_context.manifest.record_julian_rasters(
             {raster.name: raster.archive_key for raster in julian}
         )
 
@@ -60,11 +60,9 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> GDALPath:
                     target_date,
                     existing.object_store_path,
                 )
-                existing_path = raster_addresser.gdal_path(existing.object_store_path)
-                context.manifest.record_reused_temporal_fuel_raster(existing_path)
-                return existing_path
-            # a grid is fully determined by its inputs, so a missing or altered one is rebuilt as
-            # the next version, which the reuse query then prefers
+                return S3Key(existing.object_store_path), True
+            # a grid is fully determined by its inputs, so a missing or altered one is rebuilt
+            # as the next version, which the reuse query then prefers
 
             version = await get_latest_temporal_fuel_raster_version(session, target_date) + 1
             output_key = raster_addresser.get_temporal_fuel_key(target_date, version)
@@ -79,7 +77,7 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> GDALPath:
                 content_hash = await publish_temporal_fuel_raster(
                     s3_client,
                     target_date,
-                    base_fuel_key=context.base_fuel_raster_path,
+                    base_fuel_key=run_context.base_fuel_raster_path,
                     output_key=output_key,
                     julian=julian_datasets,
                 )
@@ -95,11 +93,15 @@ async def resolve_temporal_fuel(context: SFMSRunContext) -> GDALPath:
                     create_timestamp=get_utc_now(),
                 )
             )
-        output_path = raster_addresser.gdal_path(output_key)
-        context.manifest.record_temporal_fuel_raster(output_path)
-        return output_path
+        return output_key, False
 
-    return await context.track(SFMSRunLogJobName.TEMPORAL_FUEL, _resolve)
+    # recorded once its row is committed, so the manifest never names a version that wasn't kept
+    temporal_fuel_key, reused = await run_context.track(SFMSRunLogJobName.TEMPORAL_FUEL, _resolve)
+    if reused:
+        run_context.manifest.record_reused_temporal_fuel_raster(temporal_fuel_key)
+    else:
+        run_context.manifest.record_temporal_fuel_raster(temporal_fuel_key)
+    return temporal_fuel_key
 
 
 async def _stored_raster_matches(s3_client: S3Client, existing: TemporalFuelRaster) -> bool:
