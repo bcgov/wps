@@ -6,6 +6,7 @@ import { Provider } from 'react-redux'
 import type { Mock } from 'vitest'
 import { createTestStore } from '@/test/testUtils'
 import MapTab from './MapTab'
+import { HOURLY_RASTER_TYPES } from './map/rasterConfig'
 
 vi.mock('@wps/api/snow', () => ({
   getMostRecentProcessedSnowByDate: vi.fn()
@@ -93,9 +94,26 @@ vi.mock('@wps/ui/DateOfInterestPicker', () => ({
 }))
 
 vi.mock('@/features/sfmsInsights/components/RasterTypeDropdown', () => ({
-  default: ({ rasterDataAvailable }: { rasterDataAvailable?: boolean }) => (
-    <div data-testid="raster-type-dropdown" data-raster-data-available={rasterDataAvailable}>
-      Mock Raster Dropdown
+  default: ({
+    rasterDataAvailable,
+    availableRasterTypes,
+    setSelectedRasterType
+  }: {
+    rasterDataAvailable?: boolean
+    availableRasterTypes?: string[]
+    setSelectedRasterType: (rasterType: string) => void
+  }) => (
+    <div
+      data-testid="raster-type-dropdown"
+      data-raster-data-available={rasterDataAvailable}
+      data-available-raster-types={availableRasterTypes?.join() ?? 'all'}
+    >
+      <button type="button" onClick={() => setSelectedRasterType('dmc')}>
+        Select DMC
+      </button>
+      <button type="button" onClick={() => setSelectedRasterType('ffmc')}>
+        Select FFMC
+      </button>
     </div>
   )
 }))
@@ -582,6 +600,45 @@ describe('MapTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Day' }))
     expect(hourDropdown).toHaveAttribute('aria-disabled', 'true')
     expect(hourDropdown).toHaveTextContent('--:--')
+  })
+
+  it('should limit the available layers by source for hourly granularity only', async () => {
+    renderWithStore()
+    await waitForPageLoad()
+    const dropdown = screen.getByTestId('raster-type-dropdown')
+    expect(dropdown).toHaveAttribute('data-available-raster-types', 'all')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hour' }))
+    expect(dropdown).toHaveAttribute('data-available-raster-types', HOURLY_RASTER_TYPES.actual.join())
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Source' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Forecast' }))
+    expect(dropdown).toHaveAttribute('data-available-raster-types', 'fuel')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+    expect(dropdown).toHaveAttribute('data-available-raster-types', 'all')
+  })
+
+  it('should show fuel while the selected layer is unavailable, then restore the selection', async () => {
+    renderWithStore()
+    await waitForPageLoad()
+    const map = screen.getByTestId('sfms-map')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select DMC' }))
+    expect(map).toHaveAttribute('data-raster-type', 'dmc')
+    fireEvent.click(screen.getByRole('button', { name: 'Hour' }))
+    expect(map).toHaveAttribute('data-raster-type', 'fuel')
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+    expect(map).toHaveAttribute('data-raster-type', 'dmc')
+  })
+
+  it('should keep a selected layer that is available hourly', async () => {
+    renderWithStore()
+    await waitForPageLoad()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select FFMC' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hour' }))
+    expect(screen.getByTestId('sfms-map')).toHaveAttribute('data-raster-type', 'ffmc')
   })
 
   it('should only pass the selected hour to the map for hourly granularity', async () => {

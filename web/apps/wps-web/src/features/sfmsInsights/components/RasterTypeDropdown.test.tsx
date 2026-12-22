@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { RASTER_CONFIG } from './map/rasterConfig'
+import { HOURLY_RASTER_TYPES, RASTER_CONFIG } from './map/rasterConfig'
 import RasterTypeDropdown from './RasterTypeDropdown'
 
 describe('RasterTypeDropdown', () => {
@@ -47,6 +47,31 @@ describe('RasterTypeDropdown', () => {
       'bui',
       'fwi',
       'danger_rating',
+      'temperature',
+      'relative_humidity',
+      'wind_speed',
+      'wind_direction',
+      'precipitation'
+    ])
+  })
+
+  it('lists only the available raster types, without empty group headings', () => {
+    render(
+      <RasterTypeDropdown
+        selectedRasterType="fwi"
+        setSelectedRasterType={mockSetSelectedRasterType}
+        availableRasterTypes={HOURLY_RASTER_TYPES.actual}
+      />
+    )
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+
+    const headings = Array.from(screen.getByRole('listbox').querySelectorAll('.MuiListSubheader-root'))
+    expect(headings.map(heading => heading.textContent)).toEqual(['Fuel', 'FWI', 'Weather'])
+    expect(screen.getAllByRole('option').map(option => option.getAttribute('data-value'))).toEqual([
+      'fuel',
+      'ffmc',
+      'isi',
+      'fwi',
       'temperature',
       'relative_humidity',
       'wind_speed',

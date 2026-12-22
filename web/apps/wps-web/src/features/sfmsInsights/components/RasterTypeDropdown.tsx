@@ -4,10 +4,16 @@ import { CONTROL_FONT_SIZE, SUBHEADING_SX } from '@/features/sfmsInsights/compon
 import { RASTER_CONFIG, RASTER_GROUP_LABELS, type RasterGroup, type RasterType } from './map/rasterConfig'
 
 const RASTER_TYPES = Object.keys(RASTER_CONFIG) as RasterType[]
-const MENU_GROUPS = (Object.keys(RASTER_GROUP_LABELS) as RasterGroup[]).map(group => ({
-  label: RASTER_GROUP_LABELS[group],
-  rasterTypes: RASTER_TYPES.filter(rasterType => RASTER_CONFIG[rasterType].group === group)
-}))
+const RASTER_GROUPS = Object.keys(RASTER_GROUP_LABELS) as RasterGroup[]
+
+// groups without any of the given raster types are left out, so the menu has no empty headings
+const getMenuGroups = (availableRasterTypes: RasterType[]) =>
+  RASTER_GROUPS.map(group => ({
+    label: RASTER_GROUP_LABELS[group],
+    rasterTypes: RASTER_TYPES.filter(
+      rasterType => RASTER_CONFIG[rasterType].group === group && availableRasterTypes.includes(rasterType)
+    )
+  })).filter(({ rasterTypes }) => rasterTypes.length > 0)
 
 const SELECT_SX = {
   height: 36,
@@ -54,12 +60,14 @@ interface RasterTypeDropdownProps {
   selectedRasterType: RasterType
   setSelectedRasterType: (rasterType: RasterType) => void
   rasterDataAvailable?: boolean
+  availableRasterTypes?: RasterType[]
 }
 
 const RasterTypeDropdown = ({
   selectedRasterType,
   setSelectedRasterType,
-  rasterDataAvailable = true
+  rasterDataAvailable = true,
+  availableRasterTypes = RASTER_TYPES
 }: RasterTypeDropdownProps) => {
   const handleChange = (event: SelectChangeEvent<RasterType>) => {
     const newValue = event.target.value as RasterType
@@ -90,7 +98,7 @@ const RasterTypeDropdown = ({
         sx={SELECT_SX}
       >
         {/* Select needs its menu items as direct children, so the groups are flattened rather than wrapped */}
-        {MENU_GROUPS.flatMap(({ label, rasterTypes }) => [
+        {getMenuGroups(availableRasterTypes).flatMap(({ label, rasterTypes }) => [
           <GroupHeader key={label}>{label}</GroupHeader>,
           ...rasterTypes.map(rasterType => {
             return (

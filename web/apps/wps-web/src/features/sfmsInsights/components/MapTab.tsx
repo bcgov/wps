@@ -9,7 +9,7 @@ import type { RootState } from '@/app/rootReducer'
 import type { AppDispatch } from '@/app/store'
 import DateTimeSourceSection from '@/features/sfmsInsights/components/DateTimeSourceSection'
 import LayerAndOverlaySection from '@/features/sfmsInsights/components/LayerAndOverlaySection'
-import type { RasterType } from '@/features/sfmsInsights/components/map/rasterConfig'
+import { HOURLY_RASTER_TYPES, type RasterType } from '@/features/sfmsInsights/components/map/rasterConfig'
 import SFMSMap from '@/features/sfmsInsights/components/map/SFMSMap'
 import SFMSInsightsLayout from '@/features/sfmsInsights/components/SFMSInsightsLayout'
 import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
@@ -28,7 +28,7 @@ const MapTab = () => {
   const [runType, setRunType] = useState<RunType>(RunType.ACTUAL)
   const [granularity, setGranularity] = useState<Granularity>(Granularity.DAILY)
   const [hour, setHour] = useState<number | null>(null)
-  const [rasterType, setRasterType] = useState<RasterType>('fuel')
+  const [selectedRasterType, setSelectedRasterType] = useState<RasterType>('fuel')
   const [rasterDate, setRasterDate] = useState<DateTime | null>(getDateTimeNowPDT())
   const [snowDate, setSnowDate] = useState<DateTime | null>(null)
   const [showSnow, setShowSnow] = useState<boolean>(true)
@@ -46,6 +46,10 @@ const MapTab = () => {
 
   // derived values
   const rasterDataAvailable = !!latestSelectedBounds?.maximum
+  const availableRasterTypes = granularity === Granularity.HOURLY ? HOURLY_RASTER_TYPES[runType] : undefined
+  // show fuel while the selected layer isn't available, keeping the selection for when it is again
+  const rasterType =
+    availableRasterTypes && !availableRasterTypes.includes(selectedRasterType) ? 'fuel' : selectedRasterType
 
   // effects
   useEffect(() => {
@@ -111,8 +115,9 @@ const MapTab = () => {
       />
       <LayerAndOverlaySection
         rasterType={rasterType}
-        setRasterType={setRasterType}
+        setRasterType={setSelectedRasterType}
         rasterDataAvailable={rasterDataAvailable}
+        availableRasterTypes={availableRasterTypes}
         showSnow={showSnow}
         setShowSnow={setShowSnow}
         snowDate={snowDate}

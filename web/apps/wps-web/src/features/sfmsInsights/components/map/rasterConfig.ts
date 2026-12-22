@@ -1,3 +1,5 @@
+import { RunType } from '@wps/api/runType'
+
 export type RasterType =
   | 'fuel'
   | 'fwi'
@@ -432,6 +434,22 @@ export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
     name: 'Wildfire ignition probability',
     colourBreaks: IGNITION_PROBABILITY_COLOUR_BREAKS
   }
+}
+
+// Layers available at hourly granularity. Only actuals are processed hourly; fuel doesn't depend on the hour.
+export const HOURLY_RASTER_TYPES: Record<RunType, RasterType[]> = {
+  [RunType.ACTUAL]: [
+    'fuel',
+    'ffmc',
+    'isi',
+    'fwi',
+    'temperature',
+    'relative_humidity',
+    'wind_speed',
+    'wind_direction',
+    'precipitation'
+  ],
+  [RunType.FORECAST]: ['fuel']
 }
 
 // Layers in the FBP group are paired with fuel data as a second source band.

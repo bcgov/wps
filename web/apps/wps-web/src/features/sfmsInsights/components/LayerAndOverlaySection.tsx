@@ -14,6 +14,7 @@ interface LayerAndOverlaySectionProps {
   rasterType: RasterType
   setRasterType: (rasterType: RasterType) => void
   rasterDataAvailable?: boolean
+  availableRasterTypes?: RasterType[]
   showSnow: boolean
   setShowSnow: (showSnow: boolean) => void
   snowDate: DateTime | null
@@ -24,6 +25,7 @@ const LayerAndOverlaySection = ({
   rasterType,
   setRasterType,
   rasterDataAvailable,
+  availableRasterTypes,
   showSnow,
   setShowSnow,
   snowDate
@@ -36,6 +38,7 @@ const LayerAndOverlaySection = ({
             selectedRasterType={rasterType}
             setSelectedRasterType={setRasterType}
             rasterDataAvailable={rasterDataAvailable}
+            availableRasterTypes={availableRasterTypes}
           />
         </Box>
         <Box role="group" aria-labelledby="overlays-label">
