@@ -1,7 +1,13 @@
 import { RunType } from '@wps/api/runType'
 import { DateTime } from 'luxon'
 import type { Options as GeoTIFFOptions } from 'ol/source/GeoTIFF'
-import { getRasterLayer, getSFMSNGRasterLayer, getSFMSNGRasterPath, getSnowPMTilesLayer } from './layerDefinitions'
+import {
+  getHourlyRasterTimeUTC,
+  getRasterLayer,
+  getSFMSNGRasterLayer,
+  getSFMSNGRasterPath,
+  getSnowPMTilesLayer
+} from './layerDefinitions'
 import { RASTER_CONFIG, type RasterType } from './rasterConfig'
 
 type Listener = (...args: unknown[]) => void
@@ -201,6 +207,43 @@ describe('layerDefinitions', () => {
       expect(getSFMSNGRasterPath(rasterDate, 'fmc', RunType.FORECAST)).toBe(expectedPath)
     })
 
+    it('should generate hourly COG paths keyed by the UTC hour', () => {
+      const rasterDate = DateTime.fromISO('2025-07-03')
+
+      expect(getSFMSNGRasterPath(rasterDate, 'ffmc', RunType.ACTUAL, 13)).toBe(
+        'sfms_ng/actual/hourly/2025/07/03/20/ffmc_2025070320_cog.tif'
+      )
+    })
+
+    it('should put late evening hours in the next UTC day', () => {
+      const rasterDate = DateTime.fromISO('2025-07-03')
+
+      expect(getSFMSNGRasterPath(rasterDate, 'temperature', RunType.FORECAST, 21)).toBe(
+        'sfms_ng/forecast/hourly/2025/07/04/04/temperature_2025070404_cog.tif'
+      )
+    })
+
+    it('should generate the hourly path for hour 0', () => {
+      expect(getSFMSNGRasterPath(DateTime.fromISO('2025-07-03'), 'isi', RunType.ACTUAL, 0)).toBe(
+        'sfms_ng/actual/hourly/2025/07/03/07/isi_2025070307_cog.tif'
+      )
+    })
+
+    it('should keep the shared FMC COG path when an hour is given', () => {
+      expect(getSFMSNGRasterPath(DateTime.fromISO('2025-07-03'), 'fmc', RunType.ACTUAL, 13)).toBe(
+        'sfms_ng/static/fmc/2025/07/03/fmc_20250703_cog.tif'
+      )
+    })
+
+    it('should load the hourly raster when an hour is given', () => {
+      getSFMSNGRasterLayer(DateTime.fromISO('2025-07-03'), 'fwi', undefined, RunType.ACTUAL, 13)
+      expect(captureGeoTIFFOptions).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sources: [{ url: expect.stringContaining('sfms_ng/actual/hourly/2025/07/03/20/fwi_2025070320_cog.tif') }]
+        })
+      )
+    })
+
     it('should create fire weather layer with zIndex 52', () => {
       const rasterDate = DateTime.fromISO('2025-11-02')
       const layer = getSFMSNGRasterLayer(rasterDate, 'fwi', 'test-token')
@@ -234,6 +277,21 @@ describe('layerDefinitions', () => {
       expect(snowZIndex).toBeGreaterThan(fwiZIndex)
       expect(snowZIndex).toBeGreaterThan(dmcZIndex)
       expect(snowZIndex).toBeGreaterThan(dcZIndex)
+    })
+  })
+
+  describe('getHourlyRasterTimeUTC', () => {
+    it.each([
+      ['2025-07-03', 13, '2025-07-03T20:00:00.000Z'], // PDT, UTC-7
+      ['2026-01-15', 13, '2026-01-15T21:00:00.000Z'], // PST, UTC-8
+      ['2026-12-22', 13, '2026-12-22T20:00:00.000Z'] // PCT, permanent UTC-7
+    ])('should convert %s at hour %d BC time to UTC', (isoDate, hour, expected) => {
+      expect(getHourlyRasterTimeUTC(DateTime.fromISO(isoDate), hour).toISO()).toBe(expected)
+    })
+
+    it('should use the date regardless of the zone it was created in', () => {
+      const date = DateTime.fromISO('2025-07-03T23:30:00', { zone: 'Asia/Tokyo' })
+      expect(getHourlyRasterTimeUTC(date, 13).toISO()).toBe('2025-07-03T20:00:00.000Z')
     })
   })
 

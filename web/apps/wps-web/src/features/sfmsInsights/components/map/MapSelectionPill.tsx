@@ -48,7 +48,9 @@ const MapSelectionPill = ({ rasterType, rasterDate, hour, runType }: MapSelectio
   const { abbreviation, name } = RASTER_CONFIG[rasterType]
   const date = rasterDate?.toLocaleString(DATE_FORMAT)
   const time = date && hour !== null ? formatHour(hour) : undefined
-  const parts = [abbreviation ?? name, date, time, RUN_TYPE_LABELS[runType]].filter(Boolean)
+  // the fuel grid is static, so it has no actual or forecast run, remove runtype from the pill
+  const source = rasterType === 'fuel' ? undefined : RUN_TYPE_LABELS[runType]
+  const parts = [abbreviation ?? name, date, time, source].filter(Boolean)
 
   return (
     <Pill data-testid="map-selection-pill">

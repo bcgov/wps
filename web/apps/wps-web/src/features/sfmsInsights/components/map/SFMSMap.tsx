@@ -26,6 +26,7 @@ import {
   type RasterTooltipData,
   RasterTooltipInteraction
 } from '@/features/sfmsInsights/components/map/rasterTooltipInteraction'
+import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
 import 'ol/ol.css'
 import { selectToken } from 'app/rootReducer'
 import { fromLonLat } from 'ol/proj'
@@ -42,6 +43,7 @@ interface SFMSMapProps {
   rasterType?: RasterType
   runType?: RunType
   showSnow?: boolean
+  granularity?: Granularity
   hour?: number | null
 }
 
@@ -51,6 +53,7 @@ const SFMSMap = ({
   rasterType = 'fwi',
   runType = RunType.ACTUAL,
   showSnow = true,
+  granularity = Granularity.DAILY,
   hour = null
 }: SFMSMapProps) => {
   const token = useSelector(selectToken)
@@ -126,13 +129,16 @@ const SFMSMap = ({
     // Clear any existing errors when changing date/type
     setRasterError(null)
 
-    // Only load raster layer if we have a date (for fire weather) or if type is fuel (date-independent)
-    if (rasterDate || rasterType === 'fuel') {
-      rasterLayerManagerRef.current.updateLayer(getRasterLayer(rasterDate, rasterType, token, runType))
+    // Only load raster layer if we have a date (and an hour for hourly granularity) or if type is fuel (date-independent).
+    // FMC has no hourly raster.
+    const isHourly = granularity === Granularity.HOURLY
+    const hasNoHourlyRaster = isHourly && (hour === null || rasterType === 'fmc')
+    if (rasterType === 'fuel' || (rasterDate && !hasNoHourlyRaster)) {
+      rasterLayerManagerRef.current.updateLayer(getRasterLayer(rasterDate, rasterType, token, runType, hour))
     } else {
       rasterLayerManagerRef.current.updateLayer(null)
     }
-  }, [rasterDate, rasterType, runType, token])
+  }, [rasterDate, rasterType, runType, granularity, hour, token])
 
   return (
     <ErrorBoundary>

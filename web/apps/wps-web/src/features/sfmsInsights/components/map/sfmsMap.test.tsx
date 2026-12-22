@@ -8,6 +8,7 @@ import { getFireCentreLinePMTilesLayer } from '@/features/map/fireCentreLayer'
 import * as layerDefinitions from '@/features/sfmsInsights/components/map/layerDefinitions'
 import type { RasterError } from '@/features/sfmsInsights/components/map/layerManager'
 import SFMSMap from '@/features/sfmsInsights/components/map/SFMSMap'
+import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
 import { createLayerMock, createTestStore } from '@/test/testUtils'
 
 vi.mock('@wps/utils/vectorLayerUtils', async () => {
@@ -150,7 +151,8 @@ describe('SFMSMap', () => {
       DateTime.fromISO('2025-11-03'),
       'fwi',
       'test-token',
-      'actual'
+      'actual',
+      null
     )
   })
 
@@ -161,7 +163,7 @@ describe('SFMSMap', () => {
 
   it('should request raster layer for fuel type even when rasterDate is null', () => {
     renderWithStore(<SFMSMap snowDate={null} rasterDate={null} rasterType="fuel" />)
-    expect(layerDefinitions.getRasterLayer).toHaveBeenCalledWith(null, 'fuel', 'test-token', 'actual')
+    expect(layerDefinitions.getRasterLayer).toHaveBeenCalledWith(null, 'fuel', 'test-token', 'actual', null)
   })
 
   it('should request new layer when rasterType changes', () => {
@@ -182,7 +184,8 @@ describe('SFMSMap', () => {
       DateTime.fromISO('2025-11-02'),
       'ffmc',
       'test-token',
-      'actual'
+      'actual',
+      null
     )
   })
 
@@ -201,7 +204,82 @@ describe('SFMSMap', () => {
       </Provider>
     )
 
-    expect(layerDefinitions.getRasterLayer).toHaveBeenLastCalledWith(rasterDate, 'fwi', 'test-token', RunType.FORECAST)
+    expect(layerDefinitions.getRasterLayer).toHaveBeenLastCalledWith(
+      rasterDate,
+      'fwi',
+      'test-token',
+      RunType.FORECAST,
+      null
+    )
+  })
+
+  it('should remove the daily raster when switching to hourly before an hour is selected', () => {
+    const store = makeStore()
+    const rasterDate = DateTime.fromISO('2025-11-02')
+    const { rerender } = render(
+      <Provider store={store}>
+        <SFMSMap snowDate={null} rasterDate={rasterDate} granularity={Granularity.DAILY} />
+      </Provider>
+    )
+    const rasterLayerManager = mockLayerManagerInstances[0]
+    expect(rasterLayerManager.updateLayer).toHaveBeenLastCalledWith(mockFireWeatherLayer)
+    vi.mocked(layerDefinitions.getRasterLayer).mockClear()
+
+    rerender(
+      <Provider store={store}>
+        <SFMSMap snowDate={null} rasterDate={rasterDate} granularity={Granularity.HOURLY} hour={null} />
+      </Provider>
+    )
+
+    expect(layerDefinitions.getRasterLayer).not.toHaveBeenCalled()
+    expect(rasterLayerManager.updateLayer).toHaveBeenLastCalledWith(null)
+  })
+
+  it('should not show the FMC raster for hourly granularity', () => {
+    renderWithStore(
+      <SFMSMap
+        snowDate={null}
+        rasterDate={DateTime.fromISO('2025-11-02')}
+        rasterType="fmc"
+        granularity={Granularity.HOURLY}
+        hour={13}
+      />
+    )
+    expect(layerDefinitions.getRasterLayer).not.toHaveBeenCalled()
+    expect(mockLayerManagerInstances[0].updateLayer).toHaveBeenLastCalledWith(null)
+  })
+
+  it('should show the FMC raster for daily granularity', () => {
+    const rasterDate = DateTime.fromISO('2025-11-02')
+    renderWithStore(
+      <SFMSMap snowDate={null} rasterDate={rasterDate} rasterType="fmc" granularity={Granularity.DAILY} />
+    )
+    expect(layerDefinitions.getRasterLayer).toHaveBeenLastCalledWith(rasterDate, 'fmc', 'test-token', 'actual', null)
+  })
+
+  it('should still show the fuel raster for hourly granularity without an hour', () => {
+    renderWithStore(
+      <SFMSMap snowDate={null} rasterDate={null} rasterType="fuel" granularity={Granularity.HOURLY} hour={null} />
+    )
+    expect(layerDefinitions.getRasterLayer).toHaveBeenCalledWith(null, 'fuel', 'test-token', 'actual', null)
+  })
+
+  it('should request a new layer for the same date when the hour changes', () => {
+    const store = makeStore()
+    const rasterDate = DateTime.fromISO('2025-11-02')
+    const { rerender } = render(
+      <Provider store={store}>
+        <SFMSMap snowDate={null} rasterDate={rasterDate} rasterType="ffmc" hour={null} />
+      </Provider>
+    )
+
+    rerender(
+      <Provider store={store}>
+        <SFMSMap snowDate={null} rasterDate={rasterDate} rasterType="ffmc" granularity={Granularity.HOURLY} hour={14} />
+      </Provider>
+    )
+
+    expect(layerDefinitions.getRasterLayer).toHaveBeenLastCalledWith(rasterDate, 'ffmc', 'test-token', 'actual', 14)
   })
 
   it('should clear error when rasterDate changes', () => {
@@ -267,7 +345,8 @@ describe('SFMSMap', () => {
       DateTime.fromISO('2025-11-02'),
       'fwi',
       'new-token',
-      'actual'
+      'actual',
+      null
     )
   })
 

@@ -242,6 +242,7 @@ const MapTab = () => {
         rasterType={rasterType}
         runType={runType}
         showSnow={showSnow}
+        granularity={granularity}
         hour={granularity === Granularity.HOURLY ? hour : null}
       />
     </SFMSInsightsLayout>

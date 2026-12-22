@@ -23,6 +23,7 @@ vi.mock('@/features/sfmsInsights/components/map/SFMSMap', () => {
       rasterDate,
       rasterType,
       runType,
+      granularity,
       hour
     }: {
       showSnow: boolean
@@ -30,6 +31,7 @@ vi.mock('@/features/sfmsInsights/components/map/SFMSMap', () => {
       rasterDate: DateTime | null
       rasterType: string
       runType: string
+      granularity: string
       hour: number | null
     }) => (
       <div
@@ -39,6 +41,7 @@ vi.mock('@/features/sfmsInsights/components/map/SFMSMap', () => {
         data-raster-date={rasterDate?.toISO() ?? 'null'}
         data-raster-type={rasterType}
         data-run-type={runType}
+        data-granularity={granularity}
         data-hour={hour ?? 'null'}
       >
         Mock SFMS Map
@@ -586,12 +589,15 @@ describe('MapTab', () => {
     await waitForPageLoad()
     const map = screen.getByTestId('sfms-map')
 
+    expect(map).toHaveAttribute('data-granularity', 'daily')
     fireEvent.click(screen.getByRole('button', { name: 'Hour' }))
+    expect(map).toHaveAttribute('data-granularity', 'hourly')
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Hour/ }))
     fireEvent.click(screen.getByRole('option', { name: '13:00' }))
     expect(map).toHaveAttribute('data-hour', '13')
 
     fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+    expect(map).toHaveAttribute('data-granularity', 'daily')
     expect(map).toHaveAttribute('data-hour', 'null')
   })
 })

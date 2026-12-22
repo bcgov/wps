@@ -21,6 +21,11 @@ describe('MapSelectionPill', () => {
     expect(getParts()[0]).toBe('Fuel types')
   })
 
+  it.each([RunType.ACTUAL, RunType.FORECAST])('should leave out the %s source for fuel types', runType => {
+    render(<MapSelectionPill rasterType="fuel" rasterDate={DATE} hour={null} runType={runType} />)
+    expect(getParts()).toEqual(['Fuel types', 'Fri, Jul 3, 2026'])
+  })
+
   it('should show the date and time for hourly granularity', () => {
     render(<MapSelectionPill rasterType="ffmc" rasterDate={DATE} hour={7} runType={RunType.FORECAST} />)
     expect(getParts()).toEqual(['FFMC', 'Fri, Jul 3, 2026', '07:00', 'Forecast'])
