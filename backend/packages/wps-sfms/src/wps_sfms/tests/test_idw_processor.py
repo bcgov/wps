@@ -1,6 +1,12 @@
-import numpy as np
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
-from wps_sfms.processors.idw import idw_on_valid_pixels
+import numpy as np
+import pytest
+from wps_shared.geospatial.wps_dataset import Georeference, WPSDataset
+
+from wps_sfms.interpolation.field import ScalarField
+from wps_sfms.processors.idw import Interpolator, idw_on_valid_pixels
 
 
 class TestIdwOnValidPixels:
@@ -116,3 +122,28 @@ class TestIdwOnValidPixels:
         assert result.interpolated_count == 0
         assert result.failed_interpolation_count == 0
         assert result.skipped_nodata_count == 5
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("unit, expected_unit", [("km/h", "km/h"), (None, "")])
+async def test_process_records_the_unit_in_the_published_band(mocker, unit, expected_unit):
+    dataset = WPSDataset.from_array(
+        np.array([[2.0]], dtype=np.float32),
+        Georeference((0, 1, 0, 0, 0, -1), ""),
+        nodata_value=-9999.0,
+    )
+    field = ScalarField(np.array([49.0]), np.array([-123.0]), np.array([2.0]))
+    processor = Interpolator("mask.tif", field)
+    mocker.patch.object(processor, "interpolate", return_value=dataset)
+    mocker.patch("wps_sfms.processors.idw.set_s3_gdal_config")
+    published_units = []
+
+    async def publish(_s3_client, published, output_key):
+        published_units.append(published.ds.GetRasterBand(published.band).GetUnitType())
+        return SimpleNamespace(output_key=output_key, cog_key=None)
+
+    mocker.patch("wps_sfms.processors.idw.publish_dataset", side_effect=publish)
+
+    await processor.process(MagicMock(), "reference.tif", "output.tif", unit)
+
+    assert published_units == [expected_unit]

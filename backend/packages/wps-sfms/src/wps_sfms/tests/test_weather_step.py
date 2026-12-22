@@ -34,10 +34,20 @@ async def test_weather_interpolation_step_records_statics_and_outputs(
 ):
     addresser = MagicMock()
     stub_weather_addresser(addresser)
-    mocker.patch.object(RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif"))
+    process = mocker.patch.object(
+        RasterProcessor, "process", new=AsyncMock(return_value="ignored.tif")
+    )
     run = a_run(addresser=addresser)
 
     await interpolate_weather(run, station_weather())
+
+    assert [call.args[3] for call in process.await_args_list] == [
+        "°C",
+        "%",
+        "km/h",
+        "degrees",
+        "mm",
+    ]
 
     assert tracked_jobs == [
         SFMSRunLogJobName.TEMPERATURE_INTERPOLATION,
