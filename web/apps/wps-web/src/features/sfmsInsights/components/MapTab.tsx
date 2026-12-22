@@ -1,7 +1,7 @@
+import * as Sentry from '@sentry/react'
 import { RunType } from '@wps/api/runType'
 import { getMostRecentProcessedSnowByDate } from '@wps/api/snow'
 import { getDateTimeNowPDT } from '@wps/utils/date'
-import { isNull } from 'lodash'
 import { DateTime } from 'luxon'
 import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
@@ -84,18 +84,29 @@ const MapTab = () => {
       return
     }
 
+    // Ignore responses for a date that is no longer selected
+    let ignore = false
+
     // Query our API for the most recently processed snow coverage date <= the currently selected date.
     const fetchLastProcessedSnow = async (selectedDate: DateTime) => {
-      const data = await getMostRecentProcessedSnowByDate(selectedDate)
-      if (isNull(data)) {
-        setSnowDate(null)
-      } else {
-        const newSnowDate = data.forDate
-        setSnowDate(newSnowDate)
+      try {
+        const data = await getMostRecentProcessedSnowByDate(selectedDate)
+        if (!ignore) {
+          setSnowDate(data?.forDate ?? null)
+        }
+      } catch (error) {
+        Sentry.captureException(error)
+        if (!ignore) {
+          setSnowDate(null)
+        }
       }
     }
 
-    fetchLastProcessedSnow(rasterDate)
+    void fetchLastProcessedSnow(rasterDate)
+
+    return () => {
+      ignore = true
+    }
   }, [rasterDate])
 
   const sidePanelSections = (

@@ -374,6 +374,16 @@ describe('MapTab', () => {
     expect(checkbox).toBeInTheDocument()
   })
 
+  it('should clear the snow date when a refetch fails', async () => {
+    renderWithStore()
+    await waitForPageLoad()
+    expect(await screen.findByRole('checkbox', { name: 'Latest snow map Nov 2, 2025' })).toBeInTheDocument()
+    ;(getMostRecentProcessedSnowByDate as Mock).mockRejectedValueOnce(new Error('Network Error'))
+    fireEvent.click(screen.getByTestId('change-date-button'))
+
+    expect(await screen.findByRole('checkbox', { name: 'Latest snow map' })).toBeInTheDocument()
+  })
+
   it('should refetch snow data when rasterDate changes', async () => {
     ;(getMostRecentProcessedSnowByDate as Mock)
       .mockResolvedValueOnce({
