@@ -579,7 +579,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cffdrs", git = "https://github.com/cffdrs/cffdrs_py.git?rev=7d8931e64fca7c5a0d0f34a14d258215a3b9506d" },
-    { name = "gdal", marker = "extra == 'dev'", specifier = "==3.13.3" },
+    { name = "gdal", marker = "extra == 'dev'", specifier = "==3.13.4" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.150.2" },
     { name = "numba", specifier = ">=0,<1" },
     { name = "numpy", specifier = ">=1,<3" },
@@ -1185,9 +1185,9 @@ wheels = [
 
 [[package]]
 name = "gdal"
-version = "3.13.3"
+version = "3.13.4"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/78/64/78639efe3f1df027f0028e1faf9719dae609b9fd02d4ffd6c2dd7a9a9757/gdal-3.13.3.tar.gz", hash = "sha256:af547af72d2a153d658c1deb2fe595eccb38c18f3d9d298882fbdeee9806a6d2", size = 940613, upload-time = "2026-08-18T09:32:21.609Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/69/7df9f58028131bd43608fa0748bf9a55911fba7746f92c933c96a31b3ecb/gdal-3.13.4.tar.gz", hash = "sha256:8c83bc875ce086223748c30eb89b575742566551f474abde36eacf1b748355f4", size = 963636, upload-time = "2026-12-11T14:51:57.444Z" }
 
 [[package]]
 name = "geoalchemy2"
@@ -4411,7 +4411,7 @@ requires-dist = [
     { name = "earthaccess", specifier = ">=0.15.1" },
     { name = "fastapi", specifier = ">=0,<1" },
     { name = "firebase-admin", specifier = ">=7.3.0" },
-    { name = "gdal", specifier = "==3.13.3" },
+    { name = "gdal", specifier = "==3.13.4" },
     { name = "geoalchemy2", specifier = ">=0,<1" },
     { name = "geopandas", specifier = ">=1.0.1,<2" },
     { name = "greenlet", specifier = ">=3.0.0,<4" },
@@ -4486,7 +4486,7 @@ requires-dist = [
     { name = "affine", specifier = ">=3,<4" },
     { name = "aiofiles", specifier = ">=25.0.0,<26" },
     { name = "asyncpg", specifier = ">=0.30.0,<1" },
-    { name = "gdal", specifier = "==3.13.3" },
+    { name = "gdal", specifier = "==3.13.4" },
     { name = "geoalchemy2", specifier = ">=0,<1" },
     { name = "herbie-data", specifier = ">=2026.10.0,<2027" },
     { name = "ipykernel", marker = "extra == 'dev'", specifier = ">=6.29.5,<7" },
@@ -4565,7 +4565,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.4,<4" },
     { name = "asyncpg", specifier = ">=0.30.0,<1" },
     { name = "fastapi", specifier = ">=0.115.11,<1" },
-    { name = "gdal", specifier = "==3.13.3" },
+    { name = "gdal", specifier = "==3.13.4" },
     { name = "geoalchemy2", specifier = ">=0,<1" },
     { name = "geopandas", specifier = ">=1.0.1,<2" },
     { name = "psycopg2-binary", specifier = ">=2.9.10,<3" },
