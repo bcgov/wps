@@ -83,13 +83,31 @@ def _unavailable_description(parameters: Iterable[Enum]) -> str:
     )
 
 
+# wording follows Natural Resources Canada's description of the FWI System
+_FFMC_DESCRIPTION = (
+    "Fine Fuel Moisture Code, a numeric rating of the moisture content of litter and "
+    "other cured fine fuels"
+)
+_ISI_DESCRIPTION = "Initial Spread Index, a numeric rating of the expected rate of fire spread"
+_FWI_DESCRIPTION = "Fire Weather Index, a numeric rating of fire intensity"
+
+
 class DailyFWIValuesResponse(DailyPointResponse):
-    ffmc: float | None = Field(description="Fine Fuel Moisture Code, unitless index")
-    dmc: float | None = Field(description="Duff Moisture Code, unitless index")
-    dc: float | None = Field(description="Drought Code, unitless index")
-    isi: float | None = Field(description="Initial Spread Index, unitless index")
-    bui: float | None = Field(description="Buildup Index, unitless index")
-    fwi: float | None = Field(description="Fire Weather Index, unitless index")
+    ffmc: float | None = Field(description=_FFMC_DESCRIPTION)
+    dmc: float | None = Field(
+        description="Duff Moisture Code, a numeric rating of the average moisture content "
+        "of loosely compacted organic layers of moderate depth"
+    )
+    dc: float | None = Field(
+        description="Drought Code, a numeric rating of the average moisture content of "
+        "deep, compact organic layers"
+    )
+    isi: float | None = Field(description=_ISI_DESCRIPTION)
+    bui: float | None = Field(
+        description="Buildup Index, a numeric rating of the total amount of fuel "
+        "available for combustion"
+    )
+    fwi: float | None = Field(description=_FWI_DESCRIPTION)
     danger_rating: float | None = Field(
         ge=1, le=5, description="Fire danger rating class, a whole number from 1 to 5"
     )
@@ -141,9 +159,9 @@ class HourlyValueResponse(HourlyPointResponse):
 
 
 class HourlyFWIValuesResponse(HourlyPointResponse):
-    ffmc: float | None = Field(description="Fine Fuel Moisture Code, unitless index")
-    isi: float | None = Field(description="Initial Spread Index, unitless index")
-    fwi: float | None = Field(description="Fire Weather Index, unitless index")
+    ffmc: float | None = Field(description=_FFMC_DESCRIPTION)
+    isi: float | None = Field(description=_ISI_DESCRIPTION)
+    fwi: float | None = Field(description=_FWI_DESCRIPTION)
     unavailable: list[HourlyFWIParameter] = Field(
         description=_unavailable_description(HourlyFWIParameter)
     )
