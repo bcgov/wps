@@ -34,6 +34,7 @@ async def interpolate_raster(
     parameter: SFMSInterpolatedWeatherParameter | FWIParameter,
     output_key: S3Key,
     processor: RasterProcessor,
+    unit: str | None = None,
 ) -> S3Key:
     """
     Interpolate one raster as a tracked job of the run.
@@ -43,12 +44,13 @@ async def interpolate_raster(
     :param parameter: Parameter the raster is recorded under in the manifest
     :param output_key: Key the raster is written to
     :param processor: Interpolator that writes the raster
+    :param unit: Unit recorded in the raster's metadata, if any
     :return: Key of the interpolated raster
     """
 
     async def _interpolate() -> None:
         s3_key = await processor.process(
-            context.s3_client, context.base_fuel_raster_path, output_key
+            context.s3_client, context.base_fuel_raster_path, output_key, unit
         )
         logger.info("%s raster: %s", job_name.value, s3_key)
 
@@ -91,6 +93,7 @@ async def interpolate_weather(
         SFMSInterpolatedWeatherParameter.TEMP,
         weather_key(SFMSInterpolatedWeatherParameter.TEMP),
         TemperatureInterpolator(mask_path, dem_path, build_temperature_field(station_weather)),
+        unit="°C",
     )
     # RH is calculated from the dewpoint and the temperature just interpolated
     rh_key = await interpolate_raster(
@@ -104,6 +107,7 @@ async def interpolate_weather(
             raster_addresser.gdal_path(temp_key),
             build_dewpoint_field(station_weather),
         ),
+        unit="%",
     )
     wind_speed_key = await interpolate_raster(
         context,
@@ -111,6 +115,7 @@ async def interpolate_weather(
         SFMSInterpolatedWeatherParameter.WIND_SPEED,
         weather_key(SFMSInterpolatedWeatherParameter.WIND_SPEED),
         WindSpeedInterpolator(mask_path, build_wind_speed_field(station_weather)),
+        unit="km/h",
     )
     wind_direction_key = await interpolate_raster(
         context,
@@ -118,6 +123,7 @@ async def interpolate_weather(
         SFMSInterpolatedWeatherParameter.WIND_DIRECTION,
         weather_key(SFMSInterpolatedWeatherParameter.WIND_DIRECTION),
         WindDirectionInterpolator(mask_path, build_wind_vector_field(station_weather)),
+        unit="degrees",
     )
     precip_key = await interpolate_raster(
         context,
@@ -125,6 +131,7 @@ async def interpolate_weather(
         SFMSInterpolatedWeatherParameter.PRECIP,
         weather_key(SFMSInterpolatedWeatherParameter.PRECIP),
         Interpolator(mask_path, build_precipitation_field(station_weather)),
+        unit="mm",
     )
     return {
         SFMSInterpolatedWeatherParameter.TEMP: temp_key,

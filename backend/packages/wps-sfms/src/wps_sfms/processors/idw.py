@@ -110,6 +110,7 @@ class RasterProcessor(ABC):
         s3_client: S3Client,
         reference_raster_path: str,
         output_key: str,
+        unit: str | None = None,
     ) -> str:
         """
         Interpolate station observations to a raster and upload to S3.
@@ -117,12 +118,15 @@ class RasterProcessor(ABC):
         :param s3_client: S3Client instance for uploading results
         :param reference_raster_path: Path to reference raster (defines grid properties)
         :param output_key: S3 key where the resulting raster will be uploaded
+        :param unit: Unit recorded in the raster band's metadata, if any
         :return: S3 key of uploaded raster
         """
         set_s3_gdal_config()
         logger.info("Starting interpolation, output: %s", output_key)
 
         with self.interpolate(reference_raster_path) as dataset:
+            if unit is not None:
+                dataset.ds.GetRasterBand(dataset.band).SetUnitType(unit)
             published = await publish_dataset(s3_client, dataset, output_key)
 
         logger.info(
