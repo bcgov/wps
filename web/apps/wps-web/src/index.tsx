@@ -21,6 +21,7 @@ const render = () => {
   Sentry.init({
     dsn: SENTRY_DSN,
     environment: SENTRY_ENV,
+    dataCollection: { userInfo: false },
     integrations: [
       Sentry.browserTracingIntegration(),
       Sentry.replayIntegration(),
