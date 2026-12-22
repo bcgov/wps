@@ -3,6 +3,11 @@
 export const CONTROL_FONT_SIZE = '14px'
 export const CONTROL_HEIGHT = 34
 
+// the controls below the date picker in DateTimeSourceSection leave this space on the right so they line up with the picker, not the info button
+export const CONTROL_GAP = 6
+export const INFO_BUTTON_WIDTH = 32
+export const PICKER_ALIGNMENT_MARGIN = `${CONTROL_GAP + INFO_BUTTON_WIDTH}px`
+
 export const SECTION_HEADER_BACKGROUND = '#ebeef7'
 
 export const SUBHEADING_SX = { fontSize: CONTROL_FONT_SIZE, fontWeight: 'bold' } as const
