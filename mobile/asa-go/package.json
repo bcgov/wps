@@ -25,7 +25,7 @@
     "cap:sync:ios:prod": "yarn build:prod && APP_ENV=prod yarn cap sync ios"
   },
   "dependencies": {
-    "@capacitor-firebase/messaging": "^8.1.0",
+    "@capacitor-firebase/messaging": "^9.0.0",
     "@capacitor/android": "8.7.1",
     "@capacitor/app": "8.1.2",
     "@capacitor/core": "8.7.1",

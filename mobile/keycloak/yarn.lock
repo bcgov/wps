@@ -82,15 +82,15 @@
   resolved "https://registry.yarnpkg.com/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.11.tgz#a15a9735f6fbc991b308f06c4fa52b84d6bf6284"
   integrity sha512-437Nx3EftvyX0c6HwOPmtehmgjLR5sROsNEilp7sb+6rUmYPTjItsC6AG+Cuhp/xbgi0deMQ9+lyo1CKvxwHJQ==
 
-"@capacitor/android@^8.0.0":
-  version "8.5.1"
-  resolved "https://registry.npmjs.org/@capacitor/android/-/android-8.5.1.tgz"
-  integrity sha512-o8fUIPDSEASeXHHrDz26WU7OlyiRb+QqtI9KFdnLS1jUL77o5iGrvegibaZX8rWpiCyDJ6jlUhhhHlfeq3ou9A==
+"@capacitor/android@^9.0.0":
+  version "9.2.0"
+  resolved "https://registry.npmjs.org/@capacitor/android/-/android-9.2.0.tgz"
+  integrity sha512-vhBUIK8FPp2fMJdCUMoaEKw6Rc775360Jvyn8rUaY8HlB+sEdToPu1WHThWjivF4Xne7MkQigsMoQU+cZD+53w==
 
-"@capacitor/core@^8.0.0":
-  version "8.5.0"
-  resolved "https://registry.npmjs.org/@capacitor/core/-/core-8.5.0.tgz"
-  integrity sha512-Ca4krtqH1hothjtBIwf2J2TW7IhYq1ujp8QeItTiJohNsqij8ja2DYYH3DU0l8RmxCWaBAFTGA2TgOgOMCSNsQ==
+"@capacitor/core@^9.0.0":
+  version "9.2.0"
+  resolved "https://registry.npmjs.org/@capacitor/core/-/core-9.2.0.tgz"
+  integrity sha512-9vQsUqeDrHHhfZPcqbgcg2X/0QEy3rzIlt6UxL2ozgSnET3ELJBDxJedMl9bHyfeCrOnEmdYBLDyuGPgEVUiWA==
   dependencies:
     tslib "^2.1.0"
 
@@ -104,10 +104,10 @@
     minimist "^1.2.8"
     typescript "~4.2.4"
 
-"@capacitor/ios@^8.0.0":
-  version "8.5.1"
-  resolved "https://registry.npmjs.org/@capacitor/ios/-/ios-8.5.1.tgz"
-  integrity sha512-0EVqwCYf3RUp2JAjUGZ04xmG6dSpIsPmPacI9zKxn6mu9RSiHhmFF230ghe00HrkyB6ig6SfNdoADvVODxYhlQ==
+"@capacitor/ios@^9.0.0":
+  version "9.2.0"
+  resolved "https://registry.npmjs.org/@capacitor/ios/-/ios-9.2.0.tgz"
+  integrity sha512-sX3RhBCYgggdPcHUkj/hmR23u47spBHZBOCUWDVKtJiFtLMvFye4aOBqx9rraeRcobfzn35Sr98QobsHA1aHqw==
 
 "@ionic/swiftlint-config@^2.0.0":
   version "2.0.0"

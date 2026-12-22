@@ -178,10 +178,10 @@
   resolved "https://registry.yarnpkg.com/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.11.tgz#a15a9735f6fbc991b308f06c4fa52b84d6bf6284"
   integrity sha512-437Nx3EftvyX0c6HwOPmtehmgjLR5sROsNEilp7sb+6rUmYPTjItsC6AG+Cuhp/xbgi0deMQ9+lyo1CKvxwHJQ==
 
-"@capacitor-firebase/messaging@^8.1.0":
-  version "8.7.0"
-  resolved "https://registry.yarnpkg.com/@capacitor-firebase/messaging/-/messaging-8.7.0.tgz#207daafcf0b7acd02940e0fb504f7b72baae6eb8"
-  integrity sha512-KOlfB8y1qNSrR/7qytpKy2scb+SUwJhrSD/rIGytUEFn7YfCBVWdDLMYGsaS9elg1Y5noAu7QX9d1FIWjo1bwg==
+"@capacitor-firebase/messaging@^9.0.0":
+  version "9.0.0"
+  resolved "https://registry.yarnpkg.com/@capacitor-firebase/messaging/-/messaging-9.0.0.tgz#3835f08e3e01a179d2d2f7b823b5d047b1e58857"
+  integrity sha512-tjfWJOHzCu6j3hNEvOq+FIDMQdMteMcWUnLRNydaYuqeLAnTQmmUMjYZS/Fh/mkpJcx5yg3pUQQqN9SEjOPqww==
 
 "@capacitor/android@8.7.1":
   version "8.7.1"
