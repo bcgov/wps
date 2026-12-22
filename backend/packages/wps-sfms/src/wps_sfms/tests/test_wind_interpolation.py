@@ -93,6 +93,15 @@ class TestWindDirectionInterpolator:
             atol=1e-5,
         )
 
+    def test_compute_direction_from_uv_north_wind_reaches_both_bounds(self):
+        # north sits on the wrap-around, so the sign of u decides between 360 and just above 0
+        u = np.array([0.0, -0.0], dtype=np.float32)
+        v = np.array([-1.0, -1.0], dtype=np.float32)
+
+        direction = WindDirectionInterpolator.compute_direction_from_uv(u, v)
+
+        assert direction == pytest.approx([360.0, 0.0], abs=1e-4)
+
     def test_interpolate_basic_success(self):
         with reference_and_mask_rasters(size=10) as (ref_path, mask_path):
             actuals = make_paired_wind_dailies()
