@@ -49,12 +49,12 @@ Longitude = Annotated[
 RequestedRunType = Annotated[
     RunType,
     Query(
-        description="Run type query parameter for the modernized SFMS. Defaults to actual.",
+        description="Run type query parameter for the modernized SFMS. Defaults to `actual`.",
         examples=["actual", "forecast"],
     ),
 ]
 HourlyRunType = Annotated[
-    Literal["actual"], Query(description="Hourly output supports actuals only")
+    Literal["actual"], Query(description="Hourly output supports `actual` only")
 ]
 _SOURCE_DESCRIPTION = """
 Daily rasters from modernized SFMS. Select actuals or forecasts with `run_type`.
