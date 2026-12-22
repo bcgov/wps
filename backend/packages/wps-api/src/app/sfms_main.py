@@ -35,9 +35,11 @@ API_INFO = dedent("""
     accepts `actual` or `forecast` and defaults to `actual`.
 
     Hourly endpoints use `/api/sfms/v1/hourly/{fwi,weather}/{for_date}/{hour}`.
-    Supply `for_date` and `hour` in UTC. Hours range from `0` to `23` and only `run_type=actual`
-    is supported. For `/2026-10-13/20`, point responses return
-    `"datetime": "2026-10-13T20:00:00Z"`. Append one of these to the path:
+    Supply `for_date` as an ISO 8601 date (`YYYY-MM-DD`) and `hour` as an integer from `0` to
+    `23`, both in UTC. Rasters are selected by whole hour, so minutes and seconds are not accepted.
+    Only `run_type=actual` is supported. For `/2026-10-13/20`, point responses return
+    `"datetime": "2026-10-13T20:00:00Z"`, where minutes and seconds are always zero.
+    Append one of these to the path:
 
     - `/{parameter}` to download a raster
     - `/{parameter}/value` to sample one value

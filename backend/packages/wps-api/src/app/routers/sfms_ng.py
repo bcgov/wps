@@ -37,11 +37,30 @@ router = APIRouter()
 daily_router = APIRouter(prefix="/daily", tags=["SFMS Daily rasters"])
 hourly_router = APIRouter(prefix="/hourly", tags=["SFMS Hourly rasters"])
 SharedS3Client = Annotated[S3Client, Depends(get_s3_client)]
-ForDate = Annotated[Date, Path(description="Target date of the raster", examples=["2026-10-13"])]
-HourlyForDate = Annotated[
-    Date, Path(description="UTC calendar date of the target raster hour", examples=["2026-10-13"])
+ForDate = Annotated[
+    Date,
+    Path(
+        description="Target date of the raster, in ISO 8601 format (`YYYY-MM-DD`)",
+        examples=["2026-10-13"],
+    ),
 ]
-Hour = Annotated[int, Path(ge=0, le=23, description="Target hour in UTC", examples=[20])]
+HourlyForDate = Annotated[
+    Date,
+    Path(
+        description="UTC calendar date of the target raster hour, in ISO 8601 format "
+        "(`YYYY-MM-DD`)",
+        examples=["2026-10-13"],
+    ),
+]
+Hour = Annotated[
+    int,
+    Path(
+        ge=0,
+        le=23,
+        description="Target whole hour in UTC, from `0` to `23`. Minutes and seconds are not accepted.",
+        examples=[20],
+    ),
+]
 Latitude = Annotated[float, Query(ge=-90, le=90, description="Latitude in WGS84", examples=[49.0])]
 Longitude = Annotated[
     float, Query(ge=-180, le=180, description="Longitude in WGS84", examples=[-123.0])

@@ -128,7 +128,8 @@ class DailyWeatherValuesResponse(DailyPointResponse, WeatherValues):
 
 class HourlyPointResponse(BaseModel):
     datetime: DateTime = Field(
-        description="Target raster hour in UTC",
+        description="Target raster hour in UTC, in ISO 8601 format (`YYYY-MM-DDTHH:00:00Z`). "
+        "Minutes and seconds are always zero.",
         examples=["2026-10-13T20:00:00Z"],
     )
     run_type: Literal[RunType.ACTUAL] = Field(description="Run type, always actual for hourly")
