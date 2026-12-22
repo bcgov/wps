@@ -57,9 +57,7 @@ class WeatherValues(BaseModel):
         ge=0, le=100, description="Relative humidity, % from 0 to 100"
     )
     wind_speed: float | None = Field(description="Wind speed, km/h")
-    wind_direction: float | None = Field(
-        ge=0, le=360, description="Direction the wind blows from, degrees from 0 to 360"
-    )
+    wind_direction: float | None = Field(description="Direction the wind blows from, degrees")
     precipitation: float | None = Field(description="Precipitation, mm")
 
 
