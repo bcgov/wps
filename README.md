@@ -14,8 +14,8 @@ Wildfire Predictive Services to support decision making in prevention, preparedn
 ### Dependencies
 
 > **Note:** The VS Code dev container is **currently unsupported**. Docker Compose starts the
-> API, web dev server, Postgres, redis and NATS (see below), but most data needs credentials.
-> You can also run the project natively.
+> API, web dev server, Postgres, redis, NATS and a fake WF1 (see below), but most data needs
+> credentials. You can also run the project natively.
 
 Run the backend and front end natively — see the per-component setup docs:
 
@@ -45,12 +45,16 @@ Refer to [web/README.md](web/README.md)
 | Needs a `.env`? | What | Variables |
 | --- | --- | --- |
 | No | Stack, login, API docs | none |
-| Yes | Stations and weather data (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` |
+| No | Station list (fake WF1, from test fixtures) | none |
+| Yes | Weather data and real stations (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` (all four) |
 | Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
 | Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |
 
-Without the WF1 variables, stations and weather fail to load, and each WF1 request logs errors
-with tracebacks in the API.
+Without the WF1 variables, Compose points the API at `fake-wf1` (`docker/fake-wf1/server.py`). It
+serves the stations in the test fixtures, filtered by the statuses the request asks for; the API
+asks for active, test and project, which gives 365 stations. Station groups, dailies and hourlies
+come back empty, and MoreCast forecast submissions are accepted and discarded. So screens load, but
+show no weather.
 
 Without the object store variables, ASA, SFMS, snow and the Weather Toolkit charts fail, and the API
 logs the errors.
