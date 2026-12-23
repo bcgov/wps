@@ -2,7 +2,7 @@
 
 Serves just enough of WF1 for the app to start without credentials:
 - the OAuth token endpoint
-- stations: the active station list from the test fixtures, filtered and paged like WF1
+- stations: the station records in the test fixtures, filtered by status or code and paged like WF1
 - station groups, dailies and hourlies: empty pages (no weather data yet)
 - forecast submission (daily-bulk): accepted and discarded
 
@@ -44,7 +44,7 @@ STATIONS = load_stations()
 def page(items: list, key: str, query: dict) -> dict:
     """One page of `items` in WF1's HAL shape, using the request's size and page."""
     size = max(int(query.get("size", ["1000"])[0]), 1)
-    number = int(query.get("page", ["0"])[0])
+    number = max(int(query.get("page", ["0"])[0]), 0)
     return {
         "_embedded": {key: items[number * size : (number + 1) * size]},
         "page": {
@@ -82,6 +82,12 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path
         query = parse_qs(url.query)
         rsql = query.get("query", [""])[0]
+        try:
+            self._route(path, query, rsql)
+        except ValueError as error:  # e.g. a non-numeric size or page
+            self._send(400, {"detail": str(error)})
+
+    def _route(self, path: str, query: dict, rsql: str) -> None:
         if path.endswith("/oauth/token"):
             self._send(200, TOKEN)
         elif path.endswith(("/v1/stations", "/v1/stations/rsql")):
@@ -112,5 +118,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    logger.info("serving %d stations on :%d", len(STATIONS), PORT)
+    logger.info("loaded %d fixture stations; serving on :%d", len(STATIONS), PORT)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
