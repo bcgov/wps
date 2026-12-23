@@ -74,6 +74,9 @@ describe('getRasterTooltipData', () => {
       ['small integer', new Float32Array([5]), 'fwi' as const, 5, 'FWI'],
       ['decimal value rounds down', new Float32Array([42.3]), 'dmc' as const, 42, 'DMC'],
       ['decimal value rounds up', new Float32Array([42.7]), 'dc' as const, 43, 'DC'],
+      ['light precipitation', new Float32Array([0.042]), 'precipitation' as const, 0.04, 'Precipitation'],
+      ['precipitation in second band', new Float32Array([0.237]), 'precipitation' as const, 0.24, 'Precipitation'],
+      ['temperature below freezing', new Float32Array([-0.24]), 'temperature' as const, -0.2, 'Temperature'],
       ['negative value', new Float32Array([-5]), 'ffmc' as const, -5, 'FFMC'],
       ['large valid value', new Float32Array([9999]), 'bui' as const, 9999, 'BUI'],
       ['at positive threshold', new Float32Array([NODATA_THRESHOLD]), 'isi' as const, NODATA_THRESHOLD, 'ISI'],
@@ -145,11 +148,11 @@ describe('getRasterTooltipData', () => {
   it.each([
     ['down below the half-step', 94.4, 94],
     ['up at the half-step', 94.5, 95]
-  ])('should round FMC values %s', (_description, input, expected) => {
-    const result = getRasterTooltipData(new Float32Array([input]), 'fmc')
+  ])('should round DMC values %s', (_description, input, expected) => {
+    const result = getRasterTooltipData(new Float32Array([input]), 'dmc')
 
     expect(result.value).toBe(expected)
-    expect(result.label).toBe('FMC')
+    expect(result.label).toBe('DMC')
   })
 
   describe('should use Uint8Array data', () => {
@@ -304,7 +307,7 @@ describe('getDataAtPixel', () => {
 
     const result = getDataAtPixel(layer, pixel)
 
-    expect(result.value).toBe(43)
+    expect(result.value).toBe(42.7)
     expect(result.label).toBe('FWI')
   })
 
