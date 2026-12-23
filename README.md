@@ -36,8 +36,6 @@ Refer to [web/README.md](web/README.md)
 
 #### Running the application locally with Compose
 
-Compose needs at least 4 GiB of memory in the Docker or Podman VM (8 GiB is comfortable). With less, the tippecanoe compile drops to fewer jobs and is slow.
-
 1. Run `docker compose up --build` (or `podman compose up --build`). No env file is needed: `docker-compose.yml` carries non-secret local defaults. The first start builds the API base image from source (it compiles tippecanoe), then the API image, and migrates a fresh database, so give it several minutes.
 2. Open [http://localhost:3000](http://localhost:3000) for the front end (Vite dev server) and [http://localhost:8080/api/docs](http://localhost:8080/api/docs) for the API.
 3. Log in with your IDIR. Compose points at the dev SSO (`dev.loginproxy.gov.bc.ca`, client `wps-3981`); your IDIR needs a role on that client.

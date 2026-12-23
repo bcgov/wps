@@ -20,19 +20,8 @@ RUN apt-get update --fix-missing && apt-get -y install \
     libproj-dev libgeos-dev libsqlite3-dev libpq-dev libtirpc-dev libssl-dev \
     libcurl4-openssl-dev libxml2-dev cmake libabsl-dev
 
-# Install tippecanoe for pmtiles.
-# One compile job per GiB of available memory, capped at the CPU count: each cc1plus
-# needs up to ~1 GiB, and too many jobs get OOM-killed on small Docker/Podman VMs.
-RUN MEM_GIB="$(awk '/^MemAvailable:/ {print int($2 / 1048576)}' /proc/meminfo)" && \
-    JOBS="$(nproc)" && \
-    if [ "${MEM_GIB}" -lt "${JOBS}" ]; then JOBS="${MEM_GIB}"; fi && \
-    if [ "${JOBS}" -lt 1 ]; then JOBS=1; fi && \
-    if [ "${MEM_GIB}" -lt 4 ]; then \
-      echo "WARNING: only ${MEM_GIB} GiB of memory available; compiling tippecanoe with ${JOBS} job(s) will be slow." >&2; \
-      echo "WARNING: give the Docker/Podman VM at least 4 GiB (see README, 'Running the application locally with Compose')." >&2; \
-    fi && \
-    echo "Building tippecanoe with ${JOBS} job(s), ${MEM_GIB} GiB available" && \
-    git clone https://github.com/felt/tippecanoe.git --branch 2.62.5 && cd tippecanoe && make -j"${JOBS}" && make install && cd ..
+# Install tippecanoe for pmtiles
+RUN git clone https://github.com/felt/tippecanoe.git --branch 2.62.5 && cd tippecanoe && make -j"$(nproc)" && make install && cd ..
 
 # Add the worker user with UID 1010 and assign them to the existing group with GID 1000
 RUN useradd --uid $USER_UID --gid $USER_GID -m $USERNAME
