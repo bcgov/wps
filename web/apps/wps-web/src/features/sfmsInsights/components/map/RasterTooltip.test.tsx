@@ -9,9 +9,9 @@ describe('RasterTooltip', () => {
   })
 
   it('formats numeric values as whole numbers by default', () => {
-    render(<RasterTooltip label="FMC" value={94.6} pixelCoords={[10, 20]} />)
+    render(<RasterTooltip label="DMC" value={94.6} pixelCoords={[10, 20]} />)
 
-    expect(screen.getByText('FMC: 95')).toBeInTheDocument()
+    expect(screen.getByText('DMC: 95')).toBeInTheDocument()
   })
 
   it.each(['C-2', 'Non-fuel', 'Water'])('renders %s without the fuel prefix', value => {
