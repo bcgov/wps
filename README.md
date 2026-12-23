@@ -45,11 +45,12 @@ Refer to [web/README.md](web/README.md)
 | Needs a `.env`? | What | Variables |
 | --- | --- | --- |
 | No | Stack, login, API docs | none |
-| Yes | Stations and weather data (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` |
+| No | Station list (fake WF1, from test fixtures) | none |
+| Yes | Weather data and real stations (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` (all four) |
 | Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
 | Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |
 
-Without the WF1 variables, WF1 routes answer `503` with `WF1 is not configured: set ...`. Noon summaries and the HFI load routes also log a traceback, and MoreCast forecast submit answers `500` instead, logs a traceback and attempts a chatops notification. Without the object store variables, those features fail and the API logs the errors.
+Without the WF1 variables, Compose points the API at `fake-wf1` (`docker/fake-wf1/server.py`). It serves the active stations from the test fixtures, empty station groups, dailies and hourlies, and accepts and discards MoreCast forecast submissions, so screens load but show no weather. Outside Compose, an empty or unset `WFWX_*` variable makes WF1 routes answer `503` with `WF1 is not configured: set ...` (noon summaries and the HFI load routes also log a traceback; MoreCast forecast submit answers `500`, logs a traceback and attempts a chatops notification). Without the object store variables, those features fail and the API logs the errors.
 
 The local database starts empty: features fed by the cronjobs show no data until those jobs have run.
 
