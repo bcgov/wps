@@ -57,7 +57,7 @@ def page(items: list, key: str, query: dict) -> dict:
 
 
 def filter_stations(rsql: str) -> list:
-    """Supports the two filters the API sends: stationStatus.id=="X",... and stationCode==N or ..."""
+    """Supports the API's two filters: stationStatus.id=="X",... and stationCode==N or ..."""
     statuses = set(re.findall(r'stationStatus\.id=="(\w+)"', rsql))
     codes = {int(code) for code in re.findall(r"stationCode==(\d+)", rsql)}
     result = STATIONS
