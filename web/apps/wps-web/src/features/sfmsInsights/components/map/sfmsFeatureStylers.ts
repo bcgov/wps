@@ -96,14 +96,21 @@ export const getSFMSNGRasterColourExpression = (rasterType: SFMSNGRasterType) =>
   )
 
   // Dynamically build expression from color breaks
-  colourBreaks.forEach((colourBreak: ColourBreak) => {
+  colourBreaks.forEach((colourBreak: ColourBreak, index) => {
     const [r, g, b] = colourBreak.colour.match(/\d+/g)!.map(Number)
 
     if (colourBreak.max === null) {
       // Last break (no max) - use >= min
       expression.push(['>=', ['band', RASTER_BAND], colourBreak.min], [r, g, b, 1])
+    } else if (colourBreak.min === colourBreak.max) {
+      if (index === 0) {
+        // Keep values below a standalone minimum out of the following range.
+        expression.push(['<', ['band', RASTER_BAND], colourBreak.min], [0, 0, 0, 0])
+      }
+      expression.push(['==', ['band', RASTER_BAND], colourBreak.min], [r, g, b, 1])
     } else {
-      expression.push(['<', ['band', RASTER_BAND], colourBreak.max], [r, g, b, 1])
+      const operator = index === colourBreaks.length - 1 ? '<=' : '<'
+      expression.push([operator, ['band', RASTER_BAND], colourBreak.max], [r, g, b, 1])
     }
   })
 
