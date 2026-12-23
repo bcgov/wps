@@ -14,7 +14,8 @@ Wildfire Predictive Services to support decision making in prevention, preparedn
 ### Dependencies
 
 > **Note:** The VS Code dev container is **currently unsupported**. Docker Compose
-> works (see below); native setup is the other supported way to run the project locally.
+> starts the whole stack (see below), but most data needs credentials; native setup is the
+> other supported way to run the project locally.
 
 Run the backend and front end natively — see the per-component setup docs:
 
@@ -24,7 +25,7 @@ Run the backend and front end natively — see the per-component setup docs:
 
 ### Installing
 
-Compose is the quickest way to a running stack; native setup is better for day-to-day backend work.
+Compose is the quickest way to start the stack; native setup is better for day-to-day backend work.
 
 #### Running the api (native — recommended)
 
@@ -36,10 +37,10 @@ Refer to [web/README.md](web/README.md)
 
 #### Running the application locally with Compose
 
-1. Run `docker compose up --build` (or `podman compose up --build`). No env file is needed: `docker-compose.yml` carries non-secret local defaults. The first start builds the API base image from source (it compiles tippecanoe), then the API image, and migrates a fresh database, so give it several minutes.
+1. Run `docker compose up --build` (or `podman compose up --build`). It starts without an env file, using the non-secret local defaults in `docker-compose.yml`, but most data then fails to load (see the table below). The first start builds the API base image from source (it compiles tippecanoe), then the API image, and migrates a fresh database, so give it several minutes.
 2. Open [http://localhost:3000](http://localhost:3000) for the front end (Vite dev server) and [http://localhost:8080/api/docs](http://localhost:8080/api/docs) for the API.
 3. Log in with your IDIR. Compose points at the dev SSO (`dev.loginproxy.gov.bc.ca`, client `wps-3981`); your IDIR needs a role on that client.
-4. Optional: real credentials go in a git-ignored `.env` in the repo root. Compose loads it when present, and the same file works for native runs. Service hostnames and ports inside the stack are fixed by `docker-compose.yml`.
+4. For data, put real credentials in a git-ignored `.env` in the repo root. Compose loads it when present, and the same file works for native runs. Service hostnames and ports inside the stack are fixed by `docker-compose.yml`.
 
 | Needs a `.env`? | What | Variables |
 | --- | --- | --- |
@@ -47,6 +48,8 @@ Refer to [web/README.md](web/README.md)
 | Yes | Stations and weather data (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` |
 | Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
 | Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |
+
+Without the WF1 variables, WF1-backed routes such as `/api/stations/` answer `503` with `WF1 is not configured: set ...`. Without the object store variables, those features fail and the API logs the errors.
 
 The local database starts empty: features fed by the cronjobs show no data until those jobs have run.
 

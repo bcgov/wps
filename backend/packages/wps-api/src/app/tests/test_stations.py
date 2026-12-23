@@ -1,3 +1,5 @@
+from unittest.mock import MagicMock
+
 from aiohttp import ClientSession
 import pytest
 import app.main
@@ -59,3 +61,17 @@ def test_get_station_details(client: TestClient, monkeypatch):
     response: Response = client.get("/api/stations/details/")
     assert response.status_code == 200
     assert response.json() == expected_response
+
+
+@pytest.mark.usefixtures("mock_jwt_decode")
+def test_get_stations_wf1_not_configured(client: TestClient, monkeypatch):
+    """Without WF1 credentials the API answers 503 and sends no chatops notification."""
+    monkeypatch.setenv("WFWX_SECRET", "")
+    send_chatops = MagicMock()
+    monkeypatch.setattr(app.main, "send_chatops_notification", send_chatops)
+
+    response: Response = client.get("/api/stations/")
+
+    assert response.status_code == 503
+    assert "WFWX_SECRET" in response.json()["detail"]
+    send_chatops.assert_not_called()

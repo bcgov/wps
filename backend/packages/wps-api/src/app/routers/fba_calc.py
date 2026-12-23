@@ -17,6 +17,7 @@ from wps_shared.schemas.fba_calc import (
 from wps_shared.schemas.stations import WFWXWeatherStation
 from wps_shared.utils.time import get_hour_20_from_date
 from wps_wf1.wfwx_api import WfwxApi
+from wps_wf1.wfwx_client import WfwxNotConfiguredError
 
 from app.fire_behaviour.advisory import (
     FBACalculatorWeatherStation,
@@ -275,6 +276,8 @@ async def get_stations_data(request: StationListRequest, _=Depends(authenticatio
             stations_response.append(station_response)
 
         return StationsListResponse(date=request.date, stations=stations_response)
+    except WfwxNotConfiguredError:
+        raise
     except Exception as exception:
         logger.error("request object: %s", request.__str__())
         logger.critical(exception, exc_info=True)

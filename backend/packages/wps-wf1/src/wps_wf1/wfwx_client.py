@@ -28,6 +28,10 @@ async def _get_error_body(response: ClientResponse) -> str:
     return body[: ERROR_BODY_MAX_LENGTH - len(suffix)] + suffix
 
 
+class WfwxNotConfiguredError(Exception):
+    """WF1 connection settings are missing, so no request to WF1 can be made."""
+
+
 def _cache_key(url: str, params: Dict[str, Any]) -> str:
     """
     Generate a key to use for caching from the provided url and parameter dictionary
@@ -70,7 +74,22 @@ class WfwxClient:
 
         return data
 
+    def _check_configured(self) -> None:
+        missing = [
+            name
+            for name, value in (
+                ("WFWX_AUTH_URL", self.settings.auth_url),
+                ("WFWX_BASE_URL", self.settings.base_url),
+                ("WFWX_USER", self.settings.user),
+                ("WFWX_SECRET", self.settings.secret),
+            )
+            if not value
+        ]
+        if missing:
+            raise WfwxNotConfiguredError(f"WF1 is not configured: set {', '.join(missing)}")
+
     async def fetch_access_token(self, ttl: int) -> Dict[str, Any]:
+        self._check_configured()
         url = self.settings.auth_url
         params = {"user": self.settings.user}
         key = _cache_key(url, params)

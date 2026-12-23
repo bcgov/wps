@@ -4,6 +4,7 @@ from datetime import datetime
 from aiohttp import ClientSession
 from fastapi import APIRouter, Response, Depends
 from wps_wf1.wfwx_api import WfwxApi
+from wps_wf1.wfwx_client import WfwxNotConfiguredError
 from wps_shared.auth import authentication_required, audit
 from wps_shared.db.crud.stations import get_noon_date
 from wps_shared.utils.time import get_utc_now, get_hour_20
@@ -48,6 +49,8 @@ async def get_detailed_stations(response: Response, toi: datetime = None, __=Dep
             weather_stations = await wfwx_api.get_detailed_stations(noon_time_of_interest)
         return DetailedWeatherStationsResponse(features=weather_stations)
 
+    except WfwxNotConfiguredError:
+        raise
     except Exception as exception:
         logger.critical(exception, exc_info=True)
         raise
@@ -70,6 +73,8 @@ async def get_stations(response: Response):
             response.headers["Cache-Control"] = no_cache
 
         return WeatherStationsResponse(features=weather_stations)
+    except WfwxNotConfiguredError:
+        raise
     except Exception as exception:
         logger.critical(exception, exc_info=True)
         raise

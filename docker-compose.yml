@@ -16,10 +16,11 @@ x-var:
 x-api-vars: &api-vars
   ORIGINS: "${ORIGINS:-http://localhost http://localhost:3000 http://127.0.0.1 http://127.0.0.1:3000}"
   HOSTNAME: "${HOSTNAME:-localhost}"
-  WFWX_AUTH_URL: "${WFWX_AUTH_URL:-https://somewhere}"
-  WFWX_BASE_URL: "${WFWX_BASE_URL:-https://somewhere}"
-  WFWX_USER: "${WFWX_USER:-someuser}"
-  WFWX_SECRET: "${WFWX_SECRET:-somesecret}"
+  # WF1 needs real credentials (from .env); empty means WF1 routes answer 503 "not configured".
+  WFWX_AUTH_URL: "${WFWX_AUTH_URL:-}"
+  WFWX_BASE_URL: "${WFWX_BASE_URL:-}"
+  WFWX_USER: "${WFWX_USER:-}"
+  WFWX_SECRET: "${WFWX_SECRET:-}"
   WFWX_MAX_PAGE_SIZE: "${WFWX_MAX_PAGE_SIZE:-1000}"
   # Dev SSO (dev.loginproxy.gov.bc.ca, realm "standard", client wps-3981). Both are public:
   # the realm publishes its key, and the client ID appears in every login URL.
