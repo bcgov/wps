@@ -13,7 +13,6 @@ interface SFMSInsightsLayoutProps {
 
 const SFMSInsightsLayout = ({ title, subtitle, controls, children }: SFMSInsightsLayoutProps) => {
   const theme = useTheme()
-  // noSsr gives the real match on the first render, which the initial state below depends on
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'))
   // only the initial state, so resizing or rotating the screen doesn't override the user's choice
   const [isSidePanelCollapsed, setIsSidePanelCollapsed] = useState<boolean>(isSmallScreen)
@@ -28,7 +27,7 @@ const SFMSInsightsLayout = ({ title, subtitle, controls, children }: SFMSInsight
       >
         {controls}
       </SFMSInsightsSidePanel>
-      <Box sx={{ flex: 1, minWidth: 0, position: 'relative' }}>{children}</Box>
+      <Box sx={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden' }}>{children}</Box>
     </Box>
   )
 }

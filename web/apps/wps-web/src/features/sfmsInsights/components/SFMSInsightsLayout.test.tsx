@@ -1,17 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { mockScreenWidth } from '@/test/testUtils'
 import SFMSInsightsLayout from './SFMSInsightsLayout'
-
-// evaluates the max-width queries from theme.breakpoints.down against the given screen width
-const mockScreenWidth = (width: number) => {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: width <= Number(/max-width:\s*([\d.]+)px/.exec(query)?.[1]),
-    media: query,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    addListener: vi.fn(),
-    removeListener: vi.fn()
-  }))
-}
 
 describe('SFMSInsightsLayout', () => {
   afterEach(() => {

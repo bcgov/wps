@@ -10,7 +10,9 @@ import {
   ListItemIcon,
   ListItemText,
   Tooltip,
-  Typography
+  Typography,
+  useMediaQuery,
+  useTheme
 } from '@mui/material'
 import { styled } from '@mui/material/styles'
 import { useState } from 'react'
@@ -88,7 +90,10 @@ interface RasterLegendProps {
 }
 
 const RasterLegend = ({ rasterType }: RasterLegendProps) => {
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(false)
+  const theme = useTheme()
+  const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'))
+  // only the initial state, so resizing or rotating the screen doesn't override the user's choice
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(isSmallScreen)
   const { label, colourBreaks, group } = RASTER_CONFIG[rasterType]
   const legendBreaks = group === 'fbp' ? [...colourBreaks, ...NON_FUEL_COLOUR_BREAKS] : colourBreaks
 

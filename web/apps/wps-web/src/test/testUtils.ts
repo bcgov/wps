@@ -36,3 +36,16 @@ export const createLayerMock = (name: string) => {
     removeEventListener: vi.fn()
   }
 }
+
+// Evaluates the max-width queries from theme.breakpoints.down against the given screen width.
+// Call vi.unstubAllGlobals() after each test that uses it.
+export const mockScreenWidth = (width: number) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: width <= Number(/max-width:\s*([\d.]+)px/.exec(query)?.[1]),
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn()
+  }))
+}

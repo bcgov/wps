@@ -30,8 +30,25 @@ const Pill = styled(Box)(({ theme }) => ({
   fontWeight: 'bold',
   whiteSpace: 'nowrap',
   // it only describes the map, so let map drags and hovers through
-  pointerEvents: 'none'
+  pointerEvents: 'none',
+  [theme.breakpoints.down('md')]: {
+    boxSizing: 'border-box',
+    width: 'max-content',
+    // 34px on each side: the side panel's 30px wide expand button and a gap
+    maxWidth: 'calc(100% - 68px)',
+    overflow: 'hidden',
+    padding: '0 8px',
+    gap: '4px',
+    fontSize: '12px'
+  }
 }))
+
+// shortened with an ellipsis when the pill is too narrow, if its flexShrink isn't 0
+const Part = styled('span')({
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis'
+})
 
 const Separator = styled('span')({
   color: 'rgba(255, 255, 255, 0.5)'
@@ -50,12 +67,18 @@ const MapSelectionPill = ({ rasterType, rasterDate, hour, runType }: MapSelectio
   const time = date && hour !== null ? formatHour(hour) : undefined
   // the fuel grid is static, so it has no actual or forecast run, remove runtype from the pill
   const source = rasterType === 'fuel' ? undefined : RUN_TYPE_LABELS[runType]
-  const parts = [abbreviation ?? name, date, time, source].filter(Boolean)
+  // only one part gives up space: the layer's name, or the source if the layer has an abbreviation
+  const parts = [
+    { text: abbreviation ?? name, flexShrink: abbreviation ? 0 : 1 },
+    { text: date, flexShrink: 0 },
+    { text: time, flexShrink: 0 },
+    { text: source, flexShrink: abbreviation ? 1 : 0 }
+  ].filter(({ text }) => text)
 
   return (
     <Pill data-testid="map-selection-pill">
-      {parts.map((part, index) => (
-        <Fragment key={part}>
+      {parts.map(({ text, flexShrink }, index) => (
+        <Fragment key={text}>
           {/* the spaces keep screen readers from running the parts together; flex layout ignores them */}
           {index > 0 && (
             <>
@@ -63,7 +86,7 @@ const MapSelectionPill = ({ rasterType, rasterDate, hour, runType }: MapSelectio
               <Separator aria-hidden="true">·</Separator>{' '}
             </>
           )}
-          <span>{part}</span>
+          <Part style={{ flexShrink }}>{text}</Part>
         </Fragment>
       ))}
     </Pill>
