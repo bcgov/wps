@@ -21,7 +21,7 @@ RUN apt-get update --fix-missing && apt-get -y install \
     libcurl4-openssl-dev libxml2-dev cmake libabsl-dev
 
 # Install tippecanoe for pmtiles
-RUN git clone https://github.com/felt/tippecanoe.git --branch 2.62.5 && cd tippecanoe && make -j"$(nproc)" && make install && cd ..
+RUN git clone https://github.com/felt/tippecanoe.git --branch 2.62.5 && cd tippecanoe && make -j && make install && cd ..
 
 # Add the worker user with UID 1010 and assign them to the existing group with GID 1000
 RUN useradd --uid $USER_UID --gid $USER_GID -m $USERNAME
