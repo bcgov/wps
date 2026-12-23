@@ -1,6 +1,5 @@
 """Unit tests for wfwx_client.py"""
 
-import dataclasses
 import json
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -9,7 +8,7 @@ from urllib.parse import urlencode
 import pytest
 from aiohttp import ClientPayloadError, ClientResponse, ClientResponseError
 from wps_wf1.query_builders import BuildQuery
-from wps_wf1.wfwx_client import WfwxClient, WfwxNotConfiguredError, _cache_key
+from wps_wf1.wfwx_client import WfwxClient, _cache_key
 
 
 class MockAsyncContextManager:
@@ -597,27 +596,3 @@ class TestWfwxClientPostForecasts:
 
         assert raised.value is error
         assert error.message == "Bad Request"
-
-
-class TestNotConfigured:
-    """WF1 requests fail fast, without a network call, when settings are missing"""
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "field, env_name",
-        [
-            ("auth_url", "WFWX_AUTH_URL"),
-            ("base_url", "WFWX_BASE_URL"),
-            ("user", "WFWX_USER"),
-            ("secret", "WFWX_SECRET"),
-        ],
-    )
-    async def test_fetch_access_token_not_configured(
-        self, mock_session, mock_settings, field, env_name
-    ):
-        client = WfwxClient(mock_session, dataclasses.replace(mock_settings, **{field: ""}))
-
-        with pytest.raises(WfwxNotConfiguredError, match=env_name):
-            await client.fetch_access_token(3600)
-
-        mock_session.get.assert_not_called()

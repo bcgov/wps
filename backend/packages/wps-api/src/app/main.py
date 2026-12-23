@@ -7,8 +7,7 @@ import logging
 from urllib.request import Request
 
 import sentry_sdk
-from fastapi import Depends, FastAPI, Request as FastAPIRequest, Response
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -19,7 +18,6 @@ from wps_shared.schemas.observations import WeatherStationHourlyReadingsResponse
 from wps_shared.schemas.percentiles import CalculatedResponse, PercentileRequest
 from wps_shared.schemas.shared import WeatherDataRequest
 from wps_shared.wps_logging import configure_logging
-from wps_wf1.wfwx_client import WfwxNotConfiguredError
 
 from app import health, hourlies
 from app.percentile import get_precalculated_percentiles
@@ -128,16 +126,6 @@ api.add_middleware(
 )
 api.middleware("http")(catch_exception_middleware)
 
-
-async def wfwx_not_configured_handler(request: FastAPIRequest, exc: WfwxNotConfiguredError):
-    """WF1 settings are missing (e.g. a local stack without credentials): answer 503 with one log
-    line, not a traceback and chatops notification."""
-    logger.warning("%s %s: %s", request.method, request.url.path, exc)
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
-
-
-api.add_exception_handler(WfwxNotConfiguredError, wfwx_not_configured_handler)
-
 api.include_router(forecasts.router, tags=["Forecasts"])
 api.include_router(stations.router, tags=["Stations"])
 api.include_router(hfi_calc.router, tags=["HFI"])
@@ -191,8 +179,6 @@ async def get_hourlies(
         readings = await hourlies.get_hourly_readings(request.stations, request.time_of_interest)
 
         return WeatherStationHourlyReadingsResponse(hourlies=readings)
-    except WfwxNotConfiguredError:
-        raise
     except Exception as exception:
         logger.critical(exception, exc_info=True)
         raise
