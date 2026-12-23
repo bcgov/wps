@@ -101,7 +101,7 @@ describe('RasterTooltipInteraction', () => {
       interaction = new RasterTooltipInteraction({ onTooltipChange })
 
       mockRasterLayer = {
-        getData: vi.fn(() => new Float32Array([42.7])),
+        getData: vi.fn(() => new Float32Array([43])),
         getProperties: vi.fn(() => ({ rasterType: 'fwi' }))
       }
 
