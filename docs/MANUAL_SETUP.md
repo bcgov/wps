@@ -7,8 +7,8 @@ Most of this is automated by [`setup/mac.sh`](../setup/mac.sh) on macOS and
 
 #### Local machine, in docker
 
-Docker Compose needs no env file: see "Running the application locally with Compose" in the
-[README](../README.md). The VS Code dev container is currently unsupported.
+Docker Compose starts without an env file, but most data needs credentials: see "Running the
+application locally with Compose" in the [README](../README.md). The VS Code dev container is currently unsupported.
 
 #### Local machine, running MacOS
 
