@@ -1,4 +1,4 @@
-import { Box } from '@mui/material'
+import { Box, useMediaQuery, useTheme } from '@mui/material'
 import { type ReactNode, useState } from 'react'
 import SFMSInsightsSidePanel from '@/features/sfmsInsights/components/SFMSInsightsSidePanel'
 
@@ -12,7 +12,11 @@ interface SFMSInsightsLayoutProps {
 }
 
 const SFMSInsightsLayout = ({ title, subtitle, controls, children }: SFMSInsightsLayoutProps) => {
-  const [isSidePanelCollapsed, setIsSidePanelCollapsed] = useState<boolean>(false)
+  const theme = useTheme()
+  // noSsr gives the real match on the first render, which the initial state below depends on
+  const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'))
+  // only the initial state, so resizing or rotating the screen doesn't override the user's choice
+  const [isSidePanelCollapsed, setIsSidePanelCollapsed] = useState<boolean>(isSmallScreen)
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>

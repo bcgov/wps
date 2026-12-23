@@ -4,11 +4,6 @@ import { SFMS_INSIGHTS_NAME } from '@wps/utils/constants'
 import Footer from '@/features/landingPage/components/Footer'
 import MapTab from '@/features/sfmsInsights/components/MapTab'
 
-export enum Granularity {
-  DAILY = 'daily',
-  HOURLY = 'hourly'
-}
-
 export const SFMSInsightsPage = () => {
   return (
     <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>

@@ -2,12 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { RunType } from '@wps/api/runType'
 import { DateTime } from 'luxon'
 import type { ComponentProps } from 'react'
-import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 import DateTimeSourceSection from './DateTimeSourceSection'
-
-vi.mock('@/features/sfmsInsights/pages/SFMSInsightsPage', () => ({
-  Granularity: { DAILY: 'daily', HOURLY: 'hourly' }
-}))
 
 vi.mock('@wps/ui/DateOfInterestPicker', () => ({
   default: ({ date, updateDate }: { date: DateTime | null; updateDate: (date: DateTime) => void }) => (

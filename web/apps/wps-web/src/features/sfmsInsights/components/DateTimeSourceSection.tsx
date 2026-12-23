@@ -16,7 +16,7 @@ import {
   PICKER_ALIGNMENT_MARGIN,
   SECTION_HEADER_BACKGROUND
 } from '@/features/sfmsInsights/components/sidePanelControlStyles'
-import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 
 const HOUR_GRANULARITY_INFO = 'Hour granularity is available for Weather, FFMC, ISI and FWI layers on Actual dates.'
 

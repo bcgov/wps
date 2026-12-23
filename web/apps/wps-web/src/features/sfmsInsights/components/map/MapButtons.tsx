@@ -119,21 +119,24 @@ const MapButtons = ({ map, fullScreenSourceRef, initialExtent, initialExtentPadd
           <HomeOutlinedIcon sx={{ fontSize: '22px' }} />
         </LargeMapButton>
       </Tooltip>
-      <Tooltip title={fullScreenLabel} placement="top" slotProps={TOOLTIP_SLOT_PROPS}>
-        <LargeMapButton
-          aria-label={fullScreenLabel}
-          onClick={toggleFullScreen}
-          // Only offered on medium and smaller screens. Kept while full screen, as a full screen page can be wide enough
-          // to hide it, which would remove the way back out.
-          sx={isFullScreen ? undefined : { display: { lg: 'none' } }}
-        >
-          {isFullScreen ? (
-            <FullscreenExitIcon sx={{ fontSize: '22px' }} />
-          ) : (
-            <FullscreenIcon sx={{ fontSize: '22px' }} />
-          )}
-        </LargeMapButton>
-      </Tooltip>
+      {/* some devices, such as iPhones, can't display elements full screen */}
+      {document.fullscreenEnabled && (
+        <Tooltip title={fullScreenLabel} placement="top" slotProps={TOOLTIP_SLOT_PROPS}>
+          <LargeMapButton
+            aria-label={fullScreenLabel}
+            onClick={toggleFullScreen}
+            // Only offered on medium and smaller screens. Kept while full screen, as a full screen page can be wide enough
+            // to hide it, which would remove the way back out.
+            sx={isFullScreen ? undefined : { display: { lg: 'none' } }}
+          >
+            {isFullScreen ? (
+              <FullscreenExitIcon sx={{ fontSize: '22px' }} />
+            ) : (
+              <FullscreenIcon sx={{ fontSize: '22px' }} />
+            )}
+          </LargeMapButton>
+        </Tooltip>
+      )}
       <Tooltip title="Zoom in" placement="top" slotProps={TOOLTIP_SLOT_PROPS}>
         <MapButton aria-label="Zoom in" onClick={() => zoomBy(1)}>
           <AddIcon sx={{ fontSize: '18px' }} />

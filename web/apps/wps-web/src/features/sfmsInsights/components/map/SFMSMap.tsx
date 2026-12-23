@@ -26,7 +26,7 @@ import {
   type RasterTooltipData,
   RasterTooltipInteraction
 } from '@/features/sfmsInsights/components/map/rasterTooltipInteraction'
-import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 import 'ol/ol.css'
 import { selectToken } from 'app/rootReducer'
 import { fromLonLat } from 'ol/proj'
@@ -193,6 +193,7 @@ const SFMSMap = ({
             error={rasterError}
             onClose={handleErrorClose}
             rasterLabel={RASTER_CONFIG[rasterType].label}
+            granularity={granularity}
             runType={rasterType === 'fmc' ? undefined : runType}
           />
         </Box>

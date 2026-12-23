@@ -8,7 +8,7 @@ import { getFireCentreLinePMTilesLayer } from '@/features/map/fireCentreLayer'
 import * as layerDefinitions from '@/features/sfmsInsights/components/map/layerDefinitions'
 import type { RasterError } from '@/features/sfmsInsights/components/map/layerManager'
 import SFMSMap from '@/features/sfmsInsights/components/map/SFMSMap'
-import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 import { createLayerMock, createTestStore } from '@/test/testUtils'
 
 vi.mock('@wps/utils/vectorLayerUtils', async () => {
@@ -409,6 +409,24 @@ describe('SFMSMap', () => {
     })
 
     expect(screen.getByText(/not available for this date/i)).toBeInTheDocument()
+  })
+
+  it('should mention the time in the error notification when an hourly raster fails to load', () => {
+    renderWithStore(
+      <SFMSMap
+        snowDate={null}
+        rasterDate={DateTime.fromISO('2025-11-02')}
+        rasterType="ffmc"
+        granularity={Granularity.HOURLY}
+        hour={14}
+      />
+    )
+
+    act(() => {
+      getRasterOnLoadingChange()(false, { type: 'not_found', message: 'Not found' })
+    })
+
+    expect(screen.getByText('Actual FFMC data is not available for this date and time.')).toBeInTheDocument()
   })
 
   it('should dismiss error notification when close button is clicked', async () => {

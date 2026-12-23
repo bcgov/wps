@@ -309,6 +309,18 @@ describe('LayerManager', () => {
       )
     })
 
+    it('should clear the loading state when the layer is removed before it finishes loading', () => {
+      const onLoadingChange = vi.fn()
+      const manager = new LayerManager({ onLoadingChange, trackLoading: true })
+      manager.setMap({ addLayer: vi.fn(), removeLayer: vi.fn() } as any)
+
+      manager.updateLayer({ getSource: vi.fn(() => createMockSource()) } as any)
+      expect(onLoadingChange).toHaveBeenLastCalledWith(true, undefined)
+
+      manager.updateLayer(null)
+      expect(onLoadingChange).toHaveBeenLastCalledWith(false, undefined)
+    })
+
     it('should not throw when onLoadingChange is not provided', () => {
       const manager = new LayerManager({ trackLoading: true })
       const mockMap = { addLayer: vi.fn(), removeLayer: vi.fn() }
@@ -622,10 +634,10 @@ describe('LayerManager', () => {
       const mockLayer = { getSource: vi.fn(() => mockSource) }
 
       manager.updateLayer(mockLayer as any)
-      onLoadingChange.mockClear()
 
-      // Remove layer
+      // Remove layer, ignoring the call that clears its loading state
       manager.updateLayer(null)
+      onLoadingChange.mockClear()
 
       // Fast-forward time by 10 seconds
       vi.advanceTimersByTime(10000)

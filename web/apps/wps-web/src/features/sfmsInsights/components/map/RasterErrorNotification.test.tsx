@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RunType } from '@wps/api/runType'
 import { describe, expect, it, vi } from 'vitest'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 import type { RasterError } from './layerManager'
 import RasterErrorNotification, { getAlertSeverity } from './RasterErrorNotification'
 
@@ -32,11 +33,38 @@ describe('RasterErrorNotification', () => {
       type: 'not_found',
       message: 'Test message'
     }
-    render(<RasterErrorNotification error={error} onClose={vi.fn()} rasterLabel="FWI" runType={RunType.ACTUAL} />)
+    render(
+      <RasterErrorNotification
+        error={error}
+        onClose={vi.fn()}
+        rasterLabel="FWI"
+        granularity={Granularity.DAILY}
+        runType={RunType.ACTUAL}
+      />
+    )
 
     expect(
       screen.getByText('Actual FWI data is not available for this date. Forecast data may be available.')
     ).toBeInTheDocument()
+  })
+
+  it('should not suggest forecast data when hourly actual data is unavailable', () => {
+    const error: RasterError = {
+      type: 'not_found',
+      message: 'Test message'
+    }
+    render(
+      <RasterErrorNotification
+        error={error}
+        onClose={vi.fn()}
+        rasterLabel="FFMC"
+        granularity={Granularity.HOURLY}
+        runType={RunType.ACTUAL}
+      />
+    )
+
+    expect(screen.getByText('Actual FFMC data is not available for this date and time.')).toBeInTheDocument()
+    expect(screen.queryByText(/forecast/i)).not.toBeInTheDocument()
   })
 
   it('should identify unavailable forecast data', () => {

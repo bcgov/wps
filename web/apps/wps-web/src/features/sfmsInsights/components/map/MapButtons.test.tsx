@@ -72,6 +72,16 @@ describe('MapButtons', () => {
     expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()
   })
 
+  it.each([false, undefined])('should hide only the full screen button when fullscreenEnabled is %s', enabled => {
+    Object.defineProperty(document, 'fullscreenEnabled', { value: enabled, configurable: true })
+    renderButtons()
+
+    expect(screen.queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zoom to initial extent' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeInTheDocument()
+  })
+
   it('should remove the full screen control from the map on unmount', () => {
     const { map, unmount } = renderButtons()
     expect(getFullScreenControls(map)).toHaveLength(1)

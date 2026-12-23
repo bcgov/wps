@@ -12,7 +12,7 @@ import LayerAndOverlaySection from '@/features/sfmsInsights/components/LayerAndO
 import { HOURLY_RASTER_TYPES, type RasterType } from '@/features/sfmsInsights/components/map/rasterConfig'
 import SFMSMap from '@/features/sfmsInsights/components/map/SFMSMap'
 import SFMSInsightsLayout from '@/features/sfmsInsights/components/SFMSInsightsLayout'
-import { Granularity } from '@/features/sfmsInsights/pages/SFMSInsightsPage'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 import {
   fetchSFMSInsightsBounds,
   selectCombinedSFMSInsightsBounds,
