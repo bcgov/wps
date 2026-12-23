@@ -69,7 +69,7 @@ def filter_stations(rsql: str) -> list:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status: int, body: dict) -> None:
+    def _send(self, status: int, body: dict | list) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
