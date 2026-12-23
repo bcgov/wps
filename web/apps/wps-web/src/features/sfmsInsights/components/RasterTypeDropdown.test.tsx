@@ -162,7 +162,7 @@ describe('RasterTypeDropdown', () => {
       'TFC Total fuel consumption',
       'CFB Crown fraction burned',
       'HFI Head fire intensity',
-      'Fire area (30 min)',
+      'Fire area (30 min)'
     ]) {
       expect(screen.getByRole('option', { name })).not.toHaveAttribute('aria-disabled', 'true')
     }
