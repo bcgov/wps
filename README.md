@@ -13,9 +13,9 @@ Wildfire Predictive Services to support decision making in prevention, preparedn
 
 ### Dependencies
 
-> **Note:** The VS Code dev container is **currently unsupported**. Docker Compose
-> starts the whole stack (see below), but most data needs credentials; native setup is the
-> other supported way to run the project locally.
+> **Note:** The VS Code dev container is **currently unsupported**. Docker Compose starts the
+> API, web dev server and databases (see below), but most data needs credentials. You can also
+> run the project natively.
 
 Run the backend and front end natively — see the per-component setup docs:
 
