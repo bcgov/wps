@@ -11,11 +11,7 @@ import type {
 import type { FireCentre } from '@/types/fireCentre'
 
 export type CacheableDataType =
-  | FireShapeStatusDetail[]
-  | FireZoneStatus[]
-  | FireZoneTPIStats[]
-  | FireZoneHFIStatsDictionary
-  | FireCentreInfo[]
+  FireShapeStatusDetail[] | FireZoneStatus[] | FireZoneTPIStats[] | FireZoneHFIStatsDictionary | FireCentreInfo[]
 
 export type CacheableData<T extends CacheableDataType> = {
   [key: string]: {
