@@ -84,8 +84,8 @@ class Handler(BaseHTTPRequestHandler):
         rsql = query.get("query", [""])[0]
         try:
             self._route(path, query, rsql)
-        except ValueError as error:  # e.g. a non-numeric size or page
-            self._send(400, {"detail": str(error)})
+        except ValueError:  # e.g. a non-numeric size or page
+            self._send(400, {"detail": "size and page must be integers"})
 
     def _route(self, path: str, query: dict, rsql: str) -> None:
         if path.endswith("/oauth/token"):
@@ -101,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
         elif "/v1/hourlies/" in path:
             self._send(200, page([], "hourlies", query))
         else:
-            self._send(404, {"detail": f"fake WF1 does not serve {path}"})
+            self._send(404, {"detail": "fake WF1 does not serve this path"})
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             logger.info("forecast submission accepted and discarded (fake WF1)")
             self._send(201, {})
         else:
-            self._send(404, {"detail": f"fake WF1 does not serve POST {path}"})
+            self._send(404, {"detail": "fake WF1 does not serve this path"})
 
     def log_message(self, format, *args) -> None:
         logger.info("%s %s", self.address_string(), format % args)
