@@ -117,7 +117,7 @@ export const FFMC_COLOUR_BREAKS: ColourBreak[] = [
   { min: 85, max: 90, colour: RASTER_COLOURS.orange, label: '85-90' },
   { min: 90, max: 93, colour: RASTER_COLOURS.red, label: '90-93' },
   { min: 93, max: 96, colour: RASTER_COLOURS.burntRed, label: '93-96' },
-  { min: 96, max: null, colour: RASTER_COLOURS.darkRed, label: '96+' }
+  { min: 96, max: 101, colour: RASTER_COLOURS.darkRed, label: '96-101' }
 ]
 
 export const ISI_COLOUR_BREAKS: ColourBreak[] = [
@@ -201,13 +201,15 @@ export const ROS_COLOUR_BREAKS: ColourBreak[] = [
   { min: 50, max: null, colour: RASTER_COLOURS.red, label: '50+ m/min' }
 ]
 
+// FMC is 85 on the modeled minimum-moisture date and 120 at least 50 days from it.
 export const FMC_COLOUR_BREAKS: ColourBreak[] = [
-  { min: Number.NEGATIVE_INFINITY, max: 85, colour: RASTER_COLOURS.orange, label: '<85' },
+  { min: 85, max: 85, colour: RASTER_COLOURS.orange, label: '85' },
   { min: 85, max: 90, colour: RASTER_COLOURS.yellow, label: '85-90' },
   { min: 90, max: 95, colour: RASTER_COLOURS.lime, label: '90-95' },
   { min: 95, max: 100, colour: RASTER_COLOURS.darkGreen, label: '95-100' },
   { min: 100, max: 110, colour: RASTER_COLOURS.blueGrey, label: '100-110' },
-  { min: 110, max: null, colour: RASTER_COLOURS.blue, label: '110+' }
+  { min: 110, max: 120, colour: RASTER_COLOURS.blue, label: '110-120' },
+  { min: 120, max: 120, colour: RASTER_COLOURS.darkBlue, label: '120' }
 ]
 
 export const TEMPERATURE_COLOUR_BREAKS: ColourBreak[] = [
@@ -300,19 +302,29 @@ export const NON_FUEL_COLOUR_BREAKS = FUEL_COLOUR_BREAKS.filter(({ min }) =>
 
 export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
   fuel: { group: 'fuel', label: 'Fuel', colourBreaks: FUEL_COLOUR_BREAKS },
-  temperature: { group: 'weather', label: 'Temperature', colourBreaks: TEMPERATURE_COLOUR_BREAKS },
+  temperature: {
+    group: 'weather',
+    label: 'Temperature',
+    colourBreaks: TEMPERATURE_COLOUR_BREAKS,
+    tooltipDecimalPlaces: 1
+  },
   relative_humidity: { group: 'weather', label: 'Relative Humidity', colourBreaks: RH_COLOUR_BREAKS },
   wind_speed: { group: 'weather', label: 'Wind Speed', colourBreaks: WIND_SPEED_COLOUR_BREAKS },
   wind_direction: { group: 'weather', label: 'Wind Direction', colourBreaks: WIND_DIRECTION_COLOUR_BREAKS },
-  precipitation: { group: 'weather', label: 'Precipitation', colourBreaks: PRECIPITATION_COLOUR_BREAKS },
-  ffmc: { group: 'fwi', label: 'FFMC', colourBreaks: FFMC_COLOUR_BREAKS },
+  precipitation: {
+    group: 'weather',
+    label: 'Precipitation',
+    colourBreaks: PRECIPITATION_COLOUR_BREAKS,
+    tooltipDecimalPlaces: 2
+  },
+  ffmc: { group: 'fwi', label: 'FFMC', colourBreaks: FFMC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   dmc: { group: 'fwi', label: 'DMC', colourBreaks: DMC_COLOUR_BREAKS },
   dc: { group: 'fwi', label: 'DC', colourBreaks: DC_COLOUR_BREAKS },
-  isi: { group: 'fwi', label: 'ISI', colourBreaks: ISI_COLOUR_BREAKS },
+  isi: { group: 'fwi', label: 'ISI', colourBreaks: ISI_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   bui: { group: 'fwi', label: 'BUI', colourBreaks: BUI_COLOUR_BREAKS },
-  fwi: { group: 'fwi', label: 'FWI', colourBreaks: FWI_COLOUR_BREAKS },
+  fwi: { group: 'fwi', label: 'FWI', colourBreaks: FWI_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   danger_rating: { group: 'fwi', label: 'Danger Rating', colourBreaks: DANGER_RATING_COLOUR_BREAKS },
-  fmc: { group: 'fbp', label: 'FMC', colourBreaks: FMC_COLOUR_BREAKS },
+  fmc: { group: 'fbp', label: 'FMC', colourBreaks: FMC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   sfc: { group: 'fbp', label: 'SFC', colourBreaks: SFC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   ros: { group: 'fbp', label: 'ROS', colourBreaks: ROS_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
   cfb: { group: 'fbp', label: 'CFB', colourBreaks: CFB_COLOUR_BREAKS },

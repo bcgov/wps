@@ -1,4 +1,5 @@
 import * as ol from 'ol'
+import { asArray } from 'ol/color'
 import type Geometry from 'ol/geom/Geometry'
 import {
   CFB_COLOUR_BREAKS,
@@ -130,7 +131,30 @@ describe('getSFMSNGRasterColourExpression', () => {
       'rgb(128, 255, 0)',
       'rgb(0, 170, 0)',
       'rgb(102, 153, 204)',
-      'rgb(0, 0, 255)'
+      'rgb(0, 0, 255)',
+      'rgb(0, 0, 128)'
+    ])
+  })
+
+  it('should give only exact FMC endpoints their own colours and leave out-of-range values transparent', () => {
+    const expr = getSFMSNGRasterColourExpression('fmc')
+    const colours = FMC_COLOUR_BREAKS.map(({ colour }) => asArray(colour))
+
+    expect(expr.slice(-17, -13)).toEqual([['<', ['band', 1], 85], [0, 0, 0, 0], ['==', ['band', 1], 85], colours[0]])
+    expect(expr.slice(-5)).toEqual([
+      ['<', ['band', 1], 120],
+      colours.at(-2),
+      ['==', ['band', 1], 120],
+      colours.at(-1),
+      [0, 0, 0, 0]
+    ])
+  })
+
+  it('should include 101 in the highest FFMC class', () => {
+    expect(getSFMSNGRasterColourExpression('ffmc').slice(-3)).toEqual([
+      ['<=', ['band', 1], 101],
+      asArray('rgb(127, 0, 0)'),
+      [0, 0, 0, 0]
     ])
   })
 
