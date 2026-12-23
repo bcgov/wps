@@ -50,7 +50,7 @@ Refer to [web/README.md](web/README.md)
 | Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
 | Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |
 
-Without the WF1 variables, Compose points the API at `fake-wf1` (`docker/fake-wf1/server.py`). It serves the stations in the test fixtures, filtered by whatever status the request asks for (the API asks for active, test and project: 365 stations), empty station groups, dailies and hourlies, and accepts and discards MoreCast forecast submissions, so screens load but show no weather. Without the object store variables, those features fail and the API logs the errors.
+Without the WF1 variables, Compose points the API at `fake-wf1` (`docker/fake-wf1/server.py`). It serves the stations in the test fixtures, filtered by the statuses the request asks for; the API asks for active, test and project, which gives 365 stations. Station groups, dailies and hourlies come back empty, and MoreCast forecast submissions are accepted and discarded. So screens load, but show no weather. Without the object store variables, those features fail and the API logs the errors.
 
 The local database starts empty: features fed by the cronjobs show no data until those jobs have run.
 
