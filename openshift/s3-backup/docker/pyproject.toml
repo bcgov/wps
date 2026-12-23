@@ -9,6 +9,7 @@ dependencies = [
     # Pinned: aiobotocore >2.15 pulls in botocore >=1.36, whose default S3
     # integrity checksums are rejected by our Dell ECS object store (see #4941).
     "aiobotocore==2.15.2",
+    "certifi>=2026.11.20",
     "python-decouple>=3.5,<4",
 ]
 

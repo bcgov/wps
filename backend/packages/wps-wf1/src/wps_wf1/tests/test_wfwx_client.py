@@ -1,7 +1,7 @@
 """Unit tests for wfwx_client.py"""
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import urlencode
 
@@ -404,6 +404,39 @@ class TestWfwxClientFetchRawDailies:
 
         assert len(result) == 3
         assert result == [{"id": 1}, {"id": 2}, {"id": 3}]
+
+
+class TestWfwxClientFetchRawHourlies:
+    """Test cases for the fetch_raw_hourlies_for_all_stations method"""
+
+    @pytest.fixture
+    def wfwx_client(self, mock_session, mock_settings):
+        return WfwxClient(mock_session, mock_settings)
+
+    @pytest.mark.anyio
+    async def test_fetches_every_page_of_the_hours_readings(self, wfwx_client):
+        headers = {"Authorization": "Bearer token"}
+        hour = datetime(2026, 12, 1, 1, tzinfo=timezone.utc)
+        start = int(hour.timestamp() * 1000)
+        end = int(datetime(2026, 12, 1, 1, 59, tzinfo=timezone.utc).timestamp() * 1000)
+        wfwx_client.session.get.side_effect = [
+            MockAsyncContextManager(
+                {"page": {"totalPages": 2}, "_embedded": {"hourlies": [{"id": 1}]}}
+            ),
+            MockAsyncContextManager(
+                {"page": {"totalPages": 2}, "_embedded": {"hourlies": [{"id": 2}]}}
+            ),
+        ]
+
+        result = await wfwx_client.fetch_raw_hourlies_for_all_stations(headers, hour)
+
+        assert result == [{"id": 1}, {"id": 2}]
+        first_call = wfwx_client.session.get.call_args_list[0]
+        assert first_call.args[0].endswith("/v1/hourlies/rsql")
+        # the readings from the top of the hour up to its last minute
+        assert first_call.kwargs["params"]["query"] == (
+            f"weatherTimestamp >={start};weatherTimestamp <{end}"
+        )
 
 
 class TestWfwxClientFetchHourlies:

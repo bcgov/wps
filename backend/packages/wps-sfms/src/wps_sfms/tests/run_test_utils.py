@@ -42,16 +42,18 @@ def a_run(
     s3_client: MagicMock | None = None,
     fuel_type_raster: MagicMock | None = None,
     seed_actual_date: date | None = None,
+    hour: int = 20,
 ) -> SFMSRunContext:
     """A run context for one target date, tracing into a real manifest.
 
-    It seeds from the previous day's actuals unless given another ``seed_actual_date``.
+    It runs at 20:00 UTC unless given another ``hour``, and seeds from the previous day's actuals
+    unless given another ``seed_actual_date``.
     """
     addresser = addresser or MagicMock()
     # the manifest strips GDAL prefixes from the keys it records with the run's addresser
     addresser.s3_key.side_effect = SFMSNGRasterAddresser().s3_key
     return SFMSRunContext.start(
-        datetime_to_process_for(for_date),
+        datetime_to_process_for(for_date).replace(hour=hour),
         run_type,
         sfms_run_id,
         RUN_DATETIME,

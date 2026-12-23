@@ -23,7 +23,8 @@ API_INFO = dedent("""
     Description: SFMS raster downloads and point sampling.
 
     Versioned daily endpoints provide actuals and forecasts from the modernized SFMS
-    for FWI, FBP, and weather inputs. Existing daily FWI and hourly FFMC endpoints use legacy SFMS.
+    for FWI, FBP, and weather inputs. Versioned hourly endpoints provide actual weather,
+    FFMC, ISI, and FWI. Existing unversioned daily FWI and hourly FFMC endpoints use legacy SFMS.
 
     Request access to SFMS API through the [API Services Portal](https://api.gov.bc.ca).
     Once approved, send your API key in the `X-API-Key` header on data requests.
@@ -32,6 +33,22 @@ API_INFO = dedent("""
     Daily GET endpoints for the modernized SFMS use URL query parameters.
     Point sampling requires `lat` and `lon`. The optional `run_type` query parameter
     accepts `actual` or `forecast` and defaults to `actual`.
+
+    Hourly endpoints use `/api/sfms/v1/hourly/{fwi,weather}/{for_date}/{hour}`.
+    Supply `for_date` as an ISO 8601 date (`YYYY-MM-DD`) and `hour` as an integer from `0` to
+    `23`, both in UTC. Rasters are selected by whole hour, so minutes and seconds are not accepted.
+    Only `run_type=actual` is supported. For `/2026-10-13/20`, point responses return
+    `"datetime": "2026-10-13T20:00:00Z"`, where minutes and seconds are always zero.
+    Append one of these to the path:
+
+    - `/{parameter}` to download a raster
+    - `/{parameter}/value` to sample one value
+    - `/values` to sample a family
+
+    Rasters may be overwritten by later runs and do not form atomic snapshots.
+    Hourly weather may arrive before FWI, which requires daily BUI.
+    Daily FMC is shared across run types. Daily grass
+    curing uses the latest successful run's archived input and is unavailable if none was recorded.
 
     Example request:
 

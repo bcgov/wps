@@ -64,7 +64,7 @@ class TestableKeycloakPlugin extends KeycloakPlugin {
  * Unit tests for KeycloakPlugin
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 23)
+@Config(sdk = 24)
 public class KeycloakPluginTest {
 
     @Mock

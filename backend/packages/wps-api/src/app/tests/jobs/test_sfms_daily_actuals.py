@@ -10,6 +10,7 @@ import pytest
 from pytest_mock import MockerFixture
 from wps_shared.db.models.sfms_run import SFMSRunLogJobName, SFMSRunLogStatus
 from wps_shared.geospatial.wps_dataset import multi_wps_dataset_context
+from wps_shared.sfms.cadence import DAILY_CADENCE
 from wps_shared.sfms.raster_addresser import FWIParameter
 
 from app.jobs.sfms_daily_actuals import (
@@ -180,13 +181,13 @@ class TestRunSfmsDailyActuals:
     @pytest.mark.anyio
     async def test_logs_success_status(self, mock_dependencies: MockDailySFMSDeps):
         """Test that successful jobs are updated to success status."""
-        records = [MagicMock() for _ in range(15)]
+        records = [MagicMock() for _ in range(16)]
         mock_dependencies.db_session.get = AsyncMock(side_effect=records)
 
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
         await run_sfms_daily_actuals(target_date)
 
-        assert mock_dependencies.db_session.get.call_count == 15
+        assert mock_dependencies.db_session.get.call_count == 16
         for record in records:
             assert record.status == SFMSRunLogStatus.SUCCESS
             assert record.completed_at is not None
@@ -302,6 +303,8 @@ class TestRunSfmsDailyActuals:
         target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
 
         await run_sfms_daily_actuals(target_date)
+
+        assert mock_dependencies.save_sfms_run.await_args.kwargs["cadence"] == DAILY_CADENCE
 
         # the manifest is the only object the job writes once every processor is mocked
         mock_dependencies.s3_client.put_object.assert_awaited_once()
@@ -434,6 +437,7 @@ class TestFWIBranches:
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
+            SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
         ]
 
     @pytest.mark.anyio
@@ -460,7 +464,37 @@ class TestFWIBranches:
             SFMSRunLogJobName.FWI_CALCULATION,
             SFMSRunLogJobName.TEMPORAL_FUEL,
             SFMSRunLogJobName.PRIMARY_FBP_CALCULATION,
+            SFMSRunLogJobName.IGNITION_PROBABILITY_CALCULATION,
         ]
+
+
+class TestResetFwi:
+    """Tests for forcing the station reset, e.g. to start a backfill."""
+
+    @pytest.mark.anyio
+    async def test_reset_fwi_interpolates_the_codes_from_stations_on_any_date(
+        self, mock_dependencies: MockDailySFMSDeps, tracked_jobs
+    ):
+        # a Thursday in July: never a scheduled reset day
+        calculated = await run_sfms_daily_actuals(
+            datetime(2024, 7, 4, tzinfo=timezone.utc), reset_fwi=True
+        )
+
+        assert calculated is True
+        assert SFMSRunLogJobName.FFMC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.DMC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.DC_INTERPOLATION in tracked_jobs
+        assert SFMSRunLogJobName.FFMC_CALCULATION not in tracked_jobs
+
+    @pytest.mark.anyio
+    async def test_a_run_without_previous_day_seeds_reports_fwi_was_not_calculated(
+        self, mock_dependencies: MockDailySFMSDeps
+    ):
+        mock_dependencies.s3_client.all_objects_exist = AsyncMock(return_value=False)
+
+        calculated = await run_sfms_daily_actuals(datetime(2024, 7, 4, tzinfo=timezone.utc))
+
+        assert calculated is False
 
 
 class TestMain:
@@ -517,3 +551,22 @@ class TestMain:
         chatops_spy.assert_called_once_with(
             "Encountered error running SFMS daily actuals", exception
         )
+
+
+class TestIgnitionProbability:
+    """Tests for where ignition probability runs in the job."""
+
+    @pytest.mark.anyio
+    async def test_an_ignition_probability_failure_fails_the_run_after_primary_fbp(
+        self, mock_dependencies: MockDailySFMSDeps
+    ):
+        mock_dependencies.ignition_probability_processor.process.side_effect = RuntimeError(
+            "ignition probability failed"
+        )
+        target_date = datetime(2024, 7, 4, tzinfo=timezone.utc)
+
+        with pytest.raises(RuntimeError, match="ignition probability failed"):
+            await run_sfms_daily_actuals(target_date)
+
+        # ignition probability runs last, so primary FBP has already published
+        mock_dependencies.primary_fbp_processor.process.assert_awaited_once()

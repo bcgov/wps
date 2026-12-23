@@ -487,7 +487,6 @@ const ASAGoMap = ({
         map.getView().setZoom(savedState.zoom)
         map.getView().setCenter(savedState.center)
       } else {
-        // biome-ignore lint/suspicious/noFocusedTests: false positive — OpenLayers View.fit(), not a focused test
         map.getView().fit(bcExtent, { padding: [50, 50, 50, 50] })
       }
     })().catch(Sentry.captureException)

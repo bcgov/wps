@@ -1,10 +1,18 @@
+from contextlib import contextmanager
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
+from pytest_mock import MockerFixture
 from wps_shared.geospatial.wps_dataset import WPSDataset
 from wps_shared.tests.geospatial.dataset_common import create_test_dataset
 
 from wps_sfms.interpolation.common import SFMS_NO_DATA
-from wps_sfms.raster_output import create_masked_output_dataset
+from wps_sfms.raster_output import (
+    RasterOutput,
+    create_masked_output_dataset,
+    publish_masked_rasters,
+)
 
 EXTENT = (-121.0, -119.0, 48.0, 50.0)
 
@@ -69,3 +77,52 @@ def test_rejects_mask_grid_that_does_not_match_reference():
             SFMS_NO_DATA,
         ):
             pass
+
+
+@pytest.mark.anyio
+async def test_publish_masked_rasters_masks_each_output_and_sets_only_given_metadata(
+    mocker: MockerFixture,
+):
+    reference = make_dataset(np.ones((1, 2), dtype=np.float32))
+    mask = make_dataset(np.array([[1, 0]], dtype=np.float32))
+
+    @contextmanager
+    def mask_context():
+        yield mask
+
+    captured = []
+
+    async def capture_publish(*, dataset, output_key, **_kwargs):
+        band = dataset.as_gdal_ds().GetRasterBand(1)
+        captured.append(
+            (output_key, band.GetDescription(), band.GetUnitType(), band.ReadAsArray().tolist())
+        )
+        return SimpleNamespace(output_key=output_key, cog_key=f"{output_key}.cog")
+
+    mocker.patch("wps_sfms.raster_output.open_bc_mask_dataset", side_effect=mask_context)
+    mocker.patch("wps_sfms.raster_output.publish_dataset", side_effect=capture_publish)
+
+    await publish_masked_rasters(
+        SimpleNamespace(),
+        reference,
+        [
+            RasterOutput(
+                values=np.array([[1, 2]], dtype=np.float32),
+                output_key="a.tif",
+                label="A",
+                description="a_description",
+                unit="%",
+            ),
+            # without metadata, as FWI publishes
+            RasterOutput(
+                values=np.array([[3, 4]], dtype=np.float32), output_key="b.tif", label="B"
+            ),
+        ],
+    )
+
+    # the output band is float32, so nodata reads back at float32 precision
+    nodata = float(np.float32(SFMS_NO_DATA))
+    assert captured == [
+        ("a.tif", "a_description", "%", [[1, nodata]]),
+        ("b.tif", "", "", [[3, nodata]]),
+    ]

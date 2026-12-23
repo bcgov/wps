@@ -17,6 +17,7 @@ services:
         paths:
           - /api/sfms/daily-fwi
           - /api/sfms/v1/daily
+          - /api/sfms/v1/hourly
         strip_path: false
         plugins:
           # Require a valid API key issued through the APS portal.
