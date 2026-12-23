@@ -1,7 +1,6 @@
 # Local development stack: `docker compose up --build` (or `podman compose up --build`).
-# No env file is needed; every value is a non-secret local default.
-#
-# Optional: put real credentials (WF1, object store, ...) in a git-ignored root `.env`. Compose
+# Starts without an env file, using the non-secret local defaults below; most data (WF1, object
+# store, ...) needs real credentials in a git-ignored root `.env`. Compose
 # loads it when present (same file as native runs). Values that only make sense inside this
 # stack (service hostnames, ports, REDIS_PASSWORD, CLASSPATH) are fixed below and win over `.env`.
 
