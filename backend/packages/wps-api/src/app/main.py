@@ -191,6 +191,8 @@ async def get_hourlies(
         readings = await hourlies.get_hourly_readings(request.stations, request.time_of_interest)
 
         return WeatherStationHourlyReadingsResponse(hourlies=readings)
+    except WfwxNotConfiguredError:
+        raise
     except Exception as exception:
         logger.critical(exception, exc_info=True)
         raise
