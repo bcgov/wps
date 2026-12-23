@@ -1,9 +1,8 @@
 # Local development stack: `docker compose up --build` (or `podman compose up --build`).
-# Starts without an env file, using the non-secret local defaults below and a fake WF1 (stations
-# only); weather and object store data need real credentials in a git-ignored root `.env`.
-# Compose loads it when present (same file as native runs). Values that only make sense inside
-# this stack (service hostnames, ports, REDIS_PASSWORD, CLASSPATH) are fixed below and win over
-# `.env`.
+# Starts without an env file, using the non-secret local defaults below; most data (WF1, object
+# store, ...) needs real credentials in a git-ignored root `.env`. Compose loads it when present
+# (same file as native runs). Values that only make sense inside this stack (service hostnames,
+# ports, REDIS_PASSWORD, CLASSPATH) are fixed below and win over `.env`.
 
 # Reusable vars
 x-var:
@@ -16,12 +15,11 @@ x-var:
 x-api-vars: &api-vars
   ORIGINS: "${ORIGINS:-http://localhost http://localhost:3000 http://127.0.0.1 http://127.0.0.1:3000}"
   HOSTNAME: "${HOSTNAME:-localhost}"
-  # WF1 defaults to the fake-wf1 service (fixture stations, no weather). Set all four in .env to
-  # use the real WF1; a partial set mixes real and fake values.
-  WFWX_AUTH_URL: "${WFWX_AUTH_URL:-http://fake-wf1:8081/pub/oauth2/v1/oauth/token}"
-  WFWX_BASE_URL: "${WFWX_BASE_URL:-http://fake-wf1:8081/wfwx}"
-  WFWX_USER: "${WFWX_USER:-fake}"
-  WFWX_SECRET: "${WFWX_SECRET:-fake}"
+  # WF1 needs real credentials (from .env); without them, WF1 requests fail and the API logs errors.
+  WFWX_AUTH_URL: "${WFWX_AUTH_URL:-}"
+  WFWX_BASE_URL: "${WFWX_BASE_URL:-}"
+  WFWX_USER: "${WFWX_USER:-}"
+  WFWX_SECRET: "${WFWX_SECRET:-}"
   WFWX_MAX_PAGE_SIZE: "${WFWX_MAX_PAGE_SIZE:-1000}"
   # Dev SSO (dev.loginproxy.gov.bc.ca, realm "standard", client wps-3981). Both are public:
   # the realm publishes its key, and the client ID appears in every login URL.
@@ -114,28 +112,12 @@ services:
     environment: *api-vars # wins over env_file
     ports: ["8080:8080"]
     depends_on:
-      fake-wf1:
-        condition: service_started
       migrations:
         condition: service_completed_successfully
       redis:
         condition: service_started
       nats:
         condition: service_started
-
-  # Stand-in for WF1 when .env has no WF1 credentials (docker/fake-wf1/server.py, standard library
-  # only, so it runs in the API image). It runs even when .env points the API at the real WF1.
-  fake-wf1:
-    build: *api-build # same build as api (a cache hit), so compose never tries to pull wps-api
-    image: wps-api
-    container_name: fake-wf1
-    command: python /fake-wf1/server.py
-    volumes:
-      - ./docker/fake-wf1:/fake-wf1:ro,z
-      - ./backend/packages/wps-shared/src/wps_shared/tests/fixtures/wf1/wfwx/v1:/fixtures:ro,z
-    depends_on:
-      api-base: # build order: the base image must exist before this one builds
-        condition: service_completed_successfully
 
   # Vite dev server with hot reload. Prod serves the static build via Dockerfile.web (nginx).
   web:
