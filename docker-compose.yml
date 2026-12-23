@@ -16,7 +16,7 @@ x-var:
 x-api-vars: &api-vars
   ORIGINS: "${ORIGINS:-http://localhost http://localhost:3000 http://127.0.0.1 http://127.0.0.1:3000}"
   HOSTNAME: "${HOSTNAME:-localhost}"
-  # WF1 needs real credentials (from .env); empty means WF1 routes answer 503 "not configured".
+  # WF1 needs real credentials (from .env); empty makes WF1 calls fail fast ("WF1 is not configured").
   WFWX_AUTH_URL: "${WFWX_AUTH_URL:-}"
   WFWX_BASE_URL: "${WFWX_BASE_URL:-}"
   WFWX_USER: "${WFWX_USER:-}"

@@ -49,7 +49,7 @@ Refer to [web/README.md](web/README.md)
 | Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
 | Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |
 
-Without the WF1 variables, WF1-backed routes such as `/api/stations/` answer `503` with `WF1 is not configured: set ...`. Without the object store variables, those features fail and the API logs the errors.
+Without the WF1 variables, the station list routes (such as `/api/stations/`) answer `503` with `WF1 is not configured: set ...`; other WF1 features fail with errors in the API log. Without the object store variables, those features fail and the API logs the errors.
 
 The local database starts empty: features fed by the cronjobs show no data until those jobs have run.
 
