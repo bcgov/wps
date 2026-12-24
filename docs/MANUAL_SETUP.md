@@ -195,7 +195,7 @@ To shell into the running docker containers: `make docker-shell-api` / `make doc
 #### In Docker
 
 ```bash
-make docker-db         # docker compose up db
+make docker-db         # docker compose up database
 ```
 
 Runs a local Postgres/PostGIS container and creates the `wps` database.

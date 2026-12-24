@@ -65,7 +65,7 @@ The API image is the same one deployed to OpenShift (root `Dockerfile`). Changes
 - Sometimes VSCode doesn't pick up you've changed the docker container: `Dev Containers: Rebuild Container`
 - Install extensions into the container, as needed.
 - You can point the API database to: `host.docker.internal`
-- You can start up other services outside of vscode, e.g.: `docker compose up db` and `docker compose up redis`
+- You can start up other services outside of vscode, e.g.: `docker compose up database` and `docker compose up redis`
 
 ### Documentation
 
