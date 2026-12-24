@@ -13,9 +13,9 @@ Wildfire Predictive Services to support decision making in prevention, preparedn
 
 ### Dependencies
 
-> **Note:** Docker Compose and the VS Code dev container are **currently
-> unsupported**. Native setup is the recommended (and supported) way to run the
-> project locally.
+> **Note:** The VS Code dev container is **currently unsupported**. Docker Compose starts the
+> API, web dev server, Postgres, redis and NATS (see below), but most data needs credentials.
+> You can also run the project natively.
 
 Run the backend and front end natively — see the per-component setup docs:
 
@@ -25,8 +25,7 @@ Run the backend and front end natively — see the per-component setup docs:
 
 ### Installing
 
-Native setup is the recommended and supported path. The Docker Compose and dev
-container flows further down are **currently unsupported** and may be out of date.
+Compose is the quickest way to start the stack; native setup is better for day-to-day backend work.
 
 #### Running the api (native — recommended)
 
@@ -36,13 +35,29 @@ Refer to [backend/packages/wps-api/README.md](backend/packages/wps-api/README.md
 
 Refer to [web/README.md](web/README.md)
 
-#### Running the application locally in docker (currently unsupported)
+#### Running the application locally with Compose
 
-1. Create `web/.env` using `web/apps/wps-web/.env.example` as a sample.
-2. Create `backend/packages/wps-api/src/app/.env.docker` using the repo-root `.env.example` as a sample.
-3. Run `docker compose build` and then `docker compose up`
-4. Open [http://localhost:8080](http://localhost:8080) to view the front end served up from a static folder by the python api.
-5. Open [http://localhost:3000](http://localhost:3000) to view the front end served up in developer mode by node.
+1. On a clean Docker host, build the API base image first with `docker compose build api-base` (Docker BuildKit builds services in parallel, so `api-base` must exist before `migrations`/`api` build). Then run `docker compose up --build` (or `podman compose up --build`). It starts without an env file, using the non-secret local defaults in `docker-compose.yml`, but most data then fails to load (see the table below). The first start builds the API base image from source (it compiles tippecanoe), then the API image, and migrates a fresh database, so give it several minutes.
+2. Open [http://localhost:3000](http://localhost:3000) for the front end (Vite dev server) and [http://localhost:8080/api/docs](http://localhost:8080/api/docs) for the API.
+3. Log in with your IDIR. Compose points at the dev SSO (`dev.loginproxy.gov.bc.ca`, client `wps-3981`); your IDIR needs a role on that client.
+4. For data, put real credentials in a git-ignored `.env` in the repo root. Compose loads it when present, and the same file works for native runs. Service hostnames and ports inside the stack are fixed by `docker-compose.yml`.
+
+| Needs a `.env`? | What | Variables |
+| --- | --- | --- |
+| No | Stack, login, API docs | none |
+| Yes | Stations and weather data (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` |
+| Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
+| Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |
+
+Without the WF1 variables, stations and weather fail to load, and each WF1 request logs errors
+with tracebacks in the API.
+
+Without the object store variables, ASA, SFMS, snow and the Weather Toolkit charts fail, and the API
+logs the errors.
+
+The local database starts empty: features fed by the cronjobs show no data until those jobs have run.
+
+The API image is the same one deployed to OpenShift (root `Dockerfile`). Changes to API code need `docker compose up --build api`.
 
 #### Developing the application in a dev container, using vscode (currently unsupported)
 
@@ -50,7 +65,7 @@ Refer to [web/README.md](web/README.md)
 - Sometimes VSCode doesn't pick up you've changed the docker container: `Dev Containers: Rebuild Container`
 - Install extensions into the container, as needed.
 - You can point the API database to: `host.docker.internal`
-- You can start up other services outside of vscode, e.g.: `docker compose up db` and `docker compose up redis`
+- You can start up other services outside of vscode, e.g.: `docker compose up database` and `docker compose up redis`
 
 ### Documentation
 

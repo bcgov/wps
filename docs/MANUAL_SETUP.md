@@ -7,19 +7,9 @@ Most of this is automated by [`setup/mac.sh`](../setup/mac.sh) on macOS and
 
 #### Local machine, in docker
 
-> **Note:** Docker Compose and the VS Code dev container are **currently
-> unsupported** and may be out of date — native setup (below) is the recommended
-> and supported path. The docker steps are kept here for reference.
-
-For local development with docker compose, copy the repo-root `.env.example` to the
-two files compose reads (see `docker-compose.yml`'s `env_file` entries):
-
-- API: `backend/packages/wps-api/src/app/.env.docker`
-- Web: `web/.env` (sample at `web/apps/wps-web/.env.example`)
-
-```bash
-docker compose build
-```
+Docker Compose starts without an env file, but most data needs credentials: see "Running the
+application locally with Compose" in the [README](../README.md). The VS Code dev container is
+currently unsupported.
 
 #### Local machine, running MacOS
 
@@ -205,7 +195,7 @@ To shell into the running docker containers: `make docker-shell-api` / `make doc
 #### In Docker
 
 ```bash
-make docker-db         # docker compose up db
+make docker-db         # docker compose up database
 ```
 
 Runs a local Postgres/PostGIS container and creates the `wps` database.

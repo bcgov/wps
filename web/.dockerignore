@@ -8,3 +8,5 @@
 **/coverage-playwright
 **/.nyc_output
 **/.nyc_temp_playwright
+**/.env
+**/.env.*
