@@ -1,3 +1,5 @@
+import { RunType } from '@wps/api/runType'
+
 export type RasterType =
   | 'fuel'
   | 'fwi'
@@ -38,9 +40,22 @@ export interface FuelTypeColourMapping {
 
 export type RasterGroup = 'weather' | 'fuel' | 'fwi' | 'fbp'
 
+// Data layer menu headings, in menu order
+export const RASTER_GROUP_LABELS: Record<RasterGroup, string> = {
+  fbp: 'FBP',
+  fuel: 'Fuel',
+  fwi: 'FWI',
+  weather: 'Weather'
+}
+
 export interface RasterConfig {
   group: RasterGroup
+  /** Used by the map's legend and tooltips. */
   label: string
+  /** Shown in bold before the name in the data layer menu. */
+  abbreviation?: string
+  /** Full name shown in the data layer menu. */
+  name: string
   colourBreaks: ColourBreak[]
   tooltipDecimalPlaces?: number
 }
@@ -298,37 +313,143 @@ export const NON_FUEL_COLOUR_BREAKS = FUEL_COLOUR_BREAKS.filter(({ min }) =>
   NON_FUEL_TYPES.some(({ value }) => value === min)
 )
 
+// Entries are listed in data layer menu order within each group. For example, in the data layer drop down,
+// the weather group items follow the order presented here (ie. temp, rh, wind speed, etc.)
 export const RASTER_CONFIG: Record<RasterType, RasterConfig> = {
-  fuel: { group: 'fuel', label: 'Fuel', colourBreaks: FUEL_COLOUR_BREAKS },
-  temperature: { group: 'weather', label: 'Temperature', colourBreaks: TEMPERATURE_COLOUR_BREAKS },
-  relative_humidity: { group: 'weather', label: 'Relative Humidity', colourBreaks: RH_COLOUR_BREAKS },
-  wind_speed: { group: 'weather', label: 'Wind Speed', colourBreaks: WIND_SPEED_COLOUR_BREAKS },
-  wind_direction: { group: 'weather', label: 'Wind Direction', colourBreaks: WIND_DIRECTION_COLOUR_BREAKS },
-  precipitation: { group: 'weather', label: 'Precipitation', colourBreaks: PRECIPITATION_COLOUR_BREAKS },
-  ffmc: { group: 'fwi', label: 'FFMC', colourBreaks: FFMC_COLOUR_BREAKS },
-  dmc: { group: 'fwi', label: 'DMC', colourBreaks: DMC_COLOUR_BREAKS },
-  dc: { group: 'fwi', label: 'DC', colourBreaks: DC_COLOUR_BREAKS },
-  isi: { group: 'fwi', label: 'ISI', colourBreaks: ISI_COLOUR_BREAKS },
-  bui: { group: 'fwi', label: 'BUI', colourBreaks: BUI_COLOUR_BREAKS },
-  fwi: { group: 'fwi', label: 'FWI', colourBreaks: FWI_COLOUR_BREAKS },
-  danger_rating: { group: 'fwi', label: 'Danger Rating', colourBreaks: DANGER_RATING_COLOUR_BREAKS },
-  fmc: { group: 'fbp', label: 'FMC', colourBreaks: FMC_COLOUR_BREAKS },
-  sfc: { group: 'fbp', label: 'SFC', colourBreaks: SFC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
-  ros: { group: 'fbp', label: 'ROS', colourBreaks: ROS_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
-  cfb: { group: 'fbp', label: 'CFB', colourBreaks: CFB_COLOUR_BREAKS },
-  tfc: { group: 'fbp', label: 'TFC', colourBreaks: TFC_COLOUR_BREAKS, tooltipDecimalPlaces: 1 },
-  hfi: { group: 'fbp', label: 'HFI', colourBreaks: HFI_COLOUR_BREAKS },
-  ignition_probability: {
+  fuel: { group: 'fuel', label: 'Fuel', name: 'Fuel types', colourBreaks: FUEL_COLOUR_BREAKS },
+  temperature: {
+    group: 'weather',
+    label: 'Temperature',
+    abbreviation: 'Temp',
+    name: 'Temperature',
+    colourBreaks: TEMPERATURE_COLOUR_BREAKS
+  },
+  relative_humidity: {
+    group: 'weather',
+    label: 'Relative Humidity',
+    abbreviation: 'RH',
+    name: 'Relative humidity',
+    colourBreaks: RH_COLOUR_BREAKS
+  },
+  wind_speed: {
+    group: 'weather',
+    label: 'Wind Speed',
+    abbreviation: 'WS',
+    name: 'Wind speed',
+    colourBreaks: WIND_SPEED_COLOUR_BREAKS
+  },
+  wind_direction: {
+    group: 'weather',
+    label: 'Wind Direction',
+    abbreviation: 'WD',
+    name: 'Wind direction',
+    colourBreaks: WIND_DIRECTION_COLOUR_BREAKS
+  },
+  precipitation: {
+    group: 'weather',
+    label: 'Precipitation',
+    abbreviation: 'Precip',
+    name: 'Precipitation',
+    colourBreaks: PRECIPITATION_COLOUR_BREAKS
+  },
+  ffmc: {
+    group: 'fwi',
+    label: 'FFMC',
+    abbreviation: 'FFMC',
+    name: 'Fine Fuel Moisture Code',
+    colourBreaks: FFMC_COLOUR_BREAKS
+  },
+  dmc: { group: 'fwi', label: 'DMC', abbreviation: 'DMC', name: 'Duff Moisture Code', colourBreaks: DMC_COLOUR_BREAKS },
+  dc: { group: 'fwi', label: 'DC', abbreviation: 'DC', name: 'Drought Code', colourBreaks: DC_COLOUR_BREAKS },
+  isi: {
+    group: 'fwi',
+    label: 'ISI',
+    abbreviation: 'ISI',
+    name: 'Initial Spread Index',
+    colourBreaks: ISI_COLOUR_BREAKS
+  },
+  bui: { group: 'fwi', label: 'BUI', abbreviation: 'BUI', name: 'Build-Up Index', colourBreaks: BUI_COLOUR_BREAKS },
+  fwi: { group: 'fwi', label: 'FWI', abbreviation: 'FWI', name: 'Fire Weather Index', colourBreaks: FWI_COLOUR_BREAKS },
+  danger_rating: {
+    group: 'fwi',
+    label: 'Danger Rating',
+    name: 'Danger rating',
+    colourBreaks: DANGER_RATING_COLOUR_BREAKS
+  },
+  sfc: {
     group: 'fbp',
-    label: 'Wildfire Ignition Probability',
-    colourBreaks: IGNITION_PROBABILITY_COLOUR_BREAKS
+    label: 'SFC',
+    abbreviation: 'SFC',
+    name: 'Surface fuel consumption',
+    colourBreaks: SFC_COLOUR_BREAKS,
+    tooltipDecimalPlaces: 1
+  },
+  ros: {
+    group: 'fbp',
+    label: 'ROS',
+    abbreviation: 'ROS',
+    name: 'Rate of spread',
+    colourBreaks: ROS_COLOUR_BREAKS,
+    tooltipDecimalPlaces: 1
+  },
+  hfi: {
+    group: 'fbp',
+    label: 'HFI',
+    abbreviation: 'HFI',
+    name: 'Head fire intensity',
+    colourBreaks: HFI_COLOUR_BREAKS
+  },
+  tfc: {
+    group: 'fbp',
+    label: 'TFC',
+    abbreviation: 'TFC',
+    name: 'Total fuel consumption',
+    colourBreaks: TFC_COLOUR_BREAKS,
+    tooltipDecimalPlaces: 1
+  },
+  cfb: {
+    group: 'fbp',
+    label: 'CFB',
+    abbreviation: 'CFB',
+    name: 'Crown fraction burned',
+    colourBreaks: CFB_COLOUR_BREAKS
   },
   fire_area_30min: {
     group: 'fbp',
     label: 'Fire Size, 30 minutes',
+    name: 'Fire area (30 min)',
     colourBreaks: FIRE_AREA_30MIN_COLOUR_BREAKS,
     tooltipDecimalPlaces: 1
+  },
+  fmc: {
+    group: 'fbp',
+    label: 'FMC',
+    abbreviation: 'FMC',
+    name: 'Foliar moisture content',
+    colourBreaks: FMC_COLOUR_BREAKS
+  },
+  ignition_probability: {
+    group: 'fbp',
+    label: 'Wildfire Ignition Probability',
+    name: 'Wildfire ignition probability',
+    colourBreaks: IGNITION_PROBABILITY_COLOUR_BREAKS
   }
+}
+
+// Layers available at hourly granularity. Only actuals are processed hourly; fuel doesn't depend on the hour.
+export const HOURLY_RASTER_TYPES: Record<RunType, RasterType[]> = {
+  [RunType.ACTUAL]: [
+    'fuel',
+    'ffmc',
+    'isi',
+    'fwi',
+    'temperature',
+    'relative_humidity',
+    'wind_speed',
+    'wind_direction',
+    'precipitation'
+  ],
+  [RunType.FORECAST]: ['fuel']
 }
 
 // Layers in the FBP group are paired with fuel data as a second source band.

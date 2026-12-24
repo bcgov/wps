@@ -4,6 +4,7 @@ import { RunType } from '@wps/api/runType'
 import { getStations, StationSource } from '@wps/api/stationAPI'
 import type { FireCentre } from '@wps/types/fireCentre'
 import AboutDataPopover from '@wps/ui/AboutDataPopover'
+import DateOfInterestPicker from '@wps/ui/DateOfInterestPicker'
 import { ErrorBoundary } from '@wps/ui/ErrorBoundary'
 import FireCentreDropdown from '@wps/ui/FireCentreDropdown'
 import { GeneralHeader } from '@wps/ui/GeneralHeader'
@@ -28,7 +29,6 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { fetchFireCentres } from '@/commonSlices/fireCentresSlice'
 import { ASAAboutDataContent } from '@/features/fba/components/ASAAboutDataContent'
-import ASADatePicker from '@/features/fba/components/ASADatePicker'
 import Footer from '@/features/landingPage/components/Footer'
 
 export const FireCentreFormControl = styled(FormControl)({
@@ -172,7 +172,7 @@ const FireBehaviourAdvisoryPage: React.FunctionComponent = () => {
         >
           <Grid>
             <StyledFormControl>
-              <ASADatePicker
+              <DateOfInterestPicker
                 date={dateOfInterest}
                 updateDate={updateDate}
                 historicalMinDate={historicalMinDate}

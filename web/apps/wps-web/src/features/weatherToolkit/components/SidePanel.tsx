@@ -1,8 +1,8 @@
 import { CalendarMonthOutlined, LayersOutlined, ShowChart } from '@mui/icons-material'
 import { FormControl, InputLabel, MenuItem, Select, Typography, useTheme } from '@mui/material'
 import { Box } from '@mui/system'
+import DateOfInterestPicker from '@wps/ui/DateOfInterestPicker'
 import { DateTime } from 'luxon'
-import ASADatePicker from '@/features/fba/components/ASADatePicker'
 import { CONTROL_BACKGROUND_COLOUR, ModelRunHour, ModelType } from '@/features/weatherToolkit/weatherToolkitTypes'
 
 interface SidePanelProps {
@@ -46,7 +46,7 @@ const SidePanel = ({
           Time
         </Typography>
       </Box>
-      <ASADatePicker
+      <DateOfInterestPicker
         date={modelRunDate}
         updateDate={setModelRunDate}
         currentYearMinDate={WX_WEATHER_TOOLKIT_STARTUP_DATE}

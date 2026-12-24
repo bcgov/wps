@@ -51,8 +51,12 @@ export class LayerManager {
     // Remove existing layer
     this.removeCurrentLayer()
 
-    // If layer is null, just remove the existing layer and return
+    // If layer is null, there is nothing to load. The removed layer may never report that it finished, so clear its
+    // loading state here.
     if (!layer) {
+      if (this.trackLoading) {
+        this.setLoadingState(false)
+      }
       return
     }
 

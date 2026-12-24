@@ -40,7 +40,7 @@ export const getDateTimeNowPDT = (): DateTime => {
 }
 
 // BC moved to permanent Pacific Time (UTC-7) on Nov 1, 2026; it's labelled PCT from then on instead of PDT.
-const PCT_START_DATE = '2026-11-01'
+export const PCT_START_DATE = '2026-11-01'
 
 /**
  * Label for UTC-7 BC time on the given ISO date. We don't rely on the device for this as it may be outside BC, in a
@@ -74,4 +74,13 @@ export const formatDatetimeWithTimezone = (dt: DateTime): string => {
     dt.offset === PDT_UTC_OFFSET * 60 &&
     (dt.toISODate() ?? '') >= PCT_START_DATE
   return `${formatted} ${isPCT ? 'PCT' : dt.offsetNameShort}`
+}
+
+/**
+ * Given a Luxon DateTime and an hour offset, returns the equivalent DateTime in UTC taking into account
+ * BC's change to PCT. Note that the time component of the date parameter is ignored.
+ */
+export const getEquivalentUTCTime = (date: DateTime, hour: number): DateTime => {
+  const zone = (date.toISODate() ?? '') >= PCT_START_DATE ? `UTC${PDT_UTC_OFFSET}` : PACIFIC_IANA_TIMEZONE
+  return DateTime.fromObject({ year: date.year, month: date.month, day: date.day, hour }, { zone }).toUTC()
 }

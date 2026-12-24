@@ -5,6 +5,7 @@ import {
   formatISODateInPST,
   formatMonthAndDay,
   getBCTimezoneLabel,
+  getEquivalentUTCTime,
   isBeforeNoonForecast,
   toBCPacificTime
 } from './date'
@@ -95,4 +96,13 @@ describe('Date util functions', () => {
       expect(formatDatetimeWithTimezone(pst)).toMatch(/January 15, 2026.*12:00.*PST$/)
     })
   })
+    describe('getHourlyRasterTimeUTC', () => {
+      it.each([
+        ['2025-07-03', 13, '2025-07-03T20:00:00.000Z'], // PDT, UTC-7
+        ['2026-01-15', 13, '2026-01-15T21:00:00.000Z'], // PST, UTC-8
+        ['2026-12-22', 13, '2026-12-22T20:00:00.000Z'] // PCT, permanent UTC-7
+      ])('should convert %s at hour %d BC time to UTC', (isoDate, hour, expected) => {
+        expect(getEquivalentUTCTime(DateTime.fromISO(isoDate), hour).toISO()).toBe(expected)
+      })
+    })
 })

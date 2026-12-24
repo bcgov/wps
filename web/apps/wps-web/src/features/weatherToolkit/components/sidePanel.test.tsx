@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ModelRunHour, ModelType } from '@/features/weatherToolkit/weatherToolkitTypes'
 import SidePanel from './SidePanel'
 
-vi.mock('@/features/fba/components/ASADatePicker', () => ({
+vi.mock('@wps/ui/DateOfInterestPicker', () => ({
   default: ({ date, label }: { date: DateTime | null; label?: string }) => (
     <input aria-label={label ?? 'Date of Interest'} defaultValue={date?.toISODate() ?? ''} readOnly />
   )

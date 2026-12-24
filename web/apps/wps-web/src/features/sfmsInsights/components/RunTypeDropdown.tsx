@@ -1,7 +1,12 @@
-import { FormControl, InputLabel, MenuItem, Select, type SelectChangeEvent } from '@mui/material'
+import { Box, MenuItem, Select, type SelectChangeEvent, Typography } from '@mui/material'
 import { RunType } from '@wps/api/runType'
+import {
+  CONTROL_FONT_SIZE,
+  CONTROL_LABEL_SX,
+  CONTROL_SELECT_SX
+} from '@/features/sfmsInsights/components/sidePanelControlStyles'
 
-const RUN_TYPE_LABELS: Record<RunType, string> = {
+export const RUN_TYPE_LABELS: Record<RunType, string> = {
   [RunType.ACTUAL]: 'Actual',
   [RunType.FORECAST]: 'Forecast'
 }
@@ -17,22 +22,25 @@ const RunTypeDropdown = ({ selectedRunType, setSelectedRunType }: RunTypeDropdow
   }
 
   return (
-    <FormControl sx={{ minWidth: 140 }}>
-      <InputLabel id="sfms-run-type-label">Source</InputLabel>
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Typography id="sfms-run-type-label" sx={CONTROL_LABEL_SX}>
+        Source
+      </Typography>
       <Select
         labelId="sfms-run-type-label"
         id="sfms-run-type-select"
         value={selectedRunType}
-        label="Source"
         onChange={handleChange}
+        size="small"
+        sx={CONTROL_SELECT_SX}
       >
         {Object.values(RunType).map(runType => (
-          <MenuItem key={runType} value={runType}>
+          <MenuItem key={runType} value={runType} sx={{ fontSize: CONTROL_FONT_SIZE }}>
             {RUN_TYPE_LABELS[runType]}
           </MenuItem>
         ))}
       </Select>
-    </FormControl>
+    </Box>
   )
 }
 

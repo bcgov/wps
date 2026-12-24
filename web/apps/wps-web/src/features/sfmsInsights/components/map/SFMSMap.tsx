@@ -9,6 +9,8 @@ import {
   getRasterLayer,
   getSnowPMTilesLayer
 } from 'features/sfmsInsights/components/map/layerDefinitions'
+import MapButtons from 'features/sfmsInsights/components/map/MapButtons'
+import MapSelectionPill from 'features/sfmsInsights/components/map/MapSelectionPill'
 import RasterLegend from 'features/sfmsInsights/components/map/RasterLegend'
 import RasterTooltip from 'features/sfmsInsights/components/map/RasterTooltip'
 import { RASTER_CONFIG, type RasterType } from 'features/sfmsInsights/components/map/rasterConfig'
@@ -24,6 +26,7 @@ import {
   type RasterTooltipData,
   RasterTooltipInteraction
 } from '@/features/sfmsInsights/components/map/rasterTooltipInteraction'
+import { Granularity } from '@/features/sfmsInsights/granularity'
 import 'ol/ol.css'
 import { selectToken } from 'app/rootReducer'
 import { fromLonLat } from 'ol/proj'
@@ -32,6 +35,7 @@ import { useSelector } from 'react-redux'
 
 const MapContext = React.createContext<OlMap | null>(null)
 const bcExtent = boundingExtent(BC_EXTENT.map(coord => fromLonLat(coord)))
+const BC_EXTENT_PADDING = [50, 50, 50, 50]
 
 interface SFMSMapProps {
   snowDate: DateTime | null
@@ -39,6 +43,8 @@ interface SFMSMapProps {
   rasterType?: RasterType
   runType?: RunType
   showSnow?: boolean
+  granularity?: Granularity
+  hour?: number | null
 }
 
 const SFMSMap = ({
@@ -46,7 +52,9 @@ const SFMSMap = ({
   rasterDate,
   rasterType = 'fwi',
   runType = RunType.ACTUAL,
-  showSnow = true
+  showSnow = true,
+  granularity = Granularity.DAILY,
+  hour = null
 }: SFMSMapProps) => {
   const token = useSelector(selectToken)
   const [map, setMap] = useState<OlMap | null>(null)
@@ -60,6 +68,7 @@ const SFMSMap = ({
   // Initialized to a detached div so the type is non-nullable — React replaces it with the
   // rendered element during commit, which always happens before effects fire.
   const mapRef = useRef<HTMLDivElement>(document.createElement('div'))
+  const containerRef = useRef<HTMLDivElement>(null)
   const handleLoadingChange = useCallback((isLoading: boolean, error?: RasterError) => {
     setIsLoading(isLoading)
     if (error) {
@@ -82,13 +91,13 @@ const SFMSMap = ({
     const mapObject = new OlMap({
       target: mapRef.current,
       layers: [fireCentreLineLayer],
-      controls: defaultControls(),
+      controls: defaultControls({ zoom: false }),
       view: new View({
         zoom: 5,
         center: fromLonLat(CENTER_OF_BC)
       })
     })
-    mapObject.getView().fit(bcExtent, { padding: [50, 50, 50, 50] })
+    mapObject.getView().fit(bcExtent, { padding: BC_EXTENT_PADDING })
     setMap(mapObject)
 
     // Add raster tooltip interaction
@@ -120,18 +129,21 @@ const SFMSMap = ({
     // Clear any existing errors when changing date/type
     setRasterError(null)
 
-    // Only load raster layer if we have a date (for fire weather) or if type is fuel (date-independent)
-    if (rasterDate || rasterType === 'fuel') {
-      rasterLayerManagerRef.current.updateLayer(getRasterLayer(rasterDate, rasterType, token, runType))
+    // Only load raster layer if we have a date (and an hour for hourly granularity) or if type is fuel (date-independent).
+    // FMC has no hourly raster.
+    const isHourly = granularity === Granularity.HOURLY
+    const hasNoHourlyRaster = isHourly && (hour === null || rasterType === 'fmc')
+    if (rasterType === 'fuel' || (rasterDate && !hasNoHourlyRaster)) {
+      rasterLayerManagerRef.current.updateLayer(getRasterLayer(rasterDate, rasterType, token, runType, hour))
     } else {
       rasterLayerManagerRef.current.updateLayer(null)
     }
-  }, [rasterDate, rasterType, runType, token])
+  }, [rasterDate, rasterType, runType, granularity, hour, token])
 
   return (
     <ErrorBoundary>
       <MapContext.Provider value={map}>
-        <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
+        <Box ref={containerRef} sx={{ position: 'relative', width: '100%', height: '100%', bgcolor: 'white' }}>
           <Box
             ref={mapRef}
             data-testid={'sfms-map'}
@@ -147,7 +159,14 @@ const SFMSMap = ({
             snowCovered={rasterTooltipData.snowCovered}
             decimalPlaces={RASTER_CONFIG[rasterType].tooltipDecimalPlaces}
           />
+          <MapSelectionPill rasterType={rasterType} rasterDate={rasterDate} hour={hour} runType={runType} />
           <RasterLegend rasterType={rasterType} />
+          <MapButtons
+            map={map}
+            fullScreenSourceRef={containerRef}
+            initialExtent={bcExtent}
+            initialExtentPadding={BC_EXTENT_PADDING}
+          />
           {isLoading && (
             <Box
               sx={{
@@ -174,6 +193,7 @@ const SFMSMap = ({
             error={rasterError}
             onClose={handleErrorClose}
             rasterLabel={RASTER_CONFIG[rasterType].label}
+            granularity={granularity}
             runType={rasterType === 'fmc' ? undefined : runType}
           />
         </Box>

@@ -14,6 +14,16 @@ import { isNil, isNull } from 'lodash'
 import type { DateTime } from 'luxon'
 import React from 'react'
 
+// at 18px the arrow glyph is 8.25 x 10.5 and the calendar glyph is 13.5 x 15
+const SMALL_ICON_SIZE = '18px'
+const SMALL_FONT_SIZE = '14px'
+
+const ARROW_BUTTON_SX = { paddingLeft: 0 }
+// negative margins offset the input's 14px side padding so the outer icons sit near the border
+const SMALL_BACK_BUTTON_SX = { padding: '4px', marginLeft: '-9px' }
+const SMALL_FORWARD_BUTTON_SX = { padding: '4px', marginRight: '6px' }
+const SMALL_CALENDAR_BUTTON_SX = { padding: '4px', marginRight: '-9px' }
+
 type FieldSlotProps = { input?: NonNullable<TextFieldProps['slotProps']>['input'] }
 
 interface CustomDateTextFieldProps extends DatePickerFieldProps {
@@ -21,14 +31,41 @@ interface CustomDateTextFieldProps extends DatePickerFieldProps {
   updateDate: React.Dispatch<React.SetStateAction<DateTime>>
   minimumDate: DateTime
   maximumDate: DateTime
+  /** Theme palette path or CSS color for the border, calendar icon and arrow buttons. */
+  accentColor?: string
+  size?: TextFieldProps['size']
+  sx?: TextFieldProps['sx']
   slotProps?: FieldSlotProps
 }
 
 function CustomDateTextField(props: Readonly<CustomDateTextFieldProps>) {
   const { forwardedProps } = useSplitFieldProps(props, 'date')
-  const { date, updateDate, minimumDate, maximumDate, slotProps: externalSlotProps, ...other } = forwardedProps
+  const {
+    date,
+    updateDate,
+    minimumDate,
+    maximumDate,
+    accentColor,
+    size,
+    sx,
+    slotProps: externalSlotProps,
+    ...other
+  } = forwardedProps
   const pickerContext = usePickerContext<DateTime | null>()
   const disabled = pickerContext.disabled
+  const isSmall = size === 'small'
+  const iconSx = isSmall ? { fontSize: SMALL_ICON_SIZE } : undefined
+
+  // disabled and focused states keep their default colors
+  const accentSx = accentColor
+    ? {
+        '& .MuiOutlinedInput-notchedOutline': { borderColor: accentColor },
+        '& .MuiOutlinedInput-root:hover:not(.Mui-disabled):not(.Mui-focused) .MuiOutlinedInput-notchedOutline': {
+          borderColor: accentColor
+        },
+        '& .MuiIconButton-root:not(.Mui-disabled)': { color: accentColor }
+      }
+    : {}
 
   const handleTogglePicker = () => {
     pickerContext.setOpen(prev => !prev)
@@ -47,16 +84,16 @@ function CustomDateTextField(props: Readonly<CustomDateTextFieldProps>) {
         <IconButton
           disabled={disabled || isNil(date) || minimumDate >= date.minus({ days: 1 })}
           onClick={() => handleArrowButton(-1)}
-          sx={{ paddingLeft: 0, transform: 'rotate(180deg)' }}
+          sx={{ ...(isSmall ? SMALL_BACK_BUTTON_SX : ARROW_BUTTON_SX), transform: 'rotate(180deg)' }}
         >
-          <PlayArrow />
+          <PlayArrow sx={iconSx} />
         </IconButton>
         <IconButton
           disabled={disabled || isNil(date) || date >= maximumDate}
           onClick={() => handleArrowButton(1)}
-          sx={{ paddingLeft: 0 }}
+          sx={isSmall ? SMALL_FORWARD_BUTTON_SX : ARROW_BUTTON_SX}
         >
-          <PlayArrow />
+          <PlayArrow sx={iconSx} />
         </IconButton>
       </>
     )
@@ -64,8 +101,13 @@ function CustomDateTextField(props: Readonly<CustomDateTextFieldProps>) {
 
   const renderEndAdornments = () => {
     return (
-      <IconButton aria-label="calendar" onClick={handleTogglePicker} disabled={disabled}>
-        <CalendarIcon color="action" />
+      <IconButton
+        aria-label="calendar"
+        onClick={handleTogglePicker}
+        disabled={disabled}
+        sx={isSmall ? SMALL_CALENDAR_BUTTON_SX : undefined}
+      >
+        <CalendarIcon sx={iconSx} />
       </IconButton>
     )
   }
@@ -73,6 +115,8 @@ function CustomDateTextField(props: Readonly<CustomDateTextFieldProps>) {
   return (
     <TextField
       {...other}
+      size={size}
+      sx={[accentSx, ...(Array.isArray(sx) ? sx : [sx])]}
       disabled={disabled}
       label={pickerContext.label}
       value={
@@ -90,6 +134,8 @@ function CustomDateTextField(props: Readonly<CustomDateTextFieldProps>) {
           sx: {
             cursor: disabled ? 'default' : 'pointer',
             '& *': { cursor: 'inherit' },
+            // set on the input only, as the label's gap in the border is sized from the root font size
+            ...(isSmall && { '& .MuiInputBase-input': { fontSize: SMALL_FONT_SIZE } }),
             ...(externalSlotProps?.input as { sx?: object })?.sx
           }
         }
@@ -98,7 +144,7 @@ function CustomDateTextField(props: Readonly<CustomDateTextFieldProps>) {
   )
 }
 
-interface ASADatePickerProps extends Omit<DatePickerProps, 'slotProps'> {
+interface DateOfInterestPickerProps extends Omit<DatePickerProps, 'slotProps'> {
   slotProps?: DatePickerProps['slotProps'] & FieldSlotProps
   date: DateTime | null
   updateDate: (d: DateTime) => void
@@ -106,18 +152,24 @@ interface ASADatePickerProps extends Omit<DatePickerProps, 'slotProps'> {
   currentYearMaxDate?: DateTime
   historicalMinDate?: DateTime
   historicalMaxDate?: DateTime
+  /** Theme palette path or CSS color for the border, calendar icon and arrow buttons. */
+  accentColor?: string
+  /** Size of the text field; 'small' also shrinks the date text and the arrow and calendar icons. */
+  size?: TextFieldProps['size']
 }
 
-const ASADatePicker = ({
+const DateOfInterestPicker = ({
   date,
   currentYearMinDate,
   currentYearMaxDate,
   historicalMinDate,
   historicalMaxDate,
   updateDate,
+  accentColor,
+  size,
   disabled,
   ...other
-}: ASADatePickerProps) => {
+}: DateOfInterestPickerProps) => {
   return (
     <LocalizationProvider dateAdapter={AdapterLuxon}>
       <DatePicker
@@ -142,6 +194,8 @@ const ASADatePicker = ({
             updateDate,
             minimumDate: currentYearMinDate,
             maximumDate: currentYearMaxDate,
+            accentColor,
+            size,
             sx: other.sx,
             slotProps: other.slotProps
           } as any
@@ -151,4 +205,4 @@ const ASADatePicker = ({
     </LocalizationProvider>
   )
 }
-export default React.memo(ASADatePicker)
+export default React.memo(DateOfInterestPicker)
