@@ -8,6 +8,27 @@ import { createTestStore } from '@/test/testUtils'
 import MapTab from './MapTab'
 import { HOURLY_RASTER_TYPES } from './map/rasterConfig'
 
+const TODAY = '2025-11-02'
+const TODAY_LABEL = 'Nov 2, 2025'
+// the date selected by the mock date picker
+const PICKED_DATE = '2025-12-15'
+
+const BOUNDS = {
+  '2024': {
+    actual: { minimum: '2024-01-01', maximum: '2024-12-31' }
+  },
+  '2025': {
+    actual: { minimum: '2025-01-01', maximum: TODAY },
+    forecast: { minimum: '2025-11-03', maximum: '2025-11-05' }
+  }
+}
+const EARLIEST_BOUND = BOUNDS['2024'].actual.minimum
+const LATEST_BOUND = BOUNDS['2025'].forecast.maximum
+
+// MapTab's date limits when there are no bounds: the start of this year to 10 days from today
+const DEFAULT_MIN_DATE = '2025-01-01'
+const DEFAULT_MAX_DATE = '2025-11-12'
+
 vi.mock('@wps/api/snow', () => ({
   getMostRecentProcessedSnowByDate: vi.fn()
 }))
@@ -81,7 +102,7 @@ vi.mock('@wps/ui/DateOfInterestPicker', () => ({
     disabled?: boolean
   }) => (
     <div data-testid="date-picker" data-disabled={disabled}>
-      <button type="button" data-testid="change-date-button" onClick={() => updateDate(DateTime.fromISO('2025-12-15'))}>
+      <button type="button" data-testid="change-date-button" onClick={() => updateDate(DateTime.fromISO(PICKED_DATE))}>
         Change Date
       </button>
       <span data-testid="current-date">{date?.toISODate() ?? 'null'}</span>
@@ -119,7 +140,6 @@ vi.mock('@/features/sfmsInsights/components/RasterTypeDropdown', () => ({
 }))
 
 describe('MapTab', () => {
-  const dateTimeNow = DateTime.fromISO('2025-11-02')
   class ResizeObserver {
     observe() {
       // mock no-op
@@ -148,24 +168,7 @@ describe('MapTab', () => {
   const defaultSFMSInsights = {
     sfmsBoundsError: null,
     sfmsBoundsLoading: false,
-    sfmsBounds: {
-      '2024': {
-        actual: {
-          minimum: '2024-01-01',
-          maximum: '2024-12-31'
-        }
-      },
-      '2025': {
-        actual: {
-          minimum: '2025-01-01',
-          maximum: '2025-11-02'
-        },
-        forecast: {
-          minimum: '2025-11-03',
-          maximum: '2025-11-05'
-        }
-      }
-    }
+    sfmsBounds: BOUNDS
   }
 
   const renderWithStore = (sfmsBounds: any = defaultSFMSInsights.sfmsBounds) => {
@@ -199,22 +202,25 @@ describe('MapTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     ;(getMostRecentProcessedSnowByDate as Mock).mockResolvedValue({
-      forDate: DateTime.fromISO('2025-11-02'),
-      processedDate: DateTime.fromISO('2025-11-02'),
+      forDate: DateTime.fromISO(TODAY),
+      processedDate: DateTime.fromISO(TODAY),
       snowSource: 'viirs'
     })
-    // mock getDateTimeNowPDT to return a date in 2025
-    ;(getDateTimeNowPDT as Mock).mockReturnValue(dateTimeNow)
+    ;(getDateTimeNowPDT as Mock).mockReturnValue(DateTime.fromISO(TODAY))
   })
 
-  it('should load rasterDate from SFMS bounds in store', async () => {
-    renderWithStore()
+  it('should set rasterDate to the latest actual bound rather than today', async () => {
+    const latestActual = '2025-10-15'
+    renderWithStore({
+      '2025': {
+        actual: { minimum: '2025-05-01', maximum: latestActual },
+        forecast: BOUNDS['2025'].forecast
+      }
+    })
     await waitForPageLoad()
 
-    // Verify that the rasterDate was set from the sfmsBounds in the store
-    const map = screen.getByTestId('sfms-map')
-    const rasterDate = map.dataset.rasterDate
-    expect(rasterDate).toContain('2025-11-02')
+    expect(screen.getByTestId('sfms-map').dataset.rasterDate).toContain(latestActual)
+    expect(screen.getByTestId('current-date')).toHaveTextContent(latestActual)
   })
 
   it('should show the fuel grid by default', async () => {
@@ -241,9 +247,9 @@ describe('MapTab', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Forecast' }))
 
     await waitFor(() => {
-      expect(screen.getByTestId('current-date')).toHaveTextContent('2025-11-02')
-      expect(screen.getByTestId('historical-min-date')).toHaveTextContent('2024-01-01')
-      expect(screen.getByTestId('historical-max-date')).toHaveTextContent('2025-11-05')
+      expect(screen.getByTestId('current-date')).toHaveTextContent(TODAY)
+      expect(screen.getByTestId('historical-min-date')).toHaveTextContent(EARLIEST_BOUND)
+      expect(screen.getByTestId('historical-max-date')).toHaveTextContent(LATEST_BOUND)
       expect(screen.getByTestId('sfms-map')).toHaveAttribute('data-run-type', 'forecast')
       expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledTimes(1)
     })
@@ -251,12 +257,7 @@ describe('MapTab', () => {
 
   it('should keep date selection available when forecasts are unavailable', async () => {
     renderWithStore({
-      '2025': {
-        actual: {
-          minimum: '2025-01-01',
-          maximum: '2025-11-02'
-        }
-      }
+      '2025': { actual: BOUNDS['2025'].actual }
     })
     await waitForPageLoad()
 
@@ -264,7 +265,7 @@ describe('MapTab', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Forecast' }))
 
     await waitFor(() => {
-      expect(screen.getByTestId('current-date')).toHaveTextContent('2025-11-02')
+      expect(screen.getByTestId('current-date')).toHaveTextContent(TODAY)
       expect(screen.getByTestId('date-picker')).not.toHaveAttribute('data-disabled')
       expect(screen.getByTestId('raster-type-dropdown')).toHaveAttribute('data-raster-data-available', 'false')
       expect(screen.getByTestId('sfms-map')).toHaveAttribute('data-run-type', 'forecast')
@@ -275,7 +276,7 @@ describe('MapTab', () => {
     renderWithStore()
     await waitForPageLoad()
 
-    // The date picker should use the combined maximum bound (2025-11-05)
+    // The date picker should use the combined maximum bound
     const datePicker = screen.getByTestId('date-picker')
     expect(datePicker).toBeInTheDocument()
   })
@@ -344,7 +345,7 @@ describe('MapTab', () => {
     renderWithStore()
     await waitForPageLoad()
 
-    expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledWith(DateTime.fromISO('2025-11-02'))
+    expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledWith(DateTime.fromISO(TODAY))
   })
 
   it('should pass fetched snow date to SFMSMap', async () => {
@@ -353,14 +354,14 @@ describe('MapTab', () => {
 
     const map = screen.getByTestId('sfms-map')
     const snowDate = map.dataset.snowDate
-    expect(snowDate).toContain('2025-11-02T00:00:00')
+    expect(snowDate).toContain(`${TODAY}T00:00:00`)
   })
 
   it('should display snow date in checkbox label when available', async () => {
     renderWithStore()
     await waitForPageLoad()
 
-    const checkbox = screen.getByRole('checkbox', { name: 'Latest snow map Nov 2, 2025' })
+    const checkbox = screen.getByRole('checkbox', { name: `Latest snow map ${TODAY_LABEL}` })
     expect(checkbox).toBeInTheDocument()
   })
 
@@ -377,7 +378,7 @@ describe('MapTab', () => {
   it('should clear the snow date when a refetch fails', async () => {
     renderWithStore()
     await waitForPageLoad()
-    expect(await screen.findByRole('checkbox', { name: 'Latest snow map Nov 2, 2025' })).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: `Latest snow map ${TODAY_LABEL}` })).toBeInTheDocument()
     ;(getMostRecentProcessedSnowByDate as Mock).mockRejectedValueOnce(new Error('Network Error'))
     fireEvent.click(screen.getByTestId('change-date-button'))
 
@@ -387,13 +388,13 @@ describe('MapTab', () => {
   it('should refetch snow data when rasterDate changes', async () => {
     ;(getMostRecentProcessedSnowByDate as Mock)
       .mockResolvedValueOnce({
-        forDate: DateTime.fromISO('2025-11-02'),
-        processedDate: DateTime.fromISO('2025-11-02'),
+        forDate: DateTime.fromISO(TODAY),
+        processedDate: DateTime.fromISO(TODAY),
         snowSource: 'viirs'
       })
       .mockResolvedValueOnce({
-        forDate: DateTime.fromISO('2025-12-15'),
-        processedDate: DateTime.fromISO('2025-12-15'),
+        forDate: DateTime.fromISO(PICKED_DATE),
+        processedDate: DateTime.fromISO(PICKED_DATE),
         snowSource: 'viirs'
       })
 
@@ -401,7 +402,7 @@ describe('MapTab', () => {
     await waitForPageLoad()
 
     // Wait for initial fetch
-    expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledWith(DateTime.fromISO('2025-11-02'))
+    expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledWith(DateTime.fromISO(TODAY))
 
     // Change the date
     const changeDateButton = screen.getByTestId('change-date-button')
@@ -409,7 +410,7 @@ describe('MapTab', () => {
 
     // Verify snow data is refetched with the new date
     await waitFor(() => {
-      expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledWith(DateTime.fromISO('2025-12-15'))
+      expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledWith(DateTime.fromISO(PICKED_DATE))
       expect(getMostRecentProcessedSnowByDate).toHaveBeenCalledTimes(2)
     })
 
@@ -417,7 +418,7 @@ describe('MapTab', () => {
     await waitFor(() => {
       const map = screen.getByTestId('sfms-map')
       const snowDate = map.dataset.snowDate
-      expect(snowDate).toContain('2025-12-15T00:00:00')
+      expect(snowDate).toContain(`${PICKED_DATE}T00:00:00`)
     })
   })
 
@@ -426,7 +427,7 @@ describe('MapTab', () => {
     await waitForPageLoad()
 
     const maxDate = screen.getByTestId('historical-max-date')
-    expect(maxDate.textContent).toBe('2025-11-05')
+    expect(maxDate.textContent).toBe(LATEST_BOUND)
   })
 
   it('should set minDate from combined Actual and Forecast bounds', async () => {
@@ -434,7 +435,7 @@ describe('MapTab', () => {
     await waitForPageLoad()
 
     const minDate = screen.getByTestId('historical-min-date')
-    expect(minDate.textContent).toBe('2024-01-01')
+    expect(minDate.textContent).toBe(EARLIEST_BOUND)
   })
 
   it('should pass both min and max dates to DateOfInterestPicker', async () => {
@@ -444,15 +445,16 @@ describe('MapTab', () => {
     const minDate = screen.getByTestId('current-year-min-date')
     const maxDate = screen.getByTestId('current-year-max-date')
 
-    expect(minDate.textContent).toBe('2024-01-01')
-    expect(maxDate.textContent).toBe('2025-11-05')
+    expect(minDate.textContent).toBe(EARLIEST_BOUND)
+    expect(maxDate.textContent).toBe(LATEST_BOUND)
   })
 
   it('should update minDate when combined bounds change', async () => {
+    const minimum = '2025-05-01'
     renderWithStore({
       '2025': {
         actual: {
-          minimum: '2025-05-01',
+          minimum,
           maximum: '2025-10-15'
         }
       }
@@ -460,7 +462,7 @@ describe('MapTab', () => {
     await waitForPageLoad()
 
     const minDate = screen.getByTestId('historical-min-date')
-    expect(minDate.textContent).toBe('2025-05-01')
+    expect(minDate.textContent).toBe(minimum)
   })
 
   it('should set rasterDate to today when latestBounds is null', async () => {
@@ -472,22 +474,22 @@ describe('MapTab', () => {
     })
 
     const currentDate = screen.getByTestId('current-date')
-    // Should default to today's date (mocked as 2025-11-02)
-    expect(currentDate.textContent).toBe('2025-11-02')
+    expect(currentDate.textContent).toBe(TODAY)
     expect(screen.getByTestId('date-picker')).not.toHaveAttribute('data-disabled')
 
     // Min/max dates should use default values
     const minDate = screen.getByTestId('historical-min-date')
     const maxDate = screen.getByTestId('historical-max-date')
-    expect(minDate.textContent).toBe('2025-01-01')
-    expect(maxDate.textContent).toBe('2025-11-12')
+    expect(minDate.textContent).toBe(DEFAULT_MIN_DATE)
+    expect(maxDate.textContent).toBe(DEFAULT_MAX_DATE)
   })
 
   it('should set rasterDate to today when latestBounds.maximum is empty', async () => {
+    const minimum = '2025-05-01'
     renderWithStore({
       '2025': {
         actual: {
-          minimum: '2025-05-01',
+          minimum,
           maximum: ''
         }
       }
@@ -498,13 +500,12 @@ describe('MapTab', () => {
     expect(datePicker).toBeInTheDocument()
 
     const currentDate = screen.getByTestId('current-date')
-    // Should default to today's date (mocked as 2025-11-02)
-    expect(currentDate.textContent).toBe('2025-11-02')
+    expect(currentDate.textContent).toBe(TODAY)
     expect(datePicker).not.toHaveAttribute('data-disabled')
 
     // minDate should be set from bounds
     const minDate = screen.getByTestId('historical-min-date')
-    expect(minDate.textContent).toBe('2025-05-01')
+    expect(minDate.textContent).toBe(minimum)
   })
 
   it('should not set minDate when earliestBounds.minimum is empty', async () => {
@@ -521,14 +522,15 @@ describe('MapTab', () => {
     const minDate = screen.getByTestId('historical-min-date')
 
     // minDate should use default value since earliestBounds.minimum is empty
-    expect(minDate.textContent).toBe('2025-01-01')
+    expect(minDate.textContent).toBe(DEFAULT_MIN_DATE)
   })
 
   it('should set rasterDate to today when all years have empty maximum', async () => {
+    const minimum = '2024-01-01'
     renderWithStore({
       '2024': {
         actual: {
-          minimum: '2024-01-01',
+          minimum,
           maximum: ''
         }
       },
@@ -545,13 +547,12 @@ describe('MapTab', () => {
     expect(datePicker).toBeInTheDocument()
 
     const currentDate = screen.getByTestId('current-date')
-    // Should default to today's date (mocked as 2025-11-02)
-    expect(currentDate.textContent).toBe('2025-11-02')
+    expect(currentDate.textContent).toBe(TODAY)
     expect(datePicker).not.toHaveAttribute('data-disabled')
 
     // minDate should be set from 2024 bounds
     const minDate = screen.getByTestId('historical-min-date')
-    expect(minDate.textContent).toBe('2024-01-01')
+    expect(minDate.textContent).toBe(minimum)
   })
 
   it('should disable raster dropdown options when no SFMS bounds data available', async () => {

@@ -1,13 +1,7 @@
 import { RunType } from '@wps/api/runType'
 import { DateTime } from 'luxon'
 import type { Options as GeoTIFFOptions } from 'ol/source/GeoTIFF'
-import {
-  getHourlyRasterTimeUTC,
-  getRasterLayer,
-  getSFMSNGRasterLayer,
-  getSFMSNGRasterPath,
-  getSnowPMTilesLayer
-} from './layerDefinitions'
+import { getRasterLayer, getSFMSNGRasterLayer, getSFMSNGRasterPath, getSnowPMTilesLayer } from './layerDefinitions'
 import { RASTER_CONFIG, type RasterType } from './rasterConfig'
 
 type Listener = (...args: unknown[]) => void
@@ -277,21 +271,6 @@ describe('layerDefinitions', () => {
       expect(snowZIndex).toBeGreaterThan(fwiZIndex)
       expect(snowZIndex).toBeGreaterThan(dmcZIndex)
       expect(snowZIndex).toBeGreaterThan(dcZIndex)
-    })
-  })
-
-  describe('getHourlyRasterTimeUTC', () => {
-    it.each([
-      ['2025-07-03', 13, '2025-07-03T20:00:00.000Z'], // PDT, UTC-7
-      ['2026-01-15', 13, '2026-01-15T21:00:00.000Z'], // PST, UTC-8
-      ['2026-12-22', 13, '2026-12-22T20:00:00.000Z'] // PCT, permanent UTC-7
-    ])('should convert %s at hour %d BC time to UTC', (isoDate, hour, expected) => {
-      expect(getHourlyRasterTimeUTC(DateTime.fromISO(isoDate), hour).toISO()).toBe(expected)
-    })
-
-    it('should use the date regardless of the zone it was created in', () => {
-      const date = DateTime.fromISO('2025-07-03T23:30:00', { zone: 'Asia/Tokyo' })
-      expect(getHourlyRasterTimeUTC(date, 13).toISO()).toBe('2025-07-03T20:00:00.000Z')
     })
   })
 

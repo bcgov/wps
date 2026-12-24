@@ -1,7 +1,8 @@
 import { RunType } from '@wps/api/runType'
-import { BC_EXTENT, PACIFIC_IANA_TIMEZONE, PDT_UTC_OFFSET } from '@wps/utils/constants'
+import { BC_EXTENT } from '@wps/utils/constants'
+import { getEquivalentUTCTime } from '@wps/utils/date'
 import { API_BASE_URL } from '@wps/utils/env'
-import { DateTime } from 'luxon'
+import type { DateTime } from 'luxon'
 import { boundingExtent } from 'ol/extent'
 import VectorTileLayer from 'ol/layer/VectorTile'
 import WebGLTile from 'ol/layer/WebGLTile'
@@ -25,20 +26,6 @@ export const SNOW_LAYER_NAME = 'snowVector'
 export const FWI_LAYER_NAME = 'fwiRaster'
 const FUEL_GRID_PATH = 'sfms_ng/fuel/fbp2025_v2_3857_cog.tif'
 
-// BC moved to permanent Pacific Time (UTC-7) on Nov 1, 2026. A fixed offset is used from then on because browser
-// timezone data can be out of date.
-const BC_PERMANENT_PACIFIC_START_DATE = '2026-11-01'
-
-/**
- * The UTC time of an hour on a date in BC Pacific time. Hourly rasters are keyed by UTC, so late evening BC hours fall
- * in the next UTC day's folder.
- */
-export const getHourlyRasterTimeUTC = (date: DateTime, hour: number): DateTime => {
-  const zone =
-    (date.toISODate() ?? '') >= BC_PERMANENT_PACIFIC_START_DATE ? `UTC${PDT_UTC_OFFSET}` : PACIFIC_IANA_TIMEZONE
-  return DateTime.fromObject({ year: date.year, month: date.month, day: date.day, hour }, { zone }).toUTC()
-}
-
 export const getSFMSNGRasterPath = (
   date: DateTime,
   rasterType: RasterType,
@@ -53,7 +40,7 @@ export const getSFMSNGRasterPath = (
     return `sfms_ng/static/fmc/${datePath}/fmc_${dateStringBasic}_cog.tif`
   }
   if (hour !== null) {
-    const timeUTC = getHourlyRasterTimeUTC(date, hour)
+    const timeUTC = getEquivalentUTCTime(date, hour)
     // Return path to hourly raster
     return `sfms_ng/${runType}/hourly/${timeUTC.toFormat('yyyy/LL/dd/HH')}/${rasterType}_${timeUTC.toFormat('yyyyLLddHH')}_cog.tif`
   }

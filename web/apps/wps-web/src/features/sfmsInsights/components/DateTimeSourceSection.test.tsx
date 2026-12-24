@@ -5,15 +5,20 @@ import type { ComponentProps } from 'react'
 import { Granularity } from '@/features/sfmsInsights/granularity'
 import DateTimeSourceSection from './DateTimeSourceSection'
 
+const { PICKED_DATE } = vi.hoisted(() => ({ PICKED_DATE: '2025-12-15' }))
+
 vi.mock('@wps/ui/DateOfInterestPicker', () => ({
   default: ({ date, updateDate }: { date: DateTime | null; updateDate: (date: DateTime) => void }) => (
-    <button type="button" data-testid="date-picker" onClick={() => updateDate(DateTime.fromISO('2025-12-15'))}>
+    <button type="button" data-testid="date-picker" onClick={() => updateDate(DateTime.fromISO(PICKED_DATE))}>
       {date?.toISODate()}
     </button>
   )
 }))
 
+
+
 describe('DateTimeSourceSection', () => {
+  const INITIAL_DATE = DateTime.fromISO('2025-11-02')
   const setDate = vi.fn()
   const setGranularity = vi.fn()
   const setHour = vi.fn()
@@ -23,7 +28,7 @@ describe('DateTimeSourceSection', () => {
     render(
       <DateTimeSourceSection
         isLoading={false}
-        date={DateTime.fromISO('2025-11-02')}
+        date={INITIAL_DATE}
         setDate={setDate}
         minDate={DateTime.fromISO('2025-01-01')}
         maxDate={DateTime.fromISO('2025-12-31')}
@@ -49,11 +54,11 @@ describe('DateTimeSourceSection', () => {
 
   it('should show the date and call setDate when it changes', () => {
     renderSection()
-    const picker = screen.getByTestId('date-picker')
-    expect(picker).toHaveTextContent('2025-11-02')
-    fireEvent.click(picker)
+    const mockedPicker = screen.getByTestId('date-picker')
+    expect(mockedPicker).toHaveTextContent(INITIAL_DATE.toISODate()!)
+    fireEvent.click(mockedPicker)
     expect(setDate).toHaveBeenCalledTimes(1)
-    expect(setDate.mock.calls[0][0].toISODate()).toBe('2025-12-15')
+    expect(setDate.mock.calls[0][0].toISODate()).toBe(PICKED_DATE)
   })
 
   it('should only call setGranularity when a different granularity is clicked', () => {
