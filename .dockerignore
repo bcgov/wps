@@ -35,3 +35,5 @@ grib
 **/*.grib2
 **.venv
 */nbconvert/*
+**/.env
+**/.env.*
