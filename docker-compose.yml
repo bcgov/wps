@@ -1,4 +1,5 @@
 # Local development stack: `docker compose up --build` (or `podman compose up --build`).
+# On a clean Docker host, run `docker compose build api-base` first (BuildKit builds in parallel).
 # Starts without an env file, using the non-secret local defaults below and a fake WF1 (stations
 # only); weather and object store data need real credentials in a git-ignored root `.env`.
 # Compose loads it when present (same file as native runs). Values that only make sense inside
@@ -89,8 +90,8 @@ services:
         DOCKER_IMAGE: wps-api-base:local
     image: wps-api
     container_name: migrations
-    # Wait for Postgres to accept TCP connections, then migrate (no healthcheck: see below).
-    command: bash -c "until (echo > /dev/tcp/database/5432) 2>/dev/null; do sleep 1; done; PYTHONPATH=. alembic upgrade head"
+    # Wait for Postgres to accept TCP connections (bounded), then migrate (no healthcheck: see below).
+    command: bash -c "for i in $$(seq 1 60); do (echo > /dev/tcp/database/5432) 2>/dev/null && break; [ \"$$i\" -eq 60 ] && { echo 'database:5432 not reachable after 60s' >&2; exit 1; }; sleep 1; done; PYTHONPATH=. alembic upgrade head"
     env_file:
       - path: .env
         required: false
@@ -100,7 +101,7 @@ services:
     depends_on:
       database:
         condition: service_started
-      api-base: # build order: the base image must exist before this one builds
+      api-base: # startup order only; Docker BuildKit builds in parallel (build api-base first on clean Docker hosts)
         condition: service_completed_successfully
 
   api:
@@ -144,7 +145,8 @@ services:
     working_dir: /app
     # Node 26 no longer bundles corepack (see web/apps/wps-web/Dockerfile).
     entrypoint: >
-      sh -c "npm install --global --ignore-scripts corepack &&
+      sh -c "npm install --global --ignore-scripts
+      \"corepack@$$(node -p 'require(\"./package.json\").devDependencies.corepack')\" &&
       corepack enable &&
       yarn install --immutable &&
       yarn workspace @wps/wps-web dev --host 0.0.0.0"

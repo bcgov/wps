@@ -37,7 +37,7 @@ Refer to [web/README.md](web/README.md)
 
 #### Running the application locally with Compose
 
-1. Run `docker compose up --build` (or `podman compose up --build`). It starts without an env file, using the non-secret local defaults in `docker-compose.yml`, but most data then fails to load (see the table below). The first start builds the API base image from source (it compiles tippecanoe), then the API image, and migrates a fresh database, so give it several minutes.
+1. On a clean Docker host, build the API base image first with `docker compose build api-base` (Docker BuildKit builds services in parallel, so `api-base` must exist before `migrations`/`api` build). Then run `docker compose up --build` (or `podman compose up --build`). It starts without an env file, using the non-secret local defaults in `docker-compose.yml`, but most data then fails to load (see the table below). The first start builds the API base image from source (it compiles tippecanoe), then the API image, and migrates a fresh database, so give it several minutes.
 2. Open [http://localhost:3000](http://localhost:3000) for the front end (Vite dev server) and [http://localhost:8080/api/docs](http://localhost:8080/api/docs) for the API.
 3. Log in with your IDIR. Compose points at the dev SSO (`dev.loginproxy.gov.bc.ca`, client `wps-3981`); your IDIR needs a role on that client.
 4. For data, put real credentials in a git-ignored `.env` in the repo root. Compose loads it when present, and the same file works for native runs. Service hostnames and ports inside the stack are fixed by `docker-compose.yml`.
@@ -69,7 +69,7 @@ The API image is the same one deployed to OpenShift (root `Dockerfile`). Changes
 - Sometimes VSCode doesn't pick up you've changed the docker container: `Dev Containers: Rebuild Container`
 - Install extensions into the container, as needed.
 - You can point the API database to: `host.docker.internal`
-- You can start up other services outside of vscode, e.g.: `docker compose up db` and `docker compose up redis`
+- You can start up other services outside of vscode, e.g.: `docker compose up database` and `docker compose up redis`
 
 ### Documentation
 
