@@ -45,7 +45,7 @@ Refer to [web/README.md](web/README.md)
 | Needs a `.env`? | What | Variables |
 | --- | --- | --- |
 | No | Stack, login, API docs | none |
-| No | Station list (opt-in fake WF1, from test fixtures) | none — add `-f docker-compose.fake-wf1.yml` |
+| No | Station list (opt-in fake WF1, from test fixtures) | none — run with `-f docker-compose.yml -f docker-compose.fake-wf1.yml` |
 | Yes | Weather data and real stations (WF1) | `WFWX_AUTH_URL`, `WFWX_BASE_URL`, `WFWX_USER`, `WFWX_SECRET` |
 | Yes | ASA, SFMS and snow (object store) | `OBJECT_STORE_SERVER`, `OBJECT_STORE_USER_ID`, `OBJECT_STORE_SECRET`, `OBJECT_STORE_BUCKET` |
 | Yes | Weather Toolkit charts (weather object store) | `WX_OBJECT_STORE_SERVER`, `WX_OBJECT_STORE_USER_ID`, `WX_OBJECT_STORE_SECRET`, `WX_OBJECT_STORE_BUCKET` |

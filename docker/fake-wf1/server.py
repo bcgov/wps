@@ -6,7 +6,8 @@ Serves just enough of WF1 for the app to start without credentials:
 - station groups, dailies and hourlies: empty pages (no weather data yet)
 - forecast submission (daily-bulk): accepted and discarded
 
-Standard library only. Real WF1 credentials in `.env` override this (see docker-compose.yml).
+Standard library only. Opt-in via `-f docker-compose.yml -f docker-compose.fake-wf1.yml`, which
+overrides any WF1 settings in `.env`.
 """
 
 import json
@@ -105,7 +106,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send(400, {"detail": "Content-Length must be a non-negative integer"})
+            return
+        if length < 0:
+            self._send(400, {"detail": "Content-Length must be a non-negative integer"})
+            return
         self.rfile.read(length)
         if path.endswith("/v1/dailies/daily-bulk"):
             logger.info("forecast submission accepted and discarded (fake WF1)")
