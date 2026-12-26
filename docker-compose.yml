@@ -4,6 +4,7 @@
 # store, ...) needs real credentials in a git-ignored root `.env`. Compose loads it when present
 # (same file as native runs). Values that only make sense inside this stack (service hostnames,
 # ports, REDIS_PASSWORD, CLASSPATH) are fixed below and win over `.env`.
+# Without WF1 credentials, run with `-f docker-compose.yml -f docker-compose.fake-wf1.yml` (stations only).
 
 # Reusable vars
 x-var:
@@ -17,6 +18,7 @@ x-api-vars: &api-vars
   ORIGINS: "${ORIGINS:-http://localhost http://localhost:3000 http://127.0.0.1 http://127.0.0.1:3000}"
   HOSTNAME: "${HOSTNAME:-localhost}"
   # WF1 needs real credentials (from .env); without them, WF1 requests fail and the API logs errors.
+  # To run the local fake-wf1 stand-in instead, use `-f docker-compose.yml -f docker-compose.fake-wf1.yml`.
   WFWX_AUTH_URL: "${WFWX_AUTH_URL:-}"
   WFWX_BASE_URL: "${WFWX_BASE_URL:-}"
   WFWX_USER: "${WFWX_USER:-}"
