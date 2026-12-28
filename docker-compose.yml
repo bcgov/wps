@@ -4,6 +4,7 @@
 # store, ...) needs real credentials in a git-ignored root `.env`. Compose loads it when present
 # (same file as native runs). Values that only make sense inside this stack (service hostnames,
 # ports, REDIS_PASSWORD, CLASSPATH) are fixed below and win over `.env`.
+# Without WF1 credentials, pass `--profile fake-wf1` and set the four WFWX_* vars (see README.md).
 
 # Reusable vars
 x-var:
@@ -17,6 +18,7 @@ x-api-vars: &api-vars
   ORIGINS: "${ORIGINS:-http://localhost http://localhost:3000 http://127.0.0.1 http://127.0.0.1:3000}"
   HOSTNAME: "${HOSTNAME:-localhost}"
   # WF1 needs real credentials (from .env); without them, WF1 requests fail and the API logs errors.
+  # To use the opt-in fake-wf1 profile instead, see README.md.
   WFWX_AUTH_URL: "${WFWX_AUTH_URL:-}"
   WFWX_BASE_URL: "${WFWX_BASE_URL:-}"
   WFWX_USER: "${WFWX_USER:-}"
@@ -119,6 +121,21 @@ services:
         condition: service_started
       nats:
         condition: service_started
+
+  # Opt-in stand-in for WF1 (docker/fake-wf1/server.py, standard library only, so it runs in the
+  # API image). Run with `--profile fake-wf1` and set the four WFWX_* vars (see README.md).
+  fake-wf1:
+    profiles: ["fake-wf1"]
+    build: *api-build # same build as api (a cache hit), so compose never tries to pull wps-api
+    image: wps-api
+    container_name: fake-wf1
+    command: python /fake-wf1/server.py
+    volumes:
+      - ./docker/fake-wf1:/fake-wf1:ro,z
+      - ./backend/packages/wps-shared/src/wps_shared/tests/fixtures/wf1/wfwx/v1:/fixtures:ro,z
+    depends_on:
+      api-base: # startup order only; Docker BuildKit builds in parallel (build api-base first on clean Docker hosts)
+        condition: service_completed_successfully
 
   # Vite dev server with hot reload. Prod serves the static build via Dockerfile.web (nginx).
   web:
