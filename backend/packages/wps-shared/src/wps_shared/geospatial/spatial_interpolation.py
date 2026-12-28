@@ -20,7 +20,6 @@ EARTH_RADIUS = 6371000
 IDW_POWER = 2.0  # Standard IDW power parameter
 SEARCH_RADIUS = 500000  # 500km search radius in meters
 MAX_STATIONS = 12  # Maximum number of nearest stations to use
-IDW_QUERY_WORKERS = 8  # Threads for the nearest-station search
 
 
 def _unit_sphere_coordinates(lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
@@ -136,7 +135,6 @@ def idw_interpolation(
         _unit_sphere_coordinates(target_lats, target_lons),
         k=n_neighbors,
         distance_upper_bound=2 * np.sin(max_radians / 2),
-        workers=IDW_QUERY_WORKERS,
     )
     chords = chords.reshape(len(target_lats), n_neighbors)
     indices = indices.reshape(len(target_lats), n_neighbors)
