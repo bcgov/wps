@@ -4,13 +4,14 @@ Unit tests for spatial interpolation utilities.
 
 import numpy as np
 import pytest
+
 from wps_shared.geospatial.spatial_interpolation import (
-    idw_interpolation,
-    _make_idw_weights,
-    IDW_POWER,
-    SEARCH_RADIUS,
-    MAX_STATIONS,
     EARTH_RADIUS,
+    IDW_POWER,
+    MAX_STATIONS,
+    SEARCH_RADIUS,
+    _idw_weighted_average,
+    idw_interpolation,
 )
 
 
@@ -194,6 +195,28 @@ class TestBatchInterpolation:
         # Third point is interpolated
         assert 10.0 < result[2] < 20.0
 
+    def test_float32_batch_targets_match_scalar_calls(self):
+        """
+        Test that a batch of float32 targets gives the same values as scalar calls.
+
+        The batch path converts coordinates to float64 before the trig, so float32 rounding is
+        not reintroduced. Without that cast the batch values drift by about 1e-5 relative.
+        """
+        rng = np.random.default_rng(0)
+        lats = rng.uniform(49.0, 58.0, 50)
+        lons = rng.uniform(-130.0, -117.0, 50)
+        values = rng.uniform(0.0, 30.0, 50)
+        target_lats = rng.uniform(49.0, 58.0, 100).astype(np.float32)
+        target_lons = rng.uniform(-130.0, -117.0, 100).astype(np.float32)
+
+        batch = idw_interpolation(target_lats, target_lons, lats, lons, values)
+        single = [
+            idw_interpolation(float(t_lat), float(t_lon), lats, lons, values)
+            for t_lat, t_lon in zip(target_lats, target_lons)
+        ]
+
+        assert batch == pytest.approx(single, rel=1e-9)
+
     def test_batch_interpolation_with_nan_results(self):
         """Test batch interpolation where some points are outside search radius."""
         lats = [49.0]
@@ -204,7 +227,9 @@ class TestBatchInterpolation:
         target_lats = np.array([49.1, 60.0])
         target_lons = np.array([-123.0, -150.0])
 
-        result = idw_interpolation(target_lats, target_lons, lats, lons, values, search_radius=50000)
+        result = idw_interpolation(
+            target_lats, target_lons, lats, lons, values, search_radius=50000
+        )
 
         assert isinstance(result, np.ndarray)
         assert len(result) == 2
@@ -238,7 +263,9 @@ class TestBatchInterpolation:
         target_lats = np.array([49.0, 50.0])
         target_lons = np.array([-123.0, -124.0])
 
-        result = idw_interpolation(target_lats, target_lons, [49.0, 50.0], [-123.0, -124.0], [None, None])
+        result = idw_interpolation(
+            target_lats, target_lons, [49.0, 50.0], [-123.0, -124.0], [None, None]
+        )
 
         assert isinstance(result, np.ndarray)
         assert len(result) == 2
@@ -334,111 +361,47 @@ class TestIDWEdgeCases:
         assert 1000.0 < result < 2000.0
 
 
-class TestMakeIdwWeights:
-    """Tests for _make_idw_weights helper function."""
+class TestIdwWeightedAverage:
+    """Tests for the vectorized _idw_weighted_average helper."""
 
-    def test_basic_idw_weights(self):
-        """Test basic IDW weight calculation with power=2."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=None)
-        distances = [np.array([1.0, 2.0, 4.0])]
+    def test_weights_are_inverse_square_of_distance(self):
+        """Test that with power=2 each neighbour is weighted by 1/distance^2."""
+        distances = np.array([[1.0, 2.0]])
+        values = np.array([[10.0, 20.0]])
 
-        result = weights_fn(distances)
+        result = _idw_weighted_average(distances, values, power=2.0, max_radians=10.0)
 
-        # Weights should be 1/d^2: [1.0, 0.25, 0.0625]
-        assert len(result) == 1
-        assert result[0] == pytest.approx([1.0, 0.25, 0.0625])
+        # (1.0 * 10 + 0.25 * 20) / 1.25 = 12
+        assert result == pytest.approx([12.0])
 
-    def test_power_parameter(self):
-        """Test that power parameter affects weights correctly."""
-        weights_fn_p1 = _make_idw_weights(power=1.0, max_stations=None)
-        weights_fn_p3 = _make_idw_weights(power=3.0, max_stations=None)
-        distances = [np.array([2.0, 4.0])]
+    def test_power_sets_the_weight_exponent(self):
+        """Test that the power argument is the exponent applied to each distance."""
+        distances = np.array([[2.0, 4.0]])
+        values = np.array([[0.0, 1.0]])
 
-        result_p1 = weights_fn_p1(distances)
-        result_p3 = weights_fn_p3(distances)
+        result_p1 = _idw_weighted_average(distances, values, power=1.0, max_radians=10.0)
+        result_p3 = _idw_weighted_average(distances, values, power=3.0, max_radians=10.0)
 
-        # power=1: [1/2, 1/4] = [0.5, 0.25]
-        assert result_p1[0] == pytest.approx([0.5, 0.25])
-        # power=3: [1/8, 1/64] = [0.125, 0.015625]
-        assert result_p3[0] == pytest.approx([0.125, 0.015625])
+        # power=1: weights [0.5, 0.25] -> 0.25 / 0.75 = 1/3
+        assert result_p1 == pytest.approx([1.0 / 3.0])
+        # power=3: weights [1/8, 1/64] -> (1/64) / (9/64) = 1/9
+        assert result_p3 == pytest.approx([1.0 / 9.0])
 
-    def test_max_stations_limit(self):
-        """Test that max_stations limits which stations get non-zero weights."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=2)
-        # Distances: 1.0, 3.0, 2.0 - sorted: 1.0, 2.0, 3.0
-        distances = [np.array([1.0, 3.0, 2.0])]
+    def test_neighbours_beyond_max_radians_get_no_weight(self):
+        """Test that neighbours farther than max_radians are ignored in the average."""
+        distances = np.array([[1.0, 3.0]])
+        values = np.array([[10.0, 99.0]])
 
-        result = weights_fn(distances)
+        result = _idw_weighted_average(distances, values, power=2.0, max_radians=2.0)
 
-        # Only 2 nearest (indices 0 and 2) should have non-zero weights
-        assert result[0][0] > 0  # distance 1.0 - nearest
-        assert result[0][1] == pytest.approx(0)  # distance 3.0 - excluded
-        assert result[0][2] > 0  # distance 2.0 - second nearest
+        assert result == pytest.approx([10.0])
 
-    def test_max_stations_none(self):
-        """Test that max_stations=None uses all stations."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=None)
-        distances = [np.array([1.0, 2.0, 3.0, 4.0, 5.0])]
-
-        result = weights_fn(distances)
-
-        # All should have non-zero weights
-        assert all(w > 0 for w in result[0])
-
-    def test_exact_match_threshold(self):
-        """Test that exact matches (< 1m) get exclusive weight."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=None)
-        # First distance is < 1m in radians (1m / EARTH_RADIUS ≈ 1.57e-7)
+    def test_match_within_one_metre_takes_only_that_value(self):
+        """Test that a neighbour within 1m is returned alone, ignoring the other neighbours."""
         exact_match_dist = 0.5 / EARTH_RADIUS
-        distances = [np.array([exact_match_dist, 1.0, 2.0])]
+        distances = np.array([[exact_match_dist, 1.0, 2.0]])
+        values = np.array([[7.0, 3.0, 5.0]])
 
-        result = weights_fn(distances)
+        result = _idw_weighted_average(distances, values, power=2.0, max_radians=10.0)
 
-        # Only the exact match should have weight
-        assert result[0][0] == pytest.approx(1.0)
-        assert result[0][1] == pytest.approx(0.0)
-        assert result[0][2] == pytest.approx(0.0)
-
-    def test_multiple_query_points(self):
-        """Test weight calculation for multiple query points."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=None)
-        distances = [
-            np.array([1.0, 2.0]),
-            np.array([2.0, 4.0]),
-        ]
-
-        result = weights_fn(distances)
-
-        assert len(result) == 2
-        assert result[0] == pytest.approx([1.0, 0.25])
-        assert result[1] == pytest.approx([0.25, 0.0625])
-
-    def test_empty_distances(self):
-        """Test handling of empty distance array."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=None)
-        distances = [np.array([])]
-
-        result = weights_fn(distances)
-
-        assert len(result) == 1
-        assert len(result[0]) == 0
-
-    def test_single_station(self):
-        """Test with only one station."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=None)
-        distances = [np.array([5.0])]
-
-        result = weights_fn(distances)
-
-        assert len(result[0]) == 1
-        assert result[0][0] == pytest.approx(1.0 / 25.0)
-
-    def test_max_stations_greater_than_available(self):
-        """Test max_stations when fewer stations available than limit."""
-        weights_fn = _make_idw_weights(power=2.0, max_stations=10)
-        distances = [np.array([1.0, 2.0, 3.0])]  # Only 3 stations
-
-        result = weights_fn(distances)
-
-        # All 3 should have non-zero weights
-        assert all(w > 0 for w in result[0])
+        assert result == pytest.approx([7.0])
