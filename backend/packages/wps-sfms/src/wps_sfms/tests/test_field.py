@@ -89,8 +89,8 @@ class TestScalarFieldBuilders:
 
         field = build_attribute_field(actuals, "precipitation")
 
-        np.testing.assert_allclose(field.lats, np.array([49.0], dtype=np.float32))
-        np.testing.assert_allclose(field.lons, np.array([-123.0], dtype=np.float32))
+        np.testing.assert_allclose(field.lats, np.array([49.0], dtype=np.float64))
+        np.testing.assert_allclose(field.lons, np.array([-123.0], dtype=np.float64))
         np.testing.assert_allclose(field.values, np.array([1.5], dtype=np.float32))
 
     def test_build_attribute_field_filters_negative_precipitation(self, caplog):
@@ -116,8 +116,8 @@ class TestScalarFieldBuilders:
         with caplog.at_level(logging.WARNING):
             field = build_attribute_field(actuals, "precipitation")
 
-        np.testing.assert_allclose(field.lats, np.array([49.0], dtype=np.float32))
-        np.testing.assert_allclose(field.lons, np.array([-123.0], dtype=np.float32))
+        np.testing.assert_allclose(field.lats, np.array([49.0], dtype=np.float64))
+        np.testing.assert_allclose(field.lons, np.array([-123.0], dtype=np.float64))
         np.testing.assert_allclose(field.values, np.array([1.5], dtype=np.float32))
         assert "Negative precipitation reported for station code 2" in caplog.text
         assert "Dropping this station from precipitation interpolation" in caplog.text
@@ -193,8 +193,8 @@ class TestWindVectorFieldBuilder:
 
         field = build_wind_vector_field(actuals)
 
-        np.testing.assert_allclose(field.lats, np.array([49.0], dtype=np.float32))
-        np.testing.assert_allclose(field.lons, np.array([-123.0], dtype=np.float32))
+        np.testing.assert_allclose(field.lats, np.array([49.0], dtype=np.float64))
+        np.testing.assert_allclose(field.lons, np.array([-123.0], dtype=np.float64))
         np.testing.assert_allclose(field.u, np.array([-10.0], dtype=np.float32), atol=1e-5)
         np.testing.assert_allclose(field.v, np.array([0.0], dtype=np.float32), atol=1e-5)
 

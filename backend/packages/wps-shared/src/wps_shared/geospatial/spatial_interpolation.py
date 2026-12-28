@@ -7,8 +7,9 @@ particularly useful for weather station observations (temperature, dew point, wi
 
 import logging
 from typing import List, Optional
+
 import numpy as np
-from sklearn.neighbors import RadiusNeighborsRegressor
+from scipy.spatial import cKDTree
 
 logger = logging.getLogger(__name__)
 
@@ -21,43 +22,48 @@ SEARCH_RADIUS = 500000  # 500km search radius in meters
 MAX_STATIONS = 12  # Maximum number of nearest stations to use
 
 
-def _make_idw_weights(power: float, max_stations: Optional[int]):
-    """Create IDW weight function with power and max_stations parameters."""
+def _unit_sphere_coordinates(lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
+    """Convert degrees to 3-D points on the unit sphere, so KD-tree distances are chord lengths."""
+    lat_rad = np.radians(np.asarray(lats, dtype=np.float64))
+    lon_rad = np.radians(np.asarray(lons, dtype=np.float64))
+    return np.column_stack(
+        [np.cos(lat_rad) * np.cos(lon_rad), np.cos(lat_rad) * np.sin(lon_rad), np.sin(lat_rad)]
+    )
+
+
+def _idw_weighted_average(
+    distances: np.ndarray,
+    values: np.ndarray,
+    power: float,
+    max_radians: float,
+) -> np.ndarray:
+    """
+    Compute the IDW weighted average of each row of neighbour values.
+
+    :param distances: Haversine distances (radians) to each query's neighbours, nearest first
+    :param values: Station values for each query's neighbours, same shape as distances
+    :param power: IDW power parameter
+    :param max_radians: Neighbours farther than this (radians) get zero weight
+    :return: One average per query, NaN where no neighbour is within range
+    """
     # Threshold for exact match: 1m in radians ≈ 1.57e-7
     exact_match_threshold = 1.0 / EARTH_RADIUS
+    in_range = distances <= max_radians
 
-    def weights(distances):
-        # sklearn passes a list of arrays (one per query point)
-        result = []
-        for dist in distances:
-            dist = np.asarray(dist, dtype=np.float64)
-            if len(dist) == 0:
-                result.append(np.array([]))
-                continue
+    # Clamp distances so exact matches don't divide by zero; those rows are overwritten below
+    weights = np.where(in_range, 1.0 / np.maximum(distances, exact_match_threshold) ** power, 0.0)
+    weight_sum = weights.sum(axis=1)
 
-            # Check for exact match first (< 1m) - return only that weight
-            min_idx = np.argmin(dist)
-            if dist[min_idx] < exact_match_threshold:
-                w = np.zeros(len(dist))
-                w[min_idx] = 1.0
-                result.append(w)
-                continue
+    averages = np.full(len(distances), np.nan)
+    has_weight = weight_sum > 0
+    averages[has_weight] = (weights[has_weight] * values[has_weight]).sum(axis=1) / weight_sum[
+        has_weight
+    ]
 
-            # Limit to max_stations nearest (set others to zero weight)
-            if max_stations is not None and len(dist) > max_stations:
-                sorted_idx = np.argsort(dist)
-                mask = np.zeros(len(dist), dtype=bool)
-                mask[sorted_idx[:max_stations]] = True
-            else:
-                mask = np.ones(len(dist), dtype=bool)
-
-            # IDW weights
-            w = np.where(mask, 1.0 / (dist**power), 0.0)
-            result.append(w)
-
-        return result
-
-    return weights
+    # Exact match (< 1m) takes the nearest station's value exclusively
+    exact_match = in_range[:, 0] & (distances[:, 0] < exact_match_threshold)
+    averages[exact_match] = values[exact_match, 0]
+    return averages
 
 
 def idw_interpolation(
@@ -71,7 +77,7 @@ def idw_interpolation(
     max_stations: Optional[int] = MAX_STATIONS,
 ) -> Optional[float] | np.ndarray:
     """
-    Perform Inverse Distance Weighting (IDW) interpolation using RadiusNeighborsRegressor.
+    Perform Inverse Distance Weighting (IDW) interpolation using a KD-tree nearest-neighbour search.
 
     Handles both single point and batch interpolation:
     - Scalar target_lat/lon: returns Optional[float]
@@ -111,28 +117,42 @@ def idw_interpolation(
         logger.error("All station values are None or NaN, cannot interpolate")
         return np.full(len(target_lat), np.nan) if is_batch else None
 
-    # Prepare coordinates (radians for haversine)
-    station_coords = np.column_stack([np.radians(point_lats_arr), np.radians(point_lons_arr)])
-
-    # Prepare target coordinates
+    # Prepare target coordinates (float64, so batch and single-point results agree)
     if is_batch:
         target_lats, target_lons = target_lat, target_lon
     else:
         target_lats = np.array([target_lat])
         target_lons = np.array([target_lon])
-    target_coords = np.column_stack([np.radians(target_lats), np.radians(target_lons)])
 
-    # Build and fit regressor
-    regressor = RadiusNeighborsRegressor(
-        radius=search_radius / EARTH_RADIUS,
-        weights=_make_idw_weights(power, max_stations),
-        algorithm="ball_tree",
-        metric="haversine",
+    # Find the nearest stations to each target, sorted nearest first. Stations beyond the search
+    # radius are reported as infinitely far, so they are excluded from the weights.
+    n_neighbors = (
+        len(point_values_arr) if max_stations is None else min(max_stations, len(point_values_arr))
     )
-    regressor.fit(station_coords, point_values_arr)
+    max_radians = search_radius / EARTH_RADIUS
+    tree = cKDTree(_unit_sphere_coordinates(point_lats_arr, point_lons_arr))
+    chords, indices = tree.query(
+        _unit_sphere_coordinates(target_lats, target_lons),
+        k=n_neighbors,
+        distance_upper_bound=2 * np.sin(max_radians / 2),
+    )
+    chords = chords.reshape(len(target_lats), n_neighbors)
+    indices = indices.reshape(len(target_lats), n_neighbors)
+
+    # Convert chord lengths back to great-circle angles (radians) for the weights
+    missing = np.isinf(chords)
+    distances = 2 * np.arcsin(np.where(missing, 0.0, chords) / 2)
+    distances[missing] = np.inf
+    # Missing neighbours have an out-of-range index; they are masked out by the infinite distance
+    indices = np.where(missing, 0, indices)
 
     # Predict
-    results = regressor.predict(target_coords)
+    results = _idw_weighted_average(
+        distances,
+        point_values_arr[indices],
+        power,
+        max_radians,
+    )
 
     # Return scalar for single point, array for batch
     if not is_batch:

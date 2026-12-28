@@ -1,6 +1,6 @@
 import logging
-from dataclasses import dataclass
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import List
 
 import numpy as np
@@ -21,15 +21,15 @@ _VALID_SFMS_ATTRIBUTES = frozenset(SFMSDaily.model_fields.keys())
 
 @dataclass(frozen=True)
 class ScalarField:
-    lats: NDArray[np.float32]
-    lons: NDArray[np.float32]
+    lats: NDArray[np.float64]
+    lons: NDArray[np.float64]
     values: NDArray[np.float32]
 
 
 @dataclass(frozen=True)
 class WindVectorField:
-    lats: NDArray[np.float32]
-    lons: NDArray[np.float32]
+    lats: NDArray[np.float64]
+    lons: NDArray[np.float64]
     u: NDArray[np.float32]
     v: NDArray[np.float32]
 
@@ -92,8 +92,8 @@ def build_attribute_field(actuals: Sequence[SFMSStationWeather], attribute: str)
         valid.append(station)
 
     return ScalarField(
-        lats=np.array([s.lat for s in valid], dtype=np.float32),
-        lons=np.array([s.lon for s in valid], dtype=np.float32),
+        lats=np.array([s.lat for s in valid], dtype=np.float64),
+        lons=np.array([s.lon for s in valid], dtype=np.float64),
         values=np.array([getattr(s, attribute) for s in valid], dtype=np.float32),
     )
 
@@ -136,8 +136,8 @@ def build_wind_vector_field(actuals: Sequence[SFMSStationWeather]) -> WindVector
         empty = np.array([], dtype=np.float32)
         return WindVectorField(empty, empty, empty, empty)
 
-    lats = np.array([s.lat for s in valid], dtype=np.float32)
-    lons = np.array([s.lon for s in valid], dtype=np.float32)
+    lats = np.array([s.lat for s in valid], dtype=np.float64)
+    lons = np.array([s.lon for s in valid], dtype=np.float64)
     speed = np.array([s.wind_speed for s in valid], dtype=np.float32)
     direction = np.array([s.wind_direction for s in valid], dtype=np.float32)
 
@@ -154,8 +154,8 @@ def _build_lapse_rate_field(
         raise ValueError(
             f"Unknown attribute {attribute!r} on SFMS station weather. Valid attributes: {sorted(_VALID_SFMS_ATTRIBUTES)}"
         )
-    lats = np.array([a.lat for a in actuals], dtype=np.float32)
-    lons = np.array([a.lon for a in actuals], dtype=np.float32)
+    lats = np.array([a.lat for a in actuals], dtype=np.float64)
+    lons = np.array([a.lon for a in actuals], dtype=np.float64)
     elevs = np.array(
         [a.elevation if a.elevation is not None else np.nan for a in actuals], dtype=np.float32
     )

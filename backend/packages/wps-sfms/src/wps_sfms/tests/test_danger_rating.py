@@ -57,7 +57,7 @@ def test_danger_rating_interpolator_uses_idw_and_mask():
     mask[0, 0] = 0
     field = ScalarField(
         np.array([49.05, 49.05], dtype=np.float32),
-        np.array([-123.07, -123.03], dtype=np.float32),
+        np.array([-123.07, -123.04], dtype=np.float32),
         np.array([2.0, 3.0], dtype=np.float32),
     )
 
@@ -101,3 +101,18 @@ async def test_interpolator_uses_shared_publisher(mocker, processor_type):
 
     assert result == "output.tif"
     publish.assert_awaited_once_with(s3_client, dataset, "output.tif")
+
+
+def test_danger_rating_rounds_halfway_up_regardless_of_float_noise(mocker):
+    # IDW values near a class boundary differ by float noise,
+    # so the rounding rule is tested directly on values very close to either side of 2.5
+    values = np.array([[2.4999, 2.5, 2.5001]], dtype=np.float32)
+    dataset = WPSDataset.from_array(
+        values,
+        Georeference((0, 1, 0, 0, 0, -1), ""),
+        nodata_value=-9999.0,
+    )
+    mocker.patch.object(Interpolator, "interpolate", return_value=dataset)
+
+    with DangerRatingInterpolator("mask.tif", MagicMock()).interpolate("reference.tif") as result:
+        assert result.read_array().tolist() == [[2.0, 3.0, 3.0]]

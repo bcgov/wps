@@ -13,12 +13,12 @@ class TestIdwOnValidPixels:
     def test_all_pixels_interpolate_successfully(self, monkeypatch):
         # Verifies the full success path: all returned values are valid and
         # are indexed back to the original valid pixel row/col arrays.
-        valid_lats = np.array([49.0, 49.1, 49.2], dtype=np.float32)
-        valid_lons = np.array([-123.0, -123.1, -123.2], dtype=np.float32)
+        valid_lats = np.array([49.0, 49.1, 49.2], dtype=np.float64)
+        valid_lons = np.array([-123.0, -123.1, -123.2], dtype=np.float64)
         valid_yi = np.array([1, 3, 4], dtype=np.intp)
         valid_xi = np.array([2, 0, 5], dtype=np.intp)
-        station_lats = np.array([49.05, 49.15], dtype=np.float32)
-        station_lons = np.array([-123.05, -123.15], dtype=np.float32)
+        station_lats = np.array([49.05, 49.15], dtype=np.float64)
+        station_lons = np.array([-123.05, -123.15], dtype=np.float64)
         station_values = np.array([10.0, 20.0], dtype=np.float32)
 
         def fake_idw_interpolation(*args):
@@ -53,12 +53,12 @@ class TestIdwOnValidPixels:
     def test_nan_interpolated_values_are_marked_failed(self, monkeypatch):
         # Verifies NaN handling: failed pixels are excluded from rows/cols/values,
         # while successful values retain their source indices.
-        valid_lats = np.array([49.0, 49.1, 49.2, 49.3], dtype=np.float32)
-        valid_lons = np.array([-123.0, -123.1, -123.2, -123.3], dtype=np.float32)
+        valid_lats = np.array([49.0, 49.1, 49.2, 49.3], dtype=np.float64)
+        valid_lons = np.array([-123.0, -123.1, -123.2, -123.3], dtype=np.float64)
         valid_yi = np.array([0, 1, 2, 3], dtype=np.intp)
         valid_xi = np.array([9, 8, 7, 6], dtype=np.intp)
-        station_lats = np.array([49.05, 49.15], dtype=np.float32)
-        station_lons = np.array([-123.05, -123.15], dtype=np.float32)
+        station_lats = np.array([49.05, 49.15], dtype=np.float64)
+        station_lons = np.array([-123.05, -123.15], dtype=np.float64)
         station_values = np.array([10.0, 20.0], dtype=np.float32)
 
         monkeypatch.setattr(
@@ -89,12 +89,12 @@ class TestIdwOnValidPixels:
     def test_empty_valid_pixels_returns_empty_indexed_results(self, monkeypatch):
         # Verifies edge case behavior when no valid raster pixels are provided:
         # all outputs should be empty and skipped_nodata_count == total_pixels.
-        valid_lats = np.array([], dtype=np.float32)
-        valid_lons = np.array([], dtype=np.float32)
+        valid_lats = np.array([], dtype=np.float64)
+        valid_lons = np.array([], dtype=np.float64)
         valid_yi = np.array([], dtype=np.intp)
         valid_xi = np.array([], dtype=np.intp)
-        station_lats = np.array([49.05], dtype=np.float32)
-        station_lons = np.array([-123.05], dtype=np.float32)
+        station_lats = np.array([49.05], dtype=np.float64)
+        station_lons = np.array([-123.05], dtype=np.float64)
         station_values = np.array([10.0], dtype=np.float32)
 
         monkeypatch.setattr(
