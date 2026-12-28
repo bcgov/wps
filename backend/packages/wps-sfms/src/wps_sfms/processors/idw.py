@@ -43,12 +43,12 @@ class ValidPixelIDWResult:
 
 
 def idw_on_valid_pixels(
-    valid_lats: NDArray[np.float32],
-    valid_lons: NDArray[np.float32],
+    valid_lats: NDArray[np.float64],
+    valid_lons: NDArray[np.float64],
     valid_yi: NDArray[np.intp],
     valid_xi: NDArray[np.intp],
-    station_lats: NDArray[np.float32],
-    station_lons: NDArray[np.float32],
+    station_lats: NDArray[np.float64],
+    station_lons: NDArray[np.float64],
     station_values: NDArray[np.float32],
     total_pixels: int,
     label: str,
