@@ -42,8 +42,8 @@ class TestBuildGridContext:
             assert grid.temperature_data is not None
             assert grid.valid_dem_values.shape == (24,)
             assert grid.temperature_data.shape == (5, 5)
-            assert grid.valid_lats.dtype == np.float32
-            assert grid.valid_lons.dtype == np.float32
+            assert grid.valid_lats.dtype == np.float64
+            assert grid.valid_lons.dtype == np.float64
         finally:
             gdal.Unlink(ref_path)
             gdal.Unlink(mask_path)

@@ -28,8 +28,8 @@ class GridContext:
     x_size: int
     y_size: int
     valid_mask: NDArray[np.bool_]
-    valid_lats: NDArray[np.float32]
-    valid_lons: NDArray[np.float32]
+    valid_lats: NDArray[np.float64]
+    valid_lons: NDArray[np.float64]
     valid_yi: NDArray[np.intp]
     valid_xi: NDArray[np.intp]
     total_pixels: int
@@ -106,8 +106,8 @@ def build_grid_context(
         x_size=x_size,
         y_size=y_size,
         valid_mask=valid_mask.astype(np.bool_, copy=False),
-        valid_lats=valid_lats.astype(np.float32, copy=False),
-        valid_lons=valid_lons.astype(np.float32, copy=False),
+        valid_lats=valid_lats.astype(np.float64, copy=False),
+        valid_lons=valid_lons.astype(np.float64, copy=False),
         valid_yi=valid_yi.astype(np.intp, copy=False),
         valid_xi=valid_xi.astype(np.intp, copy=False),
         total_pixels=total_pixels,
