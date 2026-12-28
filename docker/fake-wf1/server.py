@@ -6,8 +6,8 @@ Serves just enough of WF1 for the app to start without credentials:
 - station groups, dailies and hourlies: empty pages (no weather data yet)
 - forecast submission (daily-bulk): accepted and discarded
 
-Standard library only. Opt-in via `-f docker-compose.yml -f docker-compose.fake-wf1.yml`, which
-overrides any WF1 settings in `.env`.
+Standard library only. Opt-in via `--profile fake-wf1`; set all four WFWX_* vars in `.env` or
+your shell to point `api` at it (see README.md).
 """
 
 import json
