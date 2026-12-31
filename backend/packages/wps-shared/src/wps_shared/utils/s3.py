@@ -1,13 +1,16 @@
 """Utils to help with s3"""
 
-from datetime import date, datetime, timedelta, timezone
 import logging
 from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from datetime import date, datetime, timedelta
 from typing import AsyncGenerator, Generator, Optional, Tuple
+
 from aiobotocore.client import AioBaseClient
 from aiobotocore.session import get_session
 from botocore.exceptions import ClientError
 from osgeo import gdal
+
 from wps_shared import config
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import get_utc_now
@@ -37,7 +40,7 @@ async def get_client() -> AsyncGenerator[Tuple[AioBaseClient, str], None]:
 
 
 async def object_exists(client: AioBaseClient, bucket: str, target_path: str):
-    """Check if and object exists in the object store"""
+    """Check if an object exists in the object store"""
     # using list_objects, but could be using stat as well? don't know what's best.
     result = await client.list_objects_v2(Bucket=bucket, Prefix=target_path)
     contents = result.get("Contents", None)
@@ -50,7 +53,7 @@ async def object_exists(client: AioBaseClient, bucket: str, target_path: str):
 
 
 async def object_exists_v2(target_path: str):
-    """Check if and object exists in the object store"""
+    """Check if an object exists in the object store"""
     async with get_client() as (client, bucket):
         return await object_exists(client, bucket, target_path)
 
@@ -90,14 +93,41 @@ def set_s3_gdal_config():
     gdal.SetConfigOption("CPL_TMPDIR", "/tmp")
 
 
+# Whether the current task keeps GDAL's remote-file cache when its S3 context closes
+# ContextVar rather than a global, so the value is per task
+_keep_remote_file_cache: ContextVar[bool] = ContextVar("keep_remote_file_cache", default=False)
+
+
 @contextmanager
 def gdal_s3_context() -> Generator[None, None, None]:
-    """Configure GDAL for S3 access and clear its remote-file cache when finished."""
+    """Configure GDAL for S3 access and clear its remote-file cache when finished.
+
+    Used by each processor or job step that reads or writes data from S3. The clear is
+    skipped while a gdal_s3_run_cache() block is active in this task, since that block clears
+    the cache itself when the whole run ends.
+    """
     set_s3_gdal_config()
     try:
         yield
     finally:
-        gdal.VSICurlClearCache()
+        if not _keep_remote_file_cache.get():
+            gdal.VSICurlClearCache()
+
+
+@contextmanager
+def gdal_s3_run_cache() -> Generator[None, None, None]:
+    """Keep GDAL's remote-file cache across every gdal_s3_context inside this block.
+
+    Each context on its own starts cold, so a raster read in several steps is fetched again
+    each time. Use this only around a whole job run, so the cache is cleared once it finishes.
+    """
+    token = _keep_remote_file_cache.set(True)
+    try:
+        yield
+    finally:
+        _keep_remote_file_cache.reset(token)
+        if not _keep_remote_file_cache.get():
+            gdal.VSICurlClearCache()
 
 
 def extract_date_from_prefix(folder_prefix: str, base_prefix: str) -> Optional[date]:

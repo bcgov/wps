@@ -1,12 +1,12 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-
 from wps_shared.utils.s3 import (
     apply_retention_policy_on_date_folders,
     extract_date_from_prefix,
     gdal_s3_context,
+    gdal_s3_run_cache,
 )
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import get_utc_now
@@ -134,3 +134,30 @@ def test_extract_date_from_prefix_valid(folder_prefix, base_prefix, expected):
 )
 def test_extract_date_from_prefix_invalid(folder_prefix, base_prefix):
     assert extract_date_from_prefix(folder_prefix, base_prefix) is None
+
+
+def test_gdal_s3_context_clears_remote_cache_on_exit(mocker):
+    clear = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
+    with gdal_s3_context():
+        clear.assert_not_called()
+    clear.assert_called_once_with()
+
+
+def test_gdal_s3_run_cache_keeps_cache_until_run_ends(mocker):
+    clear = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
+    with gdal_s3_run_cache():
+        with gdal_s3_context():
+            pass
+        with gdal_s3_context():
+            pass
+        clear.assert_not_called()
+    clear.assert_called_once_with()
+
+
+def test_nested_run_cache_only_clears_when_outermost_ends(mocker):
+    clear = mocker.patch("wps_shared.utils.s3.gdal.VSICurlClearCache")
+    with gdal_s3_run_cache():
+        with gdal_s3_run_cache():
+            pass
+        clear.assert_not_called()
+    clear.assert_called_once_with()
