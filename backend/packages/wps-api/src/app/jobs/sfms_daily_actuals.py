@@ -15,9 +15,9 @@ from datetime import UTC, datetime, timedelta
 from aiohttp import ClientSession
 from wps_sfms.danger_rating_step import interpolate_danger_rating
 from wps_sfms.fbp_step import calculate_primary_fbp
-from wps_sfms.ignition_probability_step import calculate_ignition_probability
 from wps_sfms.fmc_step import calculate_fmc
 from wps_sfms.fwi_graph import DAILY_FWI_GRAPH
+from wps_sfms.ignition_probability_step import calculate_ignition_probability
 from wps_sfms.run_context import SFMSRunContext
 from wps_sfms.sfmsng_raster_addresser import SFMSNGRasterAddresser
 from wps_sfms.temporal_fuel_step import resolve_temporal_fuel
@@ -29,6 +29,7 @@ from wps_shared.db.database import get_async_read_session_scope, get_async_write
 from wps_shared.db.models.auto_spatial_advisory import RunTypeEnum
 from wps_shared.run_type import RunType
 from wps_shared.sfms.cadence import DAILY_CADENCE
+from wps_shared.utils.s3 import gdal_s3_run_cache
 from wps_shared.utils.s3_client import S3Client
 from wps_shared.utils.time import assert_all_utc, get_utc_now
 from wps_shared.wps_logging import configure_logging
@@ -56,6 +57,12 @@ async def run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool = False)
         rather than calculating them forward from the day before
     :return: Whether FWI was calculated: False when its previous-day seeds were missing
     """
+    # One remote-file cache for the whole run, so inputs read by several steps are fetched once
+    with gdal_s3_run_cache():
+        return await _run_sfms_daily_actuals(target_date, reset_fwi)
+
+
+async def _run_sfms_daily_actuals(target_date: datetime, reset_fwi: bool) -> bool:
     assert_all_utc(target_date)
     logger.info("Starting SFMS daily actuals for %s", target_date.date())
 
