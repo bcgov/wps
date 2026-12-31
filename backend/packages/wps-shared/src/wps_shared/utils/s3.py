@@ -3,7 +3,7 @@
 import logging
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import AsyncGenerator, Generator, Optional, Tuple
 
 from aiobotocore.client import AioBaseClient
@@ -40,7 +40,7 @@ async def get_client() -> AsyncGenerator[Tuple[AioBaseClient, str], None]:
 
 
 async def object_exists(client: AioBaseClient, bucket: str, target_path: str):
-    """Check if and object exists in the object store"""
+    """Check if an object exists in the object store"""
     # using list_objects, but could be using stat as well? don't know what's best.
     result = await client.list_objects_v2(Bucket=bucket, Prefix=target_path)
     contents = result.get("Contents", None)
@@ -53,7 +53,7 @@ async def object_exists(client: AioBaseClient, bucket: str, target_path: str):
 
 
 async def object_exists_v2(target_path: str):
-    """Check if and object exists in the object store"""
+    """Check if an object exists in the object store"""
     async with get_client() as (client, bucket):
         return await object_exists(client, bucket, target_path)
 
